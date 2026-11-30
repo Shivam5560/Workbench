@@ -112,3 +112,13 @@ test("a crowded label drops a row instead of overlapping", () => {
   expect(y("b")).toBe(y("a") + 30)
   expect(y("c")).toBe(y("a"))
 })
+
+test("the graph takes 85% of the card, and a long pipeline widens and scrolls instead of squeezing", () => {
+  const few = render(<RunGraph stations={["a", "b", "c"].map(id => st(id, "agent", "done"))} />).container.querySelector("svg.rg") as SVGSVGElement
+  expect(few.getAttribute("viewBox")!.startsWith("0 0 1000 ")).toBe(true)
+  expect(few.style.width).toBe("85%")
+  const ids = Array.from({ length: 20 }, (_, i) => "s" + i)
+  const many = render(<RunGraph stations={ids.map(id => st(id, "agent", "done"))} />).container.querySelector("svg.rg") as SVGSVGElement
+  expect(many.getAttribute("viewBox")!.startsWith("0 0 1800 ")).toBe(true)
+  expect(parseFloat(many.style.width)).toBeGreaterThan(100)
+})

@@ -52,6 +52,7 @@ export function iconFor(s: Pick<StationIn, "type" | "name">): keyof typeof ICON 
 }
 
 const human = (s: StationIn) => s.type === "gate" || s.type === "input"
+const MIN_GAP = 90 // drawing units between stages before the graph widens
 const fmtT = (secs: number) => { const s = Math.max(0, Math.round(secs)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` }
 
 function meta(s: StationIn, overlay: Overlay): string {
@@ -66,7 +67,7 @@ function meta(s: StationIn, overlay: Overlay): string {
 type Band = { x: number; w: number; label: string; done: number; total: number; active: "" | "run" | "ask" }
 
 // Consecutive stage groups with the same `stage` make one band, split halfway between neighbouring stations.
-function bands(st: StationIn[][], xOf: (g: StationIn[]) => number): Band[] {
+function bands(st: StationIn[][], xOf: (g: StationIn[]) => number, width = 1000): Band[] {
   const runs: { name: string; groups: StationIn[][] }[] = []
   for (const g of st) {
     const name = g[0].stage ?? ""
@@ -81,7 +82,7 @@ function bands(st: StationIn[][], xOf: (g: StationIn[]) => number): Band[] {
     const first = xOf(r.groups[0]), lastX = xOf(r.groups[r.groups.length - 1])
     const prev = runs[i - 1], next = runs[i + 1]
     const x0 = prev ? (xOf(prev.groups[prev.groups.length - 1]) + first) / 2 + 2 : 10
-    const x1 = next ? (lastX + xOf(next.groups[0])) / 2 - 2 : 990
+    const x1 = next ? (lastX + xOf(next.groups[0])) / 2 - 2 : width - 10
     const members = r.groups.flat()
     const active = members.some(s => s.state === "ask") ? "ask" : members.some(s => s.state === "run") ? "run" : ""
     out.push({ x: x0, w: x1 - x0, label: r.name, done: members.filter(s => s.state === "done").length, total: members.length, active })
@@ -90,11 +91,13 @@ function bands(st: StationIn[][], xOf: (g: StationIn[]) => number): Band[] {
 }
 
 export function RunGraph({ stations, selected, onSelect, onHover, mode = "topology", overlay = "none" }: Props) {
-  const xs = mode === "time" ? timeXs(stations) : undefined
-  const { pos, segments, loops } = layout(stations, 1000, xs)
+  // 85% of the card by default; a long pipeline gets a wider drawing and scrolls sideways instead of squeezing
+  const W = Math.max(1000, 90 + (stages(stations).length - 1) * MIN_GAP)
+  const xs = mode === "time" ? timeXs(stations, W) : undefined
+  const { pos, segments, loops } = layout(stations, W, xs)
   const by = Object.fromEntries(stations.map(s => [s.id, s]))
   const st = stages(stations)
-  const bs = bands(st, g => pos[g[0].id].x)
+  const bs = bands(st, g => pos[g[0].id].x, W)
   const h = H + (bs.length ? BAND_H : 0)
   const key = (id: string) => (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect?.(id) }
@@ -111,7 +114,8 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
     lastX = p.x
   }
   return (
-    <svg className="rg" viewBox={`0 0 1000 ${h}`} role="group" data-mode={mode}
+    <div className="rg-scroll">
+    <svg className="rg" viewBox={`0 0 ${W} ${h}`} style={{ width: `${(85 * W) / 1000}%` }} role="group" data-mode={mode}
       aria-label="Stations of the pipeline and where the run is now">
       {bs.map(b => (
         <g key={b.label + b.x} className={"band" + (b.active ? " " + b.active : "")} data-stage={b.label}>
@@ -172,5 +176,6 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
         })}
       </g>
     </svg>
+    </div>
   )
 }
