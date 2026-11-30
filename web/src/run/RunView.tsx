@@ -3,11 +3,9 @@ import { getPipelines, type PipelineInfo, type Project } from "../api"
 import { RunGraph, type GraphLayout, type Overlay } from "../lineMap/RunGraph"
 import { PersonMark } from "../shell/Shell"
 import { KIND_SUB, type StationIn } from "../lineMap/layout"
-import { Composer } from "./Composer"
-import { Feed } from "./Feed"
 import { agentName, ENDED, fmtT, stepSecs, usd, type RunUI } from "./reducer"
 import { StationCard } from "./StationCard"
-import { StepPanel } from "./StepPanel"
+import { defaultStep, StepPanel } from "./StepPanel"
 import { useRun } from "./useRun"
 import { firstAsk, waitingFor, YourTurn } from "./YourTurn"
 import "./run.css"
@@ -54,7 +52,6 @@ type Props = { runId: number; project: Project; onYourTurn: (on: boolean) => voi
 export function RunView({ runId, project, onYourTurn }: Props) {
   const { state, error, answer, send, followUp, pause, resume, stop } = useRun(runId)
   const [now, setNow] = useState(() => Date.now() / 1000)
-  const [filter, setFilter] = useState("all")
   const [sel, setSel] = useState<string | null>(null)
   const [hover, setHover] = useState<{ id: string; el: SVGGElement } | null>(null)
   const [pipe, setPipe] = useState<PipelineInfo | null>(null)
@@ -73,6 +70,8 @@ export function RunView({ runId, project, onYourTurn }: Props) {
     if (file) getPipelines(project.key).then(r => setPipe(r.pipelines.find(p => p.file === file) ?? null)).catch(() => {})
   }, [project.key, file])
   useEffect(() => { onYourTurn(pending) }, [pending, onYourTurn])
+  const asking = state?.pending[0]?.step_id ?? null
+  useEffect(() => { if (asking) setSel(asking) }, [asking]) // a new ask brings its step into view
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setSel(null) }
     document.addEventListener("keydown", esc)
@@ -93,14 +92,13 @@ export function RunView({ runId, project, onYourTurn }: Props) {
     sub: s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t))
       : s.status === "done" ? (s.type === "gate" ? "Approved" : fmtT(stepSecs(s, t))) : s.status === "failed" ? "Failed" : KIND_SUB[s.type],
   }))
-  const step = steps.find(s => s.id === sel)
-  const tipStep = hover && hover.id !== sel ? steps.find(s => s.id === hover.id) : undefined
+  const step = steps.find(s => s.id === sel) ?? defaultStep(state)
+  const tipStep = hover && hover.id !== step?.id ? steps.find(s => s.id === hover.id) : undefined
   const canPause = !ended && run.status !== "queued"
   // the stage is where the run is: the step asking you (a failed check asks too), else the one working
   const live = steps.find(s => s.id === ask?.step_id) ?? steps.find(s => s.status === "ask") ?? steps.find(s => s.status === "run")
   const stageNames = [...new Set(steps.map(s => s.stage).filter(Boolean))] as string[]
   const stageNow = live?.stage ?? (ended ? null : steps.find(s => s.status === "wait")?.stage)
-  const feedState = run.status === "paused" ? "Paused" : ended ? "Finished" : steps.some(s => s.status === "run" || s.status === "ask") ? "Live" : "Idle"
 
   return (
     <div className="view">
@@ -143,7 +141,7 @@ export function RunView({ runId, project, onYourTurn }: Props) {
             <div><span>Sent back</span><b className="num">{state.sentBack}</b></div>
           </div>
         </div>
-        <RunGraph stations={stations} mode={mode} overlay={overlay} selected={sel} onSelect={id => { setHover(null); setSel(id === sel ? null : id) }}
+        <RunGraph stations={stations} mode={mode} overlay={overlay} selected={step?.id ?? null} onSelect={id => { setHover(null); setSel(id) }}
           onHover={(id, el) => setHover(id && el ? { id, el } : null)} />
         <div className="legend2" aria-hidden="true">
           <span><i className="lg-a" />Agent</span><span><PersonMark size={12} />Your task</span><span><i className="lg-r" />Running</span>
@@ -153,17 +151,13 @@ export function RunView({ runId, project, onYourTurn }: Props) {
       </section>
 
       <div className="low">
-        <section className="panel" aria-label="What the agents are doing">
-          <div className="phead"><h3>What the agents are doing</h3><span className="live"><i /><span>{feedState}</span></span></div>
-          <Feed state={state} filter={filter} onFilter={setFilter} />
-          <Composer state={state} onSend={send} />
-          {step && <StepPanel state={state} step={step} now={t} onClose={() => setSel(null)} send={send} followUp={followUp} />}
-        </section>
-        <section className="panel" aria-label="Your turn">
-          <div className="phead"><h3>Your turn</h3>
-            <span className="live" style={ask ? { color: "var(--signal-red-text)" } : undefined}>{waitingFor(ask, now)}</span></div>
-          <YourTurn state={state} onAnswer={answer} />
-        </section>
+        {step && <StepPanel state={state} step={step} now={t} send={send} followUp={followUp}
+          turn={pending ? (
+            <section className="panel" aria-label="Your turn">
+              <div className="phead"><h3>Your turn</h3>
+                <span className="live" style={ask ? { color: "var(--signal-red-text)" } : undefined}>{waitingFor(ask, now)}</span></div>
+              <YourTurn state={state} onAnswer={answer} />
+            </section>) : undefined} />}
       </div>
     </div>
   )

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { MessageBox } from "./Composer"
 import { Diff, Ico } from "./Feed"
 import { Transcript } from "./Transcript"
@@ -12,97 +12,117 @@ const CONTEXT: Record<string, string> = {
   codex: "Reads AGENTS.md and the Codex config",
   "github-copilot": "Reads the Copilot instructions file",
 }
+// Codex and GitHub Copilot run as one-shot CLIs: only Claude Code takes messages during a step.
+const STEERABLE = new Set(["claude-code"])
+
+// A path inside the run's worktree (<home>/worktrees/<project>/<branch>/...), shown from the worktree root.
+export const inWorktree = (p: string) => p.match(/[/\\]worktrees[/\\][^/\\]+[/\\][^/\\]+[/\\](.+)$/)?.[1].replace(/\\/g, "/") ?? p
 
 // Files a step touched, from its tool rows' diff counts.
 function filesOf(s: RunUI, id: string): [string, number, number][] {
   const m = new Map<string, [number, number]>()
   for (const f of s.feed) if (f.step === id && f.diff && f.target) {
-    const [a, d] = m.get(f.target) ?? [0, 0]
-    m.set(f.target, [a + f.diff[0], d + f.diff[1]])
+    const k = inWorktree(f.target), [a, d] = m.get(k) ?? [0, 0]
+    m.set(k, [a + f.diff[0], d + f.diff[1]])
   }
   return [...m].map(([p, [a, d]]) => [p, a, d])
 }
 
-type Props = {
-  state: RunUI; step: Step; now: number; onClose: () => void
-  send: (id: string, text: string) => void; followUp: (id: string, text: string) => void
+// The step the lower panels show when you haven't picked one on the graph: the one asking you,
+// else the one working, else the last one that ran.
+export function defaultStep(s: RunUI): Step | undefined {
+  const ask = s.pending[0] && s.steps.find(x => x.id === s.pending[0].step_id)
+  return ask ?? s.steps.find(x => x.status === "ask") ?? s.steps.find(x => x.status === "run")
+    ?? [...s.steps].reverse().find(x => x.status !== "wait") ?? s.steps[0]
 }
 
-// Opens in place of the transcript panel (non-modal) when a station is clicked.
-export function StepPanel({ state, step: s, now, onClose, send, followUp }: Props) {
-  const [tab, setTab] = useState<"log" | "files" | "prompt">("log")
-  const close = useRef<HTMLButtonElement>(null)
+type Props = {
+  state: RunUI; step: Step; now: number
+  send: (id: string, text: string) => void; followUp: (id: string, text: string) => void
+  turn?: ReactNode // the Your turn panel; shown on the right only while something waits for you
+}
+
+// The run view's lower row for the station picked on the graph: its details, its transcript, then
+// Your turn when the run needs you, else the files it changed and its instructions.
+export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) {
+  const [tab, setTab] = useState<"files" | "prompt">("files")
   const body = useRef<HTMLDivElement>(null)
-  useEffect(() => { close.current?.focus({ preventScroll: true }) }, [s.id])
-  useEffect(() => { setTab("log") }, [s.id])
   const gate = s.type === "gate" || s.type === "input", live = s.status === "run" || s.status === "ask"
   const items = state.feed.filter(e => e.step === s.id)
-  useEffect(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight }, [items.length, tab])
+  useEffect(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight }, [items.length, s.id])
   const files = filesOf(state, s.id)
   const back = state.steps.find(x => x.id === s.on_send_back)
   const paused = state.run.status === "paused"
   const talks = s.type === "agent" || s.type === "action"
-  const can = talks && (s.status === "done" || (live && !paused))
+  const steerable = STEERABLE.has(s.agent ?? "")
+  const can = talks && (s.status === "done" || (live && !paused && steerable))
   const placeholder = s.status === "wait" ? "This step hasn't started yet."
     : s.status === "failed" ? "This step failed, so it can't take messages."
+    : live && !steerable ? `${agentName(s.agent)} can't take messages during a step. Ask it a follow-up when it finishes.`
     : !can ? "Resume the run to send messages."
     : s.status === "done" ? `Ask ${s.name} a follow-up. Its session is resumed; the run doesn't change.`
     : `Message ${agentName(s.agent)} in ${s.name}`
   const secs = stepSecs(s, now)
-  return (
-    <aside className="drawer on" aria-label="Step details">
+  return <>
+    <section className="panel sdet" aria-label="Step details">
       <div className="dhead">
         <i className="bullet" style={{ ["--c" as string]: s.status === "ask" ? "var(--signal-red)" : "var(--line)" }}>{s.no}</i>
         <h3>{s.name}</h3>
-        <button ref={close} className="xbtn" type="button" aria-label="Close" onClick={onClose}>
-          <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-        </button>
         <div className="sub">
           <span className={"status " + CHIP[s.status]} style={{ height: 24, fontSize: 12.5 }}><i className="lamp" /><span>{STATE[s.status]}</span></span>
           <span>{KIND[s.type]}</span>
-          {talks && <span>· {agentName(s.agent)}{s.model ? ` · ${s.model}` : ""}{s.effort ? ` · ${s.effort} effort` : ""}</span>}
-          {s.type === "check" && s.prompt && <span>· <code>{s.prompt}</code></span>}
         </div>
       </div>
-      {!gate && <>
-        <div className="dstats">
-          <div><span>Time</span><b className="num">{secs ? fmtT(secs) : "–"}</b></div>
-          <div><span>Cost</span><b className="num">{s.cost ? usd(s.cost) : "–"}</b></div>
-          <div><span>Tokens</span><b className="num">{s.tokens ? (s.tokens / 1000).toFixed(1) + "k" : "–"}</b></div>
-          <div><span>Files changed</span><b className="num">{files.length || "–"}</b></div>
-        </div>
-        <div className="tabs">
-          {([["log", live ? "Live transcript" : "Transcript"], ["files", "Files changed" + (files.length ? ` (${files.length})` : "")],
-            ["prompt", "Instructions"]] as const).map(([k, l]) => (
-            <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
-          ))}
-        </div>
-      </>}
-      <div className="dbody" ref={body}>
-        {gate ? (
-          <div className="gaterec">
-            <div><span>Decision</span><b>{s.status === "done" ? (s.type === "input" ? "Submitted" : "Approved") : s.status === "ask" ? "Waiting for you" : "Not reached yet"}</b></div>
-            {s.type === "gate" && <>
-              <div><span>Who decides</span>You (the person who started the run)</div>
-              <div><span>If sent back</span>Goes to {back?.name ?? "–"}</div>
-            </>}
-            <div><span>Audit</span>Every decision and note is kept in the run's audit log.</div>
-          </div>
-        ) : tab === "log" ? (
-          <Transcript runId={state.run.id} step={s.id} tick={items.length} />
-        ) : tab === "files" ? (
-          files.length ? <ul className="files">{files.map(([p, a, d]) => <li key={p}><Ico n="read" /><code>{p}</code><Diff d={[a, d]} /></li>)}</ul>
-            : <p style={{ padding: "20px 22px", color: "var(--ink-3)", margin: 0 }}>No files changed yet.</p>
-        ) : <>
-          <div className="prompt"><h5>Instructions from {state.run.pipeline_file.split("/").pop()}</h5>{s.prompt}</div>
-          {talks && <div className="prompt"><h5>Context the agent gets</h5>{CONTEXT[s.agent ?? ""] ?? agentName(s.agent)}.</div>}
+      <dl className="dmeta">
+        {talks && <><dt>Agent</dt><dd>{agentName(s.agent)}</dd></>}
+        {talks && <><dt>Model</dt><dd>{s.model ?? "Agent's default"}</dd></>}
+        {talks && s.effort && <><dt>Effort</dt><dd>{s.effort}</dd></>}
+        {s.type === "check" && s.prompt && <><dt>Runs</dt><dd><code>{s.prompt}</code></dd></>}
+        {!gate && <>
+          <dt>Time</dt><dd className="num">{secs ? fmtT(secs) : "–"}</dd>
+          <dt>Cost</dt><dd className="num">{s.cost ? usd(s.cost) : "–"}</dd>
+          <dt>Tokens</dt><dd className="num">{s.tokens ? (s.tokens / 1000).toFixed(1) + "k" : "–"}</dd>
+          <dt>Files changed</dt><dd className="num">{files.length || "–"}</dd>
         </>}
+        {gate && <>
+          <dt>Decision</dt><dd>{s.status === "done" ? (s.type === "input" ? "Submitted" : "Approved") : s.status === "ask" ? "Waiting for you" : "Not reached yet"}</dd>
+          {s.type === "gate" && <><dt>Who decides</dt><dd>You (the person who started the run)</dd>
+            <dt>If sent back</dt><dd>Goes to {back?.name ?? "–"}</dd></>}
+        </>}
+      </dl>
+      {talks && <p className="dctx">{CONTEXT[s.agent ?? ""] ?? agentName(s.agent)}. Each step runs in its own session.</p>}
+    </section>
+
+    <section className="panel" aria-label="Transcript">
+      <div className="phead"><h3>{live ? "Live transcript" : "Transcript"} · {s.no} {s.name}</h3></div>
+      <div className="dbody" ref={body}>
+        {gate
+          ? <div className="gaterec"><div><span>Audit</span>Every decision and note is kept in the run's audit log.</div></div>
+          : <Transcript runId={state.run.id} step={s.id} tick={items.length} />}
       </div>
       {!gate && (
         <MessageBox key={s.id} enabled={can} placeholder={placeholder} label="Message to this step"
           hint={s.status === "done" ? "Follow-ups are kept in the audit log" : "Enter to send"}
-          onSend={t => { setTab("log"); (s.status === "done" ? followUp : send)(s.id, t) }} />
+          onSend={t => (s.status === "done" ? followUp : send)(s.id, t)} />
       )}
-    </aside>
-  )
+    </section>
+
+    {turn ?? (
+      <section className="panel" aria-label="Files and instructions">
+        <div className="tabs">
+          {([["files", "Files changed" + (files.length ? ` (${files.length})` : "")], ["prompt", "Instructions"]] as const).map(([k, l]) => (
+            <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{l}</button>
+          ))}
+        </div>
+        <div className="dbody">
+          {tab === "files" ? (
+            files.length ? <ul className="files">{files.map(([p, a, d]) => <li key={p}><Ico n="read" /><code>{p}</code><Diff d={[a, d]} /></li>)}</ul>
+              : <p className="dnone">{gate ? "Gates and inputs don't change files." : "No files changed yet."}</p>
+          ) : s.prompt
+            ? <div className="prompt"><h5>Instructions from {state.run.pipeline_file.split("/").pop()}</h5>{s.prompt}</div>
+            : <p className="dnone">{gate ? "A gate has no instructions: you decide." : "No instructions."}</p>}
+        </div>
+      </section>
+    )}
+  </>
 }
