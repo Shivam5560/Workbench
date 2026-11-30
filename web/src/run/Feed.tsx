@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useLayoutEffect, useRef, type ReactNode } from "react"
 import { agentName, type FeedItem, type RunUI, type Step } from "./reducer"
 
 // The prototype's tool icons (docs/spec/design/line-map.html symbols i-read, i-edit, ...).
@@ -41,10 +41,15 @@ function Row({ e, by, inPanel }: { e: FeedItem; by: Record<string, Step>; inPane
 
 export function FeedList({ items, steps, inPanel = false }: { items: FeedItem[]; steps: Step[]; inPanel?: boolean }) {
   const by = Object.fromEntries(steps.map(s => [s.id, s]))
-  return <ol className="feed">{items.map(e => <Row key={e.id} e={e} by={by} inPanel={inPanel} />)}</ol>
+  // scrolls back through history; a new row keeps you at the bottom only if you were already there
+  const ref = useRef<HTMLOListElement>(null), atEnd = useRef(true)
+  const last = items[items.length - 1]?.id
+  useLayoutEffect(() => { const el = ref.current; if (el && atEnd.current) el.scrollTop = el.scrollHeight }, [last])
+  return <ol className="feed" ref={ref} onScroll={e => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40 }}>
+    {items.map(e => <Row key={e.id} e={e} by={by} inPanel={inPanel} />)}</ol>
 }
 
-const SHOWN = 40 // the main feed keeps its newest rows; a step's full transcript is in its panel
+const SHOWN = 500 // the main feed keeps its newest rows; a step's full transcript is in its panel
 
 export function Feed({ state, filter, onFilter }: { state: RunUI; filter: string; onFilter: (id: string) => void }) {
   const live = state.steps.filter(s => s.status === "run" || s.status === "ask")
