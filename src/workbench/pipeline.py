@@ -86,6 +86,7 @@ class Step(BaseModel):
     run: str | None = None
     approver: Literal["run-owner"] = "run-owner"
     on_send_back: str | None = None
+    stage: str | None = Field(default=None, min_length=1, max_length=40)  # a label grouping steps on the run graph
     linked_folders: list[str] = []
     fields: list[InputField] = []
 

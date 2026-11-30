@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react"
 import { getPipelines, type PipelineInfo, type Project } from "../api"
-import { LineMap } from "../lineMap/LineMap"
+import { RunGraph, type GraphLayout, type Overlay } from "../lineMap/RunGraph"
+import { PersonMark } from "../shell/Shell"
 import { KIND_SUB, type StationIn } from "../lineMap/layout"
-import { lineName } from "../shell/Shell"
 import { Composer } from "./Composer"
 import { Feed } from "./Feed"
 import { agentName, ENDED, fmtT, stepSecs, usd, type RunUI } from "./reducer"
@@ -58,6 +58,8 @@ export function RunView({ runId, project, onYourTurn }: Props) {
   const [sel, setSel] = useState<string | null>(null)
   const [hover, setHover] = useState<{ id: string; el: SVGGElement } | null>(null)
   const [pipe, setPipe] = useState<PipelineInfo | null>(null)
+  const [mode, setMode] = useState<GraphLayout>("topology")
+  const [overlay, setOverlay] = useState<Overlay>("none")
   const ended = !!state && ENDED.includes(state.run.status)
   const pending = !!state && state.pending.length > 0
 
@@ -85,15 +87,18 @@ export function RunView({ runId, project, onYourTurn }: Props) {
   const ask = firstAsk(state)
   const key = (run.title.match(KEY) ?? run.branch?.match(KEY))?.[0]
   const agents = [...new Set(steps.filter(s => s.agent).map(s => agentName(s.agent)))].join(" + ")
-  const line = lineName(project.line_index)
   const stations: StationIn[] = steps.map(s => ({
     id: s.id, no: s.no, name: s.name, type: s.type, parallelGroup: s.parallel_group, backTo: s.on_send_back, state: s.status, loopOn: state.reworking.includes(s.id),
+    stage: s.stage ?? null, secs: stepSecs(s, t), cost: s.cost,
     sub: s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t))
       : s.status === "done" ? (s.type === "gate" ? "Approved" : fmtT(stepSecs(s, t))) : s.status === "failed" ? "Failed" : KIND_SUB[s.type],
   }))
   const step = steps.find(s => s.id === sel)
   const tipStep = hover && hover.id !== sel ? steps.find(s => s.id === hover.id) : undefined
   const canPause = !ended && run.status !== "queued"
+  const live = steps.find(s => s.status === "ask") ?? steps.find(s => s.status === "run")
+  const stageNames = [...new Set(steps.map(s => s.stage).filter(Boolean))] as string[]
+  const stageNow = live?.stage ?? (ended ? null : steps.find(s => s.status === "wait")?.stage)
   const feedState = run.status === "paused" ? "Paused" : ended ? "Finished" : steps.some(s => s.status === "run" || s.status === "ask") ? "Live" : "Idle"
 
   return (
@@ -110,6 +115,7 @@ export function RunView({ runId, project, onYourTurn }: Props) {
         <div className="metaline">
           <span className={"status " + cls}><i className="lamp" /><span>{words}</span></span>
           {agents && <span><Icon n="run" />{agents}</span>}
+          {stageNames.length > 0 && <span>Stage <b style={{ fontWeight: 600, color: "var(--ink)" }}>{stageNow ?? (run.status === "done" ? "all done" : "—")}</b>{stageNow && ` · ${stageNames.indexOf(stageNow) + 1} of ${stageNames.length}`}</span>}
           {run.branch && <span><Icon n="branch" />{run.branch}</span>}
           <span><Icon n="clock" />Started {clock(run.started_at)} · <b className="num" style={{ fontWeight: 500, color: "var(--ink)" }}>{fmtT(t - run.started_at)}</b></span>
         </div>
@@ -120,7 +126,14 @@ export function RunView({ runId, project, onYourTurn }: Props) {
         <div className="maphead">
           <div className="ln"><i className="bullet">{project.name.charAt(0).toUpperCase()}</i>{pipe?.name ?? ""}
             <small>{pipe?.default ? "default pipeline · " : ""}{steps.length} stations</small></div>
-          <div className="legend"><span><i className="lg done" />Done</span><span><i className="lg plan" />Ahead</span></div>
+          <div className="gtools">
+            <div className="seg" role="group" aria-label="Graph layout">
+              {(["topology", "time"] as const).map(m => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{m === "topology" ? "Topology" : "Time"}</button>)}
+            </div>
+            <div className="seg" role="group" aria-label="Graph overlay">
+              {(["none", "duration", "cost"] as const).map(o => <button key={o} type="button" aria-pressed={overlay === o} onClick={() => setOverlay(o)}>{o === "none" ? "Plain" : o === "duration" ? "Duration" : "Cost"}</button>)}
+            </div>
+          </div>
           <div className="kpis">
             <div><span>Cost of {usd(run.budget_usd)} budget</span><b className="num">{usd(run.cost_usd)}</b>
               <span className="meter" title={`The run pauses and asks you before it goes over ${usd(run.budget_usd)}`}>
@@ -129,8 +142,12 @@ export function RunView({ runId, project, onYourTurn }: Props) {
             <div><span>Sent back</span><b className="num">{state.sentBack}</b></div>
           </div>
         </div>
-        <LineMap stations={stations} lineColor={line} selected={sel} onSelect={id => { setHover(null); setSel(id === sel ? null : id) }}
+        <RunGraph stations={stations} mode={mode} overlay={overlay} selected={sel} onSelect={id => { setHover(null); setSel(id === sel ? null : id) }}
           onHover={(id, el) => setHover(id && el ? { id, el } : null)} />
+        <div className="legend2" aria-hidden="true">
+          <span><i className="lg-a" />Agent</span><span><PersonMark size={12} />Your task</span><span><i className="lg-r" />Running</span>
+          <span><i className="lg-f" />Failed</span><span><i className="lg-w" />Ahead</span>
+        </div>
         {tipStep && hover && <StationCard step={tipStep} el={hover.el} now={t} asking={state.pending.find(a => a.step_id === tipStep.id)?.kind} />}
       </section>
 

@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { PersonMark } from "../shell/Shell"
 import { cleanValues, FieldInputs, initialValues, missingRequired, type FieldJson, type Values } from "../fields/Fields"
 import { pickFiles } from "../api"
 import { agentName, BUDGET_RAISE_USD, fmtT, usd, type Ask, type RunUI, type Step } from "./reducer"
@@ -22,7 +23,7 @@ export const changes = (s: RunUI, step?: string) => s.feed.reduce(([a, d], f) =>
 const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1)
 
 function Head({ step, kind }: { step: Step; kind: string }) {
-  return <div className="askhd"><i className="bullet">{step.no}</i><b>{step.name}</b>· {kind}</div>
+  return <div className="askhd"><PersonMark size={20} /><span className="no">{step.no}</span><b>{step.name}</b>· {kind}</div>
 }
 
 function Bar({ parts }: { parts: [number, string][] }) {

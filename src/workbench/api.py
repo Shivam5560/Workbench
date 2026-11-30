@@ -144,7 +144,7 @@ def _folder_json(f: LinkedFolder) -> dict:
 
 def _step_json(s: Step) -> dict:
     return {"id": s.id, "name": s.name, "type": s.type, "agent": s.agent, "model": s.model, "prompt": s.prompt, "run": s.run,
-            "on_send_back": s.on_send_back, "linked_folders": s.linked_folders,
+            "on_send_back": s.on_send_back, "stage": s.stage, "linked_folders": s.linked_folders,
             "fields": [field_json(f) for f in s.fields]}
 
 
@@ -299,7 +299,7 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
                     steps.append({
                         "id": s.id, "no": nos[s.id], "name": s.name, "type": s.type,
                         "agent": (s.agent or p.agent) if s.type in ("agent", "action") else None,
-                        "parallel_group": gi if par else None, "on_send_back": s.on_send_back})
+                        "parallel_group": gi if par else None, "on_send_back": s.on_send_back, "stage": s.stage})
             out.append({"file": _rel(project, f), "name": p.name, "default": p.default, "agent": p.agent,
                         "inputs": [field_json(f) for f in p.inputs], "steps": steps})
         errors = [{"file": _rel(project, e.path), "line": e.line, "message": e.message} for e in bad]

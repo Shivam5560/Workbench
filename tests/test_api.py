@@ -93,13 +93,13 @@ def test_list_pipelines_skips_broken_file(api, project):
     assert (p["file"], p["default"], p["agent"]) == (PIPE, True, "claude-code")
     assert p["steps"] == [
         {"id": "a", "no": "01", "name": "A", "type": "agent", "agent": "claude-code", "parallel_group": None,
-         "on_send_back": None},
+         "on_send_back": None, "stage": None},
         {"id": "g", "no": "02", "name": "G", "type": "gate", "agent": None, "parallel_group": None,
-         "on_send_back": "a"},
+         "on_send_back": "a", "stage": None},
         {"id": "x", "no": "03", "name": "X", "type": "agent", "agent": "claude-code", "parallel_group": 2,
-         "on_send_back": None},
+         "on_send_back": None, "stage": None},
         {"id": "y", "no": "04", "name": "Y", "type": "agent", "agent": "claude-code", "parallel_group": 2,
-         "on_send_back": None},
+         "on_send_back": None, "stage": None},
     ]
 
 

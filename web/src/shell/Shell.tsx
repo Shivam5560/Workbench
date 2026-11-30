@@ -4,11 +4,10 @@ import type { Conn } from "../home/useHome"
 import { useState } from "react"
 import { AGENT_LABEL, type AgentName } from "../editor/model"
 import { alertsOn, askNotifyPermission, setAlertsOn } from "./alerts"
-import { nextTheme, savedTheme, setTheme, THEME_LABEL, type Theme } from "./theme"
+import { savedTheme, setTheme, THEME_LABEL, THEMES, type Theme } from "./theme"
 import "./shell.css"
 
 const THEME_ICON: Record<Theme, ReactNode> = {
-  system: <><rect x="1.8" y="2.6" width="12.4" height="8.6" rx="1.4" /><path d="M5.5 13.6h5M8 11.2v2.4" /></>,
   light: <><circle cx="8" cy="8" r="2.8" /><path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M3.5 12.5l1.1-1.1M11.4 4.6l1.1-1.1" /></>,
   dark: <path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z" />,
 }
@@ -29,6 +28,12 @@ const ICONS: Record<string, ReactNode> = {
   branch: <><circle cx="4.5" cy="3.5" r="1.7" /><circle cx="4.5" cy="12.5" r="1.7" /><circle cx="11.5" cy="5.5" r="1.7" /><path d="M4.5 5.2v5.6M11.5 7.2c0 2.5-2.5 3-7 3.6" /></>,
   gear: <><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3" /></>,
 }
+// Your task (a gate, an input, a question or permission): the person mark, always in --human.
+export const PersonMark = ({ size = 14 }: { size?: number }) => (
+  <svg className="person" width={size} height={size} viewBox="-7 -7 14 14" aria-hidden="true">
+    <rect x="-6.5" y="-6.5" width="13" height="13" rx="4" /><circle cx="0" cy="-1.6" r="1.9" /><path d="M-3.3 3.9C-3.3 1 3.3 1 3.3 3.9Z" />
+  </svg>
+)
 export const Icon = ({ name }: { name: keyof typeof ICONS }) => (
   <svg className="i" viewBox="0 0 16 16" aria-hidden="true">{ICONS[name]}</svg>
 )
@@ -54,14 +59,17 @@ export function ShellFoot({ conn, agents, agent = "claude-code" }: { conn: Conn;
   }
   const mute = on ? "Alerts on" : "Alerts muted"
   const [theme, setThemeState] = useState(savedTheme)
-  const themeLabel = `Theme: ${THEME_LABEL[theme]}`
-  const cycle = () => { const t = nextTheme(theme); setTheme(t); setThemeState(t) }
+  const pick = (t: Theme) => { setTheme(t); setThemeState(t) }
   return <>
     {text && <div role="status" aria-label={text} title={text}><i className={conn === "live" && a?.available ? "" : "off"} aria-hidden="true" /><span>{text}</span></div>}
     <button type="button" aria-pressed={on} aria-label={mute} title={mute} onClick={toggle}><i className={on ? "" : "off"} aria-hidden="true" /><span>{mute}</span></button>
-    <button type="button" className="theme" aria-label={themeLabel} title={`${themeLabel}. Click to change.`} onClick={cycle}>
-      <svg className="i" viewBox="0 0 16 16" aria-hidden="true">{THEME_ICON[theme]}</svg><span>{themeLabel}</span>
-    </button>
+    <div className="themes" role="radiogroup" aria-label="Theme">
+      {THEMES.map(t => (
+        <button key={t} type="button" role="radio" aria-checked={theme === t} title={`${THEME_LABEL[t]} theme`} onClick={() => pick(t)}>
+          <svg className="i" viewBox="0 0 16 16" aria-hidden="true">{THEME_ICON[t]}</svg><span>{THEME_LABEL[t]}</span>
+        </button>
+      ))}
+    </div>
   </>
 }
 
@@ -88,6 +96,14 @@ export function Shell({ lines, current, onNavigate, foot, children }: Props) {
             <Icon name="map" /><span>All lines</span>
             <b className={"pill red" + (needYou ? "" : " off")} aria-hidden={!needYou}>{needYou}</b>
           </button>
+          {needYou > 0 && <>
+            <div className="grp need">Needs you <b>{needYou}</b></div>
+            {lines.filter(l => l.yourTurn).map(l => (
+              <button key={"need" + l.key} className="nav needrow" type="button" onClick={() => onNavigate({ view: "run", key: l.key })} title={`${l.name}: your task is waiting`}>
+                <PersonMark /><span>{l.name}</span>
+              </button>
+            ))}
+          </>}
           {lines.length > 0 && <div className="grp">Lines</div>}
           {lines.map(l => {
             const on = l.key === current.key && current.view === "run"

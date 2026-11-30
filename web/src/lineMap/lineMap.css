@@ -1,5 +1,5 @@
 /* Ported from the prototype's .mapcard / svg.map / .stn (docs/spec/design/line-map.html). */
-.mapcard { background: var(--panel); border-radius: var(--r-xl); padding: 16px 22px 4px; position: relative; }
+.mapcard { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r-xl); padding: 14px 18px 12px; position: relative; }
 .maphead { display: flex; align-items: center; gap: 22px; }
 .maphead .ln { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14.5px; }
 .maphead .ln small { font-weight: 400; color: var(--ink-3); font-size: 13px; }
@@ -25,7 +25,7 @@ svg.map { width: 100%; height: auto; display: block; margin-top: 18px; overflow:
 .stn .glyph text { font-size: 13px; font-weight: 700; }
 .stn .no { font-size: 11.5px; font-weight: 700; fill: var(--ink-3); transition: fill .3s; }
 .stn.done .c { fill: var(--line); stroke: var(--line); }
-.stn.done .no { fill: #fff; }
+.stn.done .no { fill: var(--on-accent); }
 .stn.gate .c { stroke-width: 4; }
 .stn.gate.done .c { fill: var(--panel); stroke: var(--ink); }
 .stn.gate.done .no { fill: var(--ink); }
@@ -33,9 +33,9 @@ svg.map { width: 100%; height: auto; display: block; margin-top: 18px; overflow:
 .stn.run .c { stroke: var(--line); stroke-width: 4; }
 .stn.run .no { fill: var(--line-text); }
 .stn.ask .c { fill: var(--signal-red); stroke: var(--signal-red); }
-.stn.ask .no { fill: #fff; }
-/* failure is ink, never red (The Your Turn Rule); same as the mini map's failed station */
-.stn.failed .c { fill: var(--ink); stroke: var(--ink); }
+.stn.ask .no { fill: var(--on-human); }
+/* failure is the danger red; blue is for your tasks */
+.stn.failed .c { fill: var(--danger); stroke: var(--danger); }
 .stn.failed .no { fill: var(--panel); }
 .stn .halo { fill: none; stroke: var(--ink); stroke-width: 2; opacity: 0; transition: opacity .2s; }
 .stn.sel .halo, .stn:focus-visible .halo { opacity: .85; }

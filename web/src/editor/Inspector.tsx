@@ -42,6 +42,10 @@ export function Inspector({ model, selectedKey, agents, linked = [], onChange, o
           <div className="segs" role="group" aria-labelledby="f-type">{KINDS.map(([k, l]) => (
             <button key={k} type="button" aria-pressed={n.kind === k} onClick={() => onChange(setKind(model, n.key, k))}>{l}</button>
           ))}</div></div>
+        <div className="fld"><label htmlFor="f-stage">Stage</label>
+          <input id="f-stage" value={n.stage ?? ""} list="f-stage-list" placeholder="None, e.g. Plan, Build, Verify"
+            onChange={(e) => set({ stage: e.target.value.trim() ? e.target.value : null })} />
+          <datalist id="f-stage-list">{[...new Set(model.nodes.map((o) => o.stage).filter(Boolean))].map((s) => <option key={s!} value={s!} />)}</datalist></div>
         {n.kind === "agent" && (
           <div className="fld"><label htmlFor="f-agent">Agent</label>
             <select id="f-agent" value={n.agent ?? ""} onChange={(e) => set({ agent: (e.target.value || null) as AgentName | null })}>

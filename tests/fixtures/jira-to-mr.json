@@ -13,6 +13,7 @@
       "prompt": "Fetch the Jira ticket and its attachments with the Jira MCP server.",
       "run": null,
       "on_send_back": null,
+      "stage": null,
       "linked_folders": [],
       "fields": []
     },
@@ -25,6 +26,7 @@
       "prompt": null,
       "run": null,
       "on_send_back": "fetch-ticket",
+      "stage": null,
       "linked_folders": [],
       "fields": []
     },
@@ -37,6 +39,7 @@
       "prompt": "/openspec-propose",
       "run": null,
       "on_send_back": null,
+      "stage": null,
       "linked_folders": [],
       "fields": []
     },
@@ -49,6 +52,7 @@
       "prompt": "List the modules this change touches, including linked folders.",
       "run": null,
       "on_send_back": null,
+      "stage": null,
       "linked_folders": [
         "broker-frontend"
       ],
@@ -63,6 +67,7 @@
       "prompt": null,
       "run": null,
       "on_send_back": "write-spec",
+      "stage": null,
       "linked_folders": [],
       "fields": []
     },
@@ -77,6 +82,7 @@
           "prompt": "Implement the spec. Keep changes inside the modules from the impact scan.",
           "run": null,
           "on_send_back": null,
+          "stage": null,
           "linked_folders": [
             "broker-frontend"
           ],
@@ -91,6 +97,7 @@
           "prompt": "Write unit tests for every scenario in the spec.",
           "run": null,
           "on_send_back": null,
+          "stage": null,
           "linked_folders": [],
           "fields": []
         }
@@ -105,6 +112,7 @@
       "prompt": null,
       "run": "mvn -q test",
       "on_send_back": null,
+      "stage": null,
       "linked_folders": [],
       "fields": []
     },
@@ -117,6 +125,7 @@
       "prompt": "/code-review",
       "run": null,
       "on_send_back": null,
+      "stage": null,
       "linked_folders": [],
       "fields": []
     },
@@ -129,6 +138,7 @@
       "prompt": null,
       "run": null,
       "on_send_back": "implement",
+      "stage": null,
       "linked_folders": [],
       "fields": []
     },
@@ -141,6 +151,7 @@
       "prompt": "Open a GitLab merge request to develop.",
       "run": null,
       "on_send_back": null,
+      "stage": null,
       "linked_folders": [],
       "fields": []
     }

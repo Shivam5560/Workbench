@@ -166,6 +166,8 @@ components:
     padding: "0 10px"
 ---
 
+> **Superseded (2026-11-30):** the app now uses the Carbon look: dark or light only (dark default), lime for agents and progress, blue with a person mark only for your tasks, red only for failure. Tokens live in `web/src/styles/tokens.css`; the run graph is `web/src/lineMap/RunGraph.tsx`. The text below describes the earlier Line Map design.
+
 # Design System: Workbench
 
 ## Overview

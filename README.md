@@ -22,6 +22,7 @@ Share it: `packaging\release.bat` (Windows) or `sh packaging/release.sh` builds 
 ## Agents and linked folders
 
 - Pick the project's agent in Project settings. Pipelines live per agent (see above); new ones are saved under that agent's folder.
+- `stage:` on a step (e.g. `Plan`, `Build`, `Verify`) groups consecutive steps into a labelled band on the run graph, with a done count. Optional; leave it out and the graph has no bands.
 - `model:` on an agent or action step picks its model (`opus`, `sonnet`, `haiku`, or a full model name; Codex and Copilot take their own model names). Left out, the agent uses its own setting. Claude Code follow-ups after a step use that default.
 - Codex (`codex`) and GitHub Copilot (`copilot`) must be installed and logged in with their own CLIs. Workbench never handles their credentials.
 - Codex runs with a workspace-write sandbox and no network; Copilot gets file read/write tools only, no shell or URLs. Neither can stop to ask, so only Claude Code steps take messages or show Your turn cards for permissions and questions. Gates and Input stations pause the run whatever the agent.

@@ -12,6 +12,9 @@ export type StationIn = {
   state: StationState
   sub: string
   loopOn?: boolean // the send-back loop from this gate is the one being worked on
+  stage?: string | null // pipeline `stage:`; consecutive stations with one stage share a band on the run graph
+  secs?: number // time spent so far (run graph: time layout and Duration overlay)
+  cost?: number // USD spent so far (run graph: Cost overlay)
 }
 
 export const KIND_SUB: Record<StationIn["type"], string> = { agent: "", gate: "Gate", check: "Check", action: "Action", input: "Input" }
@@ -60,11 +63,37 @@ function loop(g: Pos, t: Pos, k: number): string {
   return `${head} H${n(tx + 24)} Q${n(tx)} ${y} ${n(tx)} ${v} V${t.y - 14}`
 }
 
-export function layout(stations: StationIn[], width = 1000): { pos: Record<string, Pos>; segments: Path[]; loops: Loop[] } {
+// `xs` (one x per stage, see stages()) replaces the even spacing, e.g. the run graph's time-scaled layout.
+// x per stage in proportion to when it finished (a parallel stage ends with its slowest station), never closer
+// than `gap`. Stages that have not started sit at the right end, `gap` apart; the timed ones fill the room left.
+export function timeXs(stations: StationIn[], width = 1000, gap = 92): number[] | undefined {
+  const st = stages(stations), right = width - 40
+  const durs = st.map(g => Math.max(0, ...g.map(s => s.secs ?? 0)))
+  let timed = durs.length
+  while (timed > 0 && !durs[timed - 1]) timed--
+  if (!timed) return undefined
+  const future = durs.length - timed
+  const end = Math.max(50 + (right - 50) * 0.35, right - future * gap) // where the last timed stage sits
+  const total = durs.slice(0, timed).reduce((a, b) => a + b, 0)
+  const xs: number[] = []
+  let t = 0
+  for (let i = 0; i < timed; i++) {
+    t += durs[i]
+    const want = 50 + ((end - 50) * t) / total
+    xs.push(i ? Math.max(want, xs[i - 1] + gap) : want)
+  }
+  const k = xs[timed - 1] > end ? (end - 50) / (xs[timed - 1] - 50) : 1 // too many quick stages: squeeze the timed part only
+  const out = xs.map(x => 50 + (x - 50) * k)
+  const step = future ? Math.min(gap, (right - end) / future) : gap
+  for (let j = 1; j <= future; j++) out.push(end + j * step)
+  return out
+}
+
+export function layout(stations: StationIn[], width = 1000, xs?: number[]): { pos: Record<string, Pos>; segments: Path[]; loops: Loop[] } {
   const st = stages(stations), N = st.length, alt = N > 9, pos: Record<string, Pos> = {}
   const span = width - 90
   st.forEach((g, i) => {
-    const x = N > 1 ? 50 + (i * span) / (N - 1) : width / 2
+    const x = xs?.[i] ?? (N > 1 ? 50 + (i * span) / (N - 1) : width / 2)
     if (g.length === 1) pos[g[0].id] = { x, y: MAIN_Y, labelAbove: alt && i % 2 === 1 }
     else g.forEach((s, j) => {
       pos[s.id] = { x, y: TOP_Y + (j * (BOTTOM_Y - TOP_Y)) / (g.length - 1), labelAbove: j === 0 }

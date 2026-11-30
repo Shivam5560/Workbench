@@ -53,17 +53,17 @@ test("the foot names the project's agent", () => {
   expect(screen.getByRole("status").textContent).toBe("GitHub Copilot not found")
 })
 
-test("the theme button cycles System, Light, Dark and is remembered", () => {
+test("the theme is Dark or Light only, dark by default, and is remembered", () => {
   localStorage.removeItem("workbench.theme")
-  delete document.documentElement.dataset.theme
   render(<ShellFoot conn="live" agents={agents} />)
-  fireEvent.click(screen.getByRole("button", { name: "Theme: System" }))
+  const dark = screen.getByRole("radio", { name: /Dark/ }), light = screen.getByRole("radio", { name: /Light/ })
+  expect(screen.getAllByRole("radio")).toHaveLength(2)
+  expect(dark.getAttribute("aria-checked")).toBe("true")
+  fireEvent.click(light)
   expect(document.documentElement.dataset.theme).toBe("light")
-  fireEvent.click(screen.getByRole("button", { name: "Theme: Light" }))
+  expect(localStorage.getItem("workbench.theme")).toBe("light")
+  expect(light.getAttribute("aria-checked")).toBe("true")
+  fireEvent.click(dark)
   expect(document.documentElement.dataset.theme).toBe("dark")
   expect(localStorage.getItem("workbench.theme")).toBe("dark")
-  fireEvent.click(screen.getByRole("button", { name: "Theme: Dark" }))
-  expect(document.documentElement.dataset.theme).toBeUndefined()
-  expect(localStorage.getItem("workbench.theme")).toBeNull()
-  expect(screen.getByRole("button", { name: "Theme: System" })).toBeTruthy()
 })

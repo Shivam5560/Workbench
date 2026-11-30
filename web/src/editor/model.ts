@@ -17,12 +17,13 @@ export type EdNode = {
   par: boolean
   linkedFolders: string[]
   fields: FieldJson[]
+  stage: string | null // groups stations into a labelled band on the run graph
 }
 export type EdModel = { name: string; isDefault: boolean; agent: AgentName; inputs: FieldJson[]; nodes: EdNode[] }
 
 export type StepJson = {
   id: string; name: string; type: Kind; agent: AgentName | null; model?: string | null; prompt: string | null
-  run: string | null; on_send_back: string | null; linked_folders: string[]; fields?: FieldJson[]
+  run: string | null; on_send_back: string | null; linked_folders: string[]; fields?: FieldJson[]; stage?: string | null
 }
 export type PipelineJson = { name: string; default: boolean; agent: AgentName; inputs?: FieldJson[]; steps: (StepJson | { parallel: StepJson[] })[] }
 
@@ -30,7 +31,7 @@ export const AGENT_LABEL: Record<AgentName, string> = { "claude-code": "Claude C
 const DEFAULT_NAME: Record<Kind, string> = { agent: "New agent step", gate: "New gate", check: "New check", action: "New action", input: "New input" }
 
 const newNode = (key: string, kind: Kind, back: string | null): EdNode => ({
-  key, id: null, name: DEFAULT_NAME[kind], kind, agent: null, model: null, prompt: "", run: kind === "check" ? "npm test" : "", back, par: false, linkedFolders: [], fields: [],
+  key, id: null, name: DEFAULT_NAME[kind], kind, agent: null, model: null, prompt: "", run: kind === "check" ? "npm test" : "", back, par: false, linkedFolders: [], fields: [], stage: null,
 })
 const nextKey = (m: EdModel) => "n" + (Math.max(0, ...m.nodes.map((n) => +n.key.slice(1))) + 1)
 
@@ -46,7 +47,7 @@ export function fromPipeline(p: PipelineJson): EdModel {
     name: p.name, isDefault: p.default, agent: p.agent, inputs: p.inputs ?? [],
     nodes: flat.map(({ s, par }, i) => ({
       key: "n" + (i + 1), id: s.id, name: s.name, kind: s.type, agent: s.agent, model: s.model ?? null, prompt: s.prompt ?? "", run: s.run ?? "",
-      back: s.on_send_back ? idKey[s.on_send_back] ?? null : null, par, linkedFolders: s.linked_folders ?? [], fields: s.fields ?? [],
+      back: s.on_send_back ? idKey[s.on_send_back] ?? null : null, par, linkedFolders: s.linked_folders ?? [], fields: s.fields ?? [], stage: s.stage ?? null,
     })),
   }
 }
@@ -148,7 +149,7 @@ export function toPipelineJson(m: EdModel): PipelineJson {
     model: n.kind === "agent" || n.kind === "action" ? n.model : null,
     prompt: n.kind === "agent" || n.kind === "action" ? n.prompt : null, run: n.kind === "check" ? n.run : null,
     on_send_back: n.kind === "gate" && n.back ? ids[n.back] ?? null : null, linked_folders: n.linkedFolders,
-    fields: n.kind === "input" ? n.fields : [],
+    fields: n.kind === "input" ? n.fields : [], stage: n.stage,
   })
   return {
     name: m.name, default: m.isDefault, agent: m.agent, inputs: m.inputs,

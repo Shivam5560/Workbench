@@ -48,6 +48,7 @@ export function toYaml(m: EdModel, file: string): { text: string; lines: { text:
     add(`${p}- id: ${scalar(ids[k])}`, k)
     add(`${p}  name: ${scalar(n.name)}`, k)
     add(`${p}  type: ${n.kind}`, k)
+    if (n.stage) add(`${p}  stage: ${scalar(n.stage)}`, k)
     if (n.kind === "agent" && n.agent) add(`${p}  agent: ${scalar(n.agent)}`, k)
     if ((n.kind === "agent" || n.kind === "action") && n.model) add(`${p}  model: ${scalar(n.model)}`, k)
     if (n.kind === "agent" || n.kind === "action") add(`${p}  prompt: ${scalar(n.prompt)}`, k)

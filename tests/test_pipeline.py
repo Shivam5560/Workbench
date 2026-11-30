@@ -75,6 +75,16 @@ def test_send_back_into_parallel_group_is_allowed(tmp_path):
     assert load_pipeline(f).steps[1].on_send_back == "b"
 
 
+def test_stage_is_an_optional_label(tmp_path):
+    f = tmp_path / "p.yaml"
+    f.write_text(doc(A + "    stage: Build\n", "  - id: g\n    name: G\n    type: gate\n"))
+    a, g = flat_steps(load_pipeline(f))
+    assert (a.stage, g.stage) == ("Build", None)
+    f.write_text(doc(A + "    stage: ''\n"))
+    with pytest.raises(PipelineError):
+        load_pipeline(f)
+
+
 def test_list_pipelines_reads_all_agent_dirs_and_collects_errors(tmp_path):
     for d in (".claude", ".codex", ".github"):
         (tmp_path / d / "pipelines").mkdir(parents=True)

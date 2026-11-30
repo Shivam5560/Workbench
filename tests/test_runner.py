@@ -1027,3 +1027,10 @@ async def test_step_model_reaches_provider_and_snapshot(runner, project, fake):
     await until(lambda: status(runner, rid) == "done")
     assert {r.step_id: r.model for r in fake.requests} == {"a": "opus", "b": None}
     assert [s["model"] for s in runner.snapshot(rid)["steps"]] == ["opus", None]
+
+
+async def test_stage_reaches_snapshot(runner, project, fake):
+    write_pipeline(project, agent("a", stage="Plan"), agent("b"))
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) == "done")
+    assert [s["stage"] for s in runner.snapshot(rid)["steps"]] == ["Plan", None]
