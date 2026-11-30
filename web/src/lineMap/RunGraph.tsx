@@ -98,6 +98,16 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect?.(id) }
   }
   const maxCost = Math.max(0.01, ...stations.map(s => s.cost ?? 0))
+  // Labels never overlap: a main-line label that would crowd the one before it drops a row (never two in a row).
+  const drop = new Set<string>()
+  let lastX = -1e9, dropped = false
+  for (const s of stations) {
+    const p = pos[s.id]
+    if (p.labelAbove || p.y !== 96) continue
+    dropped = p.x - lastX < 112 && !dropped
+    if (dropped) drop.add(s.id)
+    lastX = p.x
+  }
   return (
     <svg className="rg" viewBox={`0 0 1000 ${h}`} role="group" data-mode={mode}
       aria-label="Stations of the pipeline and where the run is now">
@@ -109,6 +119,10 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
           <rect className="bf" x={b.x + 10} y={h - 8} width={Math.max(0, Math.min(60, b.w - 20)) * (b.done / b.total)} height={2} rx={1} />
         </g>
       ))}
+      {xs && (() => { // time runs from the run's start: a lead-in from the start mark to the first station
+        const f = stations[0], p = pos[f.id], state = f.state === "wait" ? "wait" : f.state
+        return <g className="origin"><path className={"tk " + state} d={`M50 ${p.y} H${p.x}`} style={{ strokeWidth: 4 }} /><circle cx={50} cy={p.y} r={4} /></g>
+      })()}
       <g>
         {segments.map(sg => {
           const a = by[sg.from], b = by[sg.to]
@@ -125,7 +139,7 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
       ))}
       <g>
         {stations.map(s => {
-          const { x, y, labelAbove } = pos[s.id], you = human(s), ly = labelAbove ? y - 38 : y + 38
+          const { x, y, labelAbove } = pos[s.id], you = human(s), ly = (labelAbove ? y - 38 : y + 38) + (drop.has(s.id) ? 30 : 0)
           const big = s.state === "ask" ? 4 : 0
           const cls = ["node", you ? "you" : "agent", s.state, s.id === selected && "sel"].filter(Boolean).join(" ")
           return (

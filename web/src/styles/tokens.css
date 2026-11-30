@@ -79,3 +79,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
 ::-webkit-scrollbar-button { display: none; }
 
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+/* Unstyled fields follow the theme; :where() keeps this at zero specificity so any component rule wins. */
+:where(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea, select) {
+  background-color: var(--panel); color: var(--ink); border: 1px solid var(--rule-2); border-radius: var(--r-sm); padding: 4px 8px;
+}

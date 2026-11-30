@@ -61,7 +61,7 @@ export function Transcript({ runId, step, tick }: { runId: number; step: string;
   if (!recs.length) return <p className="tx-empty">This step hasn't started yet.</p>
   const results = new Map(recs.filter(r => r.kind === "tool_result").map(r => [r.tool_use_id, r]))
   return (
-    <div className="tx">
+    <div className="txlog">
       {recs.map((r, n) => {
         if (r.kind === "prompt") {
           const long = (r.text ?? "").length > 600

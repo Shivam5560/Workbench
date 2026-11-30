@@ -1,6 +1,7 @@
 /* The run graph (RunGraph.tsx). Lime = agents and progress, blue = your task, red = failed, muted = ahead. */
 svg.rg { width: 100%; height: auto; display: block; margin-top: 10px; overflow: visible; font-family: var(--font); }
 
+.band { pointer-events: none; }
 .band rect:first-child { fill: color-mix(in srgb, var(--ink) 2.5%, transparent); transition: fill .3s var(--ease); }
 .band.run rect:first-child { fill: var(--accent-tint); }
 .band.ask rect:first-child { fill: var(--human-tint); }
@@ -72,3 +73,4 @@ svg.rg { width: 100%; height: auto; display: block; margin-top: 10px; overflow: 
 @container (max-width: 1180px) {
   svg.rg { min-width: 840px; }
 }
+.origin circle { fill: var(--accent); }

@@ -53,3 +53,8 @@ def test_glob_forms_are_secret(p):
 @pytest.mark.parametrize("p", ["*", "**/*", "*.*", "*.py", "src/**/*.ts", "*.{js,ts}", "README*"])
 def test_plain_globs_are_not_secret(p):
     assert not is_secret_path(p)
+
+
+def test_redact_keeps_words_that_merely_contain_sk_dash():
+    assert redact("a-ask-a-question: cancelled") == "a-ask-a-question: cancelled"
+    assert "[redacted]" in redact("key sk-abcdefgh1234")

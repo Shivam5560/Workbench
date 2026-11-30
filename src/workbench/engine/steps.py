@@ -69,6 +69,8 @@ class Steps:
         R._usage(run, step.id, res.cost_usd, res.tokens)
         if res.session_id:
             R._session(run, step.id, res.session_id)
+        if not res.ok and run.stopping:  # cut short by Stop: the run ends as stopped, this step is not a failure
+            raise asyncio.CancelledError()
         if not res.ok:
             R._step(run, step.id, "failed")
             raise StepFailed(f"{step.id}: {res.error or 'failed'}")

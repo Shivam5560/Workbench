@@ -76,3 +76,11 @@ test("answer texts for question and input", () => {
   expect(text("question", "skip")).toBe("Skipped the question")
   expect(text("input", "submit", { depth: "Low" })).toBe("Submitted")
 })
+
+test("a run that ends mid-step leaves no clock behind; empty thinking shows nothing", () => {
+  let s = applyEvent(initial, ev(1, "step_status", "implement", { status: "run" }))
+  s = applyEvent(s, ev(2, "thinking", "implement", { text: "" }, "agent"))
+  expect(s.feed).toHaveLength(0)
+  s = applyEvent(s, ev(3, "run_status", null, { status: "failed" }))
+  expect(s.steps.find(x => x.id === "implement")).toMatchObject({ status: "wait", start: null, end: null })
+})

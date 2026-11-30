@@ -405,3 +405,16 @@ def test_options_model_only_when_set():
     p = claude.ClaudeCodeProvider()
     assert p._options(Path(".")).model is None
     assert p._options(Path("."), model="opus").model == "opus"
+
+
+async def test_cancel_survives_a_cli_that_already_exited():
+    from workbench.providers import claude
+
+    class Gone:  # the SDK raises like this when its subprocess is already gone
+        async def interrupt(self): raise RuntimeError("not connected")
+        async def disconnect(self): raise AttributeError("'NoneType' object has no attribute 'returncode'")
+
+    p = claude.ClaudeCodeProvider()
+    p._clients[(1, "s")] = Gone()
+    await p.cancel(1, "s")  # must not raise: Stop has to finish
+    assert (1, "s") in p._cancelled

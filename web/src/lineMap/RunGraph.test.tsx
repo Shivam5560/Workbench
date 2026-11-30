@@ -88,3 +88,19 @@ test("selecting by click or keyboard", () => {
   fireEvent.keyDown(c.querySelector('[data-step="b"]')!, { key: "Enter" })
   expect(picked).toEqual(["a", "b"])
 })
+
+test("the time layout draws a lead-in from the run's start; topology does not", () => {
+  const s = [st("a", "agent", "done", { secs: 60 }), st("b", "agent", "run", { secs: 30 })]
+  const { container: c, rerender } = render(<RunGraph stations={s} mode="time" />)
+  expect(c.querySelector(".origin path")!.getAttribute("d")).toMatch(/^M50 96 H/)
+  rerender(<RunGraph stations={s} />)
+  expect(c.querySelector(".origin")).toBeNull()
+})
+
+test("a crowded label drops a row instead of overlapping", () => {
+  const s = [st("a", "agent", "done", { secs: 600 }), st("b", "agent", "done", { secs: 1 }), st("c", "agent", "run", { secs: 1 })]
+  const { container: c } = render(<RunGraph stations={s} mode="time" />)
+  const y = (id: string) => +c.querySelector(`[data-step="${id}"] text.n`)!.getAttribute("y")!
+  expect(y("b")).toBe(y("a") + 30)
+  expect(y("c")).toBe(y("a"))
+})

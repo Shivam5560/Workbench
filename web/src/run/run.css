@@ -197,13 +197,13 @@
 .turn .ask .fopt input:not([type]), .turn .ask .fopt input[aria-label="Other"] { flex: 1; min-width: 0; margin-left: 6px; }
 
 /* Transcript tab: reads like Claude Code's own log */
-.tx { padding: 14px 22px; display: grid; gap: 12px; font-size: 14px; line-height: 1.55; min-width: 0; }
+.txlog { padding: 14px 22px; display: grid; gap: 12px; font-size: 14px; line-height: 1.55; min-width: 0; }
 .tx-empty { padding: 20px 22px; margin: 0; color: var(--ink-3); }
-.tx > * { min-width: 0; overflow-wrap: anywhere; }
+.txlog > * { min-width: 0; overflow-wrap: anywhere; }
 .tx-you { background: var(--sunk); border-radius: var(--r-md); padding: 10px 14px; white-space: pre-wrap; }
 .tx-you small { display: block; color: var(--ink-3); font-weight: 600; margin-bottom: 4px; }
 .tx-msg { white-space: pre-wrap; color: var(--ink); }
-.tx code { font-family: var(--mono); font-size: 12.5px; }
+.txlog code { font-family: var(--mono); font-size: 12.5px; }
 .tx-code, .tx-diff, .tx-res pre { font-family: var(--mono); font-size: 12.5px; margin: 4px 0 0; padding: 8px 10px; background: var(--sunk); border-radius: var(--r-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; overflow-x: auto; }
 .tx-res pre { margin: 0; background: none; padding: 0; }
 .tx-diff del, .tx-diff ins { display: block; text-decoration: none; }
@@ -222,3 +222,5 @@
 /* the your-task card: a blue frame while something waits on you */
 .low > section[aria-label="Your turn"]:has(.ask) { border-color: color-mix(in srgb, var(--human) 55%, var(--rule)); box-shadow: 0 0 0 3px var(--human-tint); }
 .askhd .no { font-family: var(--mono); font-size: 12px; color: var(--human-text); }
+
+.node.ask .ic { stroke: var(--on-human); }

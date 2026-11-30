@@ -313,6 +313,7 @@ async def test_stop_cancels_provider_and_releases_slot(runner, project, fake, mo
     await runner.stop(rid)
     assert cancelled == [(rid, "implement")]
     assert status(runner, rid) == "stopped" and runner.snapshot(rid)["pending"] == []
+    assert runner.snapshot(rid)["steps"][0]["status"] != "failed"  # cut short by Stop, not a failure
     fake.script = {}
     nxt = await runner.start(project, PIPE, "next", None)
     assert runner.snapshot(nxt)["queue_position"] == 0

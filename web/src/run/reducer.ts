@@ -120,8 +120,8 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
     case "tool":
       feed({ kind: "tool", verb: d.verb, target: d.target, meta: d.meta, diff: d.diff })
       break
-    case "thinking":
-      feed({ kind: "think", text: d.text })
+    case "thinking": // redacted thinking arrives empty: nothing to show
+      if (d.text?.trim()) feed({ kind: "think", text: d.text })
       break
     case "text":
       feed({ kind: "reply", text: d.text })
@@ -145,7 +145,8 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       const ended = ENDED.includes(d.status)
       n.run = { ...s.run, status: d.status, ended_at: ended ? e.ts : null }
       if (ended) n.reworking = []
-      if (ended) n.steps = s.steps.map(x => (x.status === "run" || x.status === "ask" ? { ...x, status: "wait" } : x))
+      // interrupted steps go back to waiting with no clock, so a resumed run times them afresh
+      if (ended) n.steps = s.steps.map(x => (x.status === "run" || x.status === "ask" ? { ...x, status: "wait", start: null, end: null } : x))
       if (d.status !== "queued") n.queuePosition = 0
       break
     }

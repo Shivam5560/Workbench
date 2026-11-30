@@ -365,5 +365,9 @@ class ClaudeCodeProvider:
         self._cancelled.add(key)
         try:
             await client.interrupt()
-        finally:
+        except Exception:
+            pass  # the CLI may already be gone; disconnect still cleans up
+        try:
             await client.disconnect()
+        except Exception:
+            pass  # the SDK raises when its process has already exited; there is nothing left to stop

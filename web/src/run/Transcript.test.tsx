@@ -9,7 +9,7 @@ afterEach(cleanup)
 const show = async (list: Record<string, unknown>[]) => {
   recs.list = list
   render(<Transcript runId={1} step="a" tick={0} />)
-  await waitFor(() => expect(document.querySelector(".tx")).toBeTruthy())
+  await waitFor(() => expect(document.querySelector(".txlog")).toBeTruthy())
 }
 const tool = (id: string, name: string, input: Record<string, unknown>) => ({ kind: "tool", id, name, verb: "Ran", input })
 const res = (id: string, text: string, is_error = false) => ({ kind: "tool_result", tool_use_id: id, text, is_error })
@@ -19,7 +19,7 @@ test("prompt first as a You block, then agent text", async () => {
   const you = document.querySelector(".tx-you")!
   expect(you.textContent).toContain("You")
   expect(you.textContent).toContain("Fix the bug")
-  expect(document.querySelector(".tx")!.children[1].textContent).toBe("On it")
+  expect(document.querySelector(".txlog")!.children[1].textContent).toBe("On it")
 })
 
 test("tool header shows the command and the result is joined by id", async () => {

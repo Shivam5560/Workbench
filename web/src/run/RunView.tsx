@@ -96,7 +96,8 @@ export function RunView({ runId, project, onYourTurn }: Props) {
   const step = steps.find(s => s.id === sel)
   const tipStep = hover && hover.id !== sel ? steps.find(s => s.id === hover.id) : undefined
   const canPause = !ended && run.status !== "queued"
-  const live = steps.find(s => s.status === "ask") ?? steps.find(s => s.status === "run")
+  // the stage is where the run is: the step asking you (a failed check asks too), else the one working
+  const live = steps.find(s => s.id === ask?.step_id) ?? steps.find(s => s.status === "ask") ?? steps.find(s => s.status === "run")
   const stageNames = [...new Set(steps.map(s => s.stage).filter(Boolean))] as string[]
   const stageNow = live?.stage ?? (ended ? null : steps.find(s => s.status === "wait")?.stage)
   const feedState = run.status === "paused" ? "Paused" : ended ? "Finished" : steps.some(s => s.status === "run" || s.status === "ask") ? "Live" : "Idle"

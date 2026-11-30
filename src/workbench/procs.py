@@ -15,3 +15,8 @@ def kill_tree(proc) -> None:
             os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        except PermissionError:  # macOS: EPERM, not ESRCH, once the group has exited but its leader is not yet reaped
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass

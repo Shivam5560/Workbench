@@ -46,6 +46,7 @@ class _Run:
     may_run: asyncio.Event = field(default_factory=asyncio.Event)  # cleared = paused
     task: asyncio.Task | None = None
     ended: bool = False
+    stopping: bool = False  # Stop pressed: a step cut short is stopped, not failed
 
 
 class Runner:
@@ -195,6 +196,7 @@ class Runner:
             self.locks.remove(row.slot_key, run_id)
             self._run_status(run_id, "stopped")
             return
+        r.stopping = True
         for s in list(r.running):
             await self._provider(r, s).cancel(run_id, s)
         r.task.cancel()
