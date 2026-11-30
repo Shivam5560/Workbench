@@ -66,6 +66,9 @@ class Steps:
             res = await R._provider(run, step.id).run_step(req, R._mirror(run, step.id), self._asker(run, step.id))
         finally:
             run.running.discard(step.id)
+        if run.held.pop(step.id, None):  # the step ended right after your answer, before it could hear the message
+            R._emit(run.id, "undelivered", step.id,
+                    {"message": f"{step.name} finished before your message reached it. Open the station to ask it as a follow-up."})
         R._usage(run, step.id, res.cost_usd, res.tokens)
         if res.session_id:
             R._session(run, step.id, res.session_id)

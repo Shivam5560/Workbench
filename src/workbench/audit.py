@@ -65,7 +65,10 @@ def audit_lines(events: list[Event], steps: list[dict]) -> list[dict]:
             if ask:
                 _answer(e, ask, d, S(e.step_id), S((by_id.get(e.step_id) or {}).get("on_send_back")), add)
         elif k == "message":
-            add(e, "you", "You", f"{d['text']} ({S(e.step_id)})")
+            held = " · held until you answered" if d.get("held") else ""
+            add(e, "you", "You", f"{d['text']} ({S(e.step_id)}{held})")
+        elif k == "undelivered":
+            add(e, "bad", "Workbench", d["message"])
         elif k == "reply":
             add(e, "agent", agent(e.step_id), d["text"][:200])
         elif k == "error":

@@ -224,3 +224,4 @@
 .askhd .no { font-family: var(--mono); font-size: 12px; color: var(--human-text); }
 
 .node.ask .ic { stroke: var(--on-human); }
+.feed li.me.held .bub { border-style: dashed; opacity: .8; }

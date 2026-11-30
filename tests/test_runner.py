@@ -148,14 +148,15 @@ async def test_bad_decision_and_unknown_ask_rejected(runner, project, fake):
 
 async def test_message_steers_running_step(runner, project, fake):
     write_pipeline(project, agent("implement"))
-    fake.script = {"implement": [PermissionAsk("implement", "Bash", {"command": "mvn test"}, "Bash(mvn *)")]}
+    fake.delay = 0.05
+    fake.script = {"implement": [AgentEvent("text", {"text": "working"})] * 6}
     rid = await runner.start(project, PIPE, "t", None)
-    await until(lambda: ask_of(runner, rid, "permission"))
+    await until(lambda: runner.snapshot(rid)["steps"][0]["status"] == "run")
     await runner.message(rid, "implement", "also cover a zero fee")
     assert fake.steered == [("implement", "also cover a zero fee")]
     msg = [e for e in runner.store.events(rid) if e.kind == "message"]
     assert msg[0].step_id == "implement" and msg[0].actor == "you" and msg[0].data == {"text": "also cover a zero fee"}
-    await until(lambda: status(runner, rid) == "done")  # the steered-over permission ask expired as a deny
+    await until(lambda: status(runner, rid) == "done")
 
 
 async def test_message_to_finished_step_rejected(runner, project, fake):
@@ -549,15 +550,27 @@ async def test_budget_asked_by_both_branches_leaves_no_stale_card(runner, projec
     assert sorted(decisions.values()) == ["expired", "raise"]
 
 
-async def test_message_during_permission_ask_expires_it(runner, project, fake):
-    fake.script = {"a": [MVN]}
+async def test_message_during_permission_ask_is_held_until_you_answer(runner, project, fake):
+    fake.script = {"a": [MVN, AgentEvent("text", {"text": "ran it"})]}
     rid = await runner.start(project, PIPE, "t", None)
     perm = await until(lambda: ask_of(runner, rid, "permission"))
     await runner.message(rid, "a", "skip that, use gradle")
-    await until(lambda: ask_of(runner, rid, "gate"))
-    assert ask_of(runner, rid, "permission") is None
-    assert {"ask_id": perm["ask_id"], "decision": "expired", "note": None} in [
-        e.data for e in runner.store.events(rid) if e.kind == "answer"]
+    assert fake.steered == [] and ask_of(runner, rid, "permission")["ask_id"] == perm["ask_id"]  # the ask stays open
+    assert [e.data for e in runner.store.events(rid) if e.kind == "message"] == [{"text": "skip that, use gradle", "held": True}]
+    await runner.answer(rid, perm["ask_id"], "allow_once")
+    await until(lambda: fake.steered == [("a", "skip that, use gradle")])  # delivered once the agent moved on
+    assert [e.data for e in runner.store.events(rid) if e.kind == "delivered"] == [{"count": 1}]
+    assert "expired" not in [e.data["decision"] for e in runner.store.events(rid) if e.kind == "answer"]
+
+
+async def test_held_message_the_step_never_heard_is_reported(runner, project, fake):
+    fake.script = {"a": [MVN]}  # nothing after the ask: the step ends as soon as you answer
+    rid = await runner.start(project, PIPE, "t", None)
+    perm = await until(lambda: ask_of(runner, rid, "permission"))
+    await runner.message(rid, "a", "use gradle")
+    await runner.answer(rid, perm["ask_id"], "allow_once")
+    await until(lambda: any(e.kind == "undelivered" for e in runner.store.events(rid)))
+    assert fake.steered == []
 
 
 async def test_stopped_permission_ask_is_expired_not_left_open(runner, project, fake):
@@ -607,16 +620,18 @@ async def test_folder_always_saves_access_for_later_steps(runner, project, fake)
     assert not (project / ".claude" / "settings.local.json").exists()  # nothing written into the project
 
 
-async def test_message_during_folder_ask_expires_it(runner, project, fake):
+async def test_message_during_folder_ask_is_held_until_you_answer(runner, project, fake):
     fe = sibling(project)
     set_access(runner.store, project, fe, "ask")
     write_pipeline(project, agent("a", linked_folders=["fe"]), GATE)
-    fake.script = {"a": [FolderAsk("a", LinkedFolder(fe, "../fe", "ask", "Added by you"), False, "Read")]}
+    fake.script = {"a": [FolderAsk("a", LinkedFolder(fe, "../fe", "ask", "Added by you"), False, "Read"),
+                         AgentEvent("text", {"text": "read it"})]}
     rid = await runner.start(project, PIPE, "t", None)
-    await until(lambda: ask_of(runner, rid, "folder"))
+    ask = await until(lambda: ask_of(runner, rid, "folder"))
     await runner.message(rid, "a", "skip the frontend")
-    await until(lambda: ask_of(runner, rid, "gate"))
-    assert ask_of(runner, rid, "folder") is None
+    assert ask_of(runner, rid, "folder")["ask_id"] == ask["ask_id"]
+    await runner.answer(rid, ask["ask_id"], "allow_once")
+    await until(lambda: fake.steered == [("a", "skip the frontend")])
 
 
 async def test_unnamed_never_and_read_folders_are_fenced_in_steps_and_follow_ups(runner, project, fake, monkeypatch):

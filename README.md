@@ -33,7 +33,7 @@ Share it: `packaging\release.bat` (Windows) or `sh packaging/release.sh` builds 
 
 - `inputs:` in a pipeline adds fields to the Start form (`text`, `longtext`, `choice`, `multichoice`, `links`, `files`, `yesno`). A `type: input` step (with `fields:`) stops the run and asks for them in a Your turn card. Every value is listed at the top of later agent prompts.
 - Picked files are copied into `~/.workbench/runs/<id>/inputs`. Claude Code steps can only read them; Copilot can write there, and Codex reads them through its sandbox.
-- Claude Code questions (AskUserQuestion) show as Your turn cards and the answer reaches the agent. Codex and Copilot can't ask.
+- Claude Code questions (AskUserQuestion) show as Your turn cards and the answer reaches the agent. A message sent to a step while it is asking you something is held, not used to cancel the ask: it reaches the agent once you have answered (or you are told the step finished first). Codex and Copilot can't ask.
 - Claude Code steps can invoke plugin skills (checked live with `ponytail:ponytail-help`).
 
 ## Run slots

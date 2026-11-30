@@ -47,6 +47,7 @@ class _Run:
     task: asyncio.Task | None = None
     ended: bool = False
     stopping: bool = False  # Stop pressed: a step cut short is stopped, not failed
+    held: dict[str, list[str]] = field(default_factory=dict)  # messages waiting until you answer the step's ask
 
 
 class Runner:
@@ -156,11 +157,26 @@ class Runner:
         r = self._runs.get(run_id)
         if r is None or step_id not in r.running:
             raise ValueError("step is not running")
+        if self._asking(r, step_id):  # never cancel a question or permission you have not answered: hold the message
+            r.held.setdefault(step_id, []).append(text)
+            self._emit(run_id, "message", step_id, {"text": text, "held": True}, "you")
+            return
         self._emit(run_id, "message", step_id, {"text": text}, "you")
-        for a in self.asks.pending(run_id):  # steering replaces the pending tool call: let the SDK callback return
-            if a["kind"] in LIVE_KINDS and a["step_id"] == step_id:
-                self._expire(r, a["ask_id"], ("deny", None))
         await self._provider(r, step_id).steer(run_id, step_id, text)
+
+    def _asking(self, r: _Run, step_id: str) -> bool:
+        return any(a["kind"] in LIVE_KINDS and a["step_id"] == step_id for a in self.asks.pending(r.id))
+
+    def _release_held(self, r: _Run, step_id: str) -> None:
+        """The agent has your answer and is moving again: deliver what was held, as one steer.
+        Sent from its own task: steering waits on the SDK's interrupt, which the event loop calling us must answer."""
+        texts = r.held.pop(step_id, None)
+        if not texts or step_id not in r.running:
+            return
+        self._emit(r.id, "delivered", step_id, {"count": len(texts)})
+        t = asyncio.create_task(self._provider(r, step_id).steer(r.id, step_id, "\n\n".join(texts)))
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
 
     async def follow_up(self, run_id: int, step_id: str, text: str) -> None:
         r = self._runs.get(run_id) or await self._open(run_id)
@@ -584,6 +600,8 @@ class Runner:
             self.store.append_transcript(r.id, step_id, {"ts": time.time(), "kind": ev.kind, **ev.data})
             if ev.kind != "tool_result":  # results live in the transcript only
                 self._emit(r.id, ev.kind, step_id, ev.data, "agent")
+            if r.held.get(step_id) and not self._asking(r, step_id):
+                self._release_held(r, step_id)
         return on_event
 
     def _provider(self, r: _Run, step_id: str) -> Provider:

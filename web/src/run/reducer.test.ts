@@ -84,3 +84,14 @@ test("a run that ends mid-step leaves no clock behind; empty thinking shows noth
   s = applyEvent(s, ev(3, "run_status", null, { status: "failed" }))
   expect(s.steps.find(x => x.id === "implement")).toMatchObject({ status: "wait", start: null, end: null })
 })
+
+test("a message sent while the step is asking is held, then delivered or reported", () => {
+  let s = applyEvent(initial, ev(1, "message", "implement", { text: "use gradle", held: true }, "you"))
+  expect(s.feed.at(-1)).toMatchObject({ kind: "me", held: true })
+  s = applyEvent(s, ev(2, "delivered", "implement", { count: 1 }))
+  expect(s.feed.at(-1)).toMatchObject({ kind: "me", held: false })
+  s = applyEvent(s, ev(3, "message", "implement", { text: "and zero fees", held: true }, "you"))
+  s = applyEvent(s, ev(4, "undelivered", "implement", { message: "Implement finished before your message reached it." }))
+  expect(s.feed.filter(f => f.held)).toHaveLength(0)
+  expect(s.feed.at(-1)).toMatchObject({ kind: "ms", ok: false, text: "Implement finished before your message reached it." })
+})

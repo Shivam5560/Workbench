@@ -26,7 +26,7 @@ export const Diff = ({ d }: { d: [number, number] }) => (
 function Row({ e, by, inPanel }: { e: FeedItem; by: Record<string, Step>; inPanel: boolean }) {
   const s = e.step ? by[e.step] : undefined
   const who = s && !inPanel ? <span className="who">{s.no} {s.name}</span> : null
-  if (e.kind === "me") return <li className="me"><div className="bub"><small>You → {e.to}</small>{e.text}</div></li>
+  if (e.kind === "me") return <li className={"me" + (e.held ? " held" : "")}><div className="bub"><small>You → {e.to}{e.held && " · held until you answer"}</small>{e.text}</div></li>
   if (e.kind === "reply") return (
     <li className="reply"><span className="ic">{s?.no}</span>
       <div className="rb"><small>{agentName(s?.agent ?? null)}{s ? ` · ${s.name}` : ""}</small>{e.text}</div></li>

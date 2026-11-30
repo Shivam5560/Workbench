@@ -27,6 +27,7 @@ export type Step = Omit<SnapStep, "status" | "secs"> & {
 export type FeedItem = {
   id: number; kind: "tool" | "think" | "ms" | "me" | "reply"; step: string | null; text?: string
   verb?: string; target?: string; meta?: string | null; diff?: [number, number] | null; ok?: boolean; to?: string
+  held?: boolean // your message waits until you answer the step's question or permission
 }
 export type RunUI = {
   run: RunRow; steps: Step[]; pending: Ask[]; feed: FeedItem[]; lastSeq: number; sentBack: number
@@ -132,7 +133,14 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       break
     }
     case "message":
-      feed({ kind: "me", to: label(), text: d.text })
+      feed({ kind: "me", to: label(), text: d.text, held: !!d.held })
+      break
+    case "delivered": // held messages went out once the agent had your answer
+      n.feed = s.feed.map(f => (f.held && f.step === e.step_id ? { ...f, held: false } : f))
+      break
+    case "undelivered":
+      n.feed = [...s.feed.map(f => (f.held && f.step === e.step_id ? { ...f, held: false } : f)),
+        { id: e.seq, step: e.step_id, kind: "ms", text: d.message, ok: false }]
       break
     case "error":
       feed({ kind: "ms", text: d.message, ok: false })
