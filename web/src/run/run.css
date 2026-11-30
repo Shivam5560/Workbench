@@ -170,9 +170,13 @@
 .fd > button { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; }
 .fd > button:focus-visible { outline: 2px solid var(--line); outline-offset: -2px; border-radius: var(--r-md); }
 .fd > button code { overflow-wrap: anywhere; }
-.fd-car { color: var(--ink-3); font-size: 11px; }
-.fd-msg { margin: 0; padding: 8px 12px 12px; font-size: 13px; color: var(--ink-3); }
-.fd-body { margin: 0; padding: 6px 0 8px; font-family: var(--mono); font-size: 12px; line-height: 1.55; overflow-x: auto; background: var(--panel); border-top: 1px solid var(--rule); }
+.fd-msg { margin: 0; padding: 20px 22px; font-size: 13.5px; color: var(--ink-3); }
+.files li.fd.on { box-shadow: inset 2px 0 0 var(--line); background: var(--sunk); }
+.files li.fd.on code { color: var(--ink); font-weight: 600; }
+.fd-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fd-title code { font-family: var(--mono); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-back { margin-left: auto; height: 30px; font-size: 12.5px; }
+.fd-body { margin: 0; padding: 8px 0 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; overflow-x: auto; min-width: 0; }
 .fd-body span { display: block; padding: 0 12px; white-space: pre; color: var(--ink-2); }
 .fd-body .a { background: var(--diff-add-bg); color: var(--diff-add); }
 .fd-body .d { background: var(--diff-del-bg); color: var(--diff-del); }

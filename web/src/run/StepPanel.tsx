@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { MessageBox } from "./Composer"
-import { FileDiff } from "./FileDiff"
+import { Diff } from "./Feed"
+import { DiffView, FileRow } from "./FileDiff"
 import { Transcript } from "./Transcript"
 import { agentName, fmtT, stepSecs, usd, type RunUI, type Step } from "./reducer"
 
@@ -18,14 +19,17 @@ const STEERABLE = new Set(["claude-code"])
 // A path inside the run's worktree (<home>/worktrees/<project>/<branch>/...), shown from the worktree root.
 export const inWorktree = (p: string) => p.match(/[/\\]worktrees[/\\][^/\\]+[/\\][^/\\]+[/\\](.+)$/)?.[1].replace(/\\/g, "/") ?? p
 
-// Files a step touched, from its tool rows' diff counts.
-function filesOf(s: RunUI, id: string): [string, number, number][] {
-  const m = new Map<string, [number, number]>()
-  for (const f of s.feed) if (f.step === id && f.diff && f.target) {
-    const k = inWorktree(f.target), [a, d] = m.get(k) ?? [0, 0]
-    m.set(k, [a + f.diff[0], d + f.diff[1]])
+const WROTE = /^(edit|creat|wr|sav)/i // tool verbs that change a file
+type Changed = [path: string, counts: [number, number] | null] // null: the agent didn't say (Codex)
+
+// Files a step touched, from its tool rows: Claude Code gives line counts, Codex only names the file.
+function filesOf(s: RunUI, id: string): Changed[] {
+  const m = new Map<string, [number, number] | null>()
+  for (const f of s.feed) if (f.step === id && f.target && (f.diff || WROTE.test(f.verb ?? ""))) {
+    const k = inWorktree(f.target), was = m.get(k)
+    m.set(k, f.diff ? [(was?.[0] ?? 0) + f.diff[0], (was?.[1] ?? 0) + f.diff[1]] : was ?? null)
   }
-  return [...m].map(([p, [a, d]]) => [p, a, d])
+  return [...m]
 }
 
 // The step the lower panels show when you haven't picked one on the graph: the one asking you,
@@ -46,6 +50,8 @@ type Props = {
 // Your turn when the run needs you, else the files it changed and its instructions.
 export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) {
   const [tab, setTab] = useState<"files" | "prompt">("files")
+  const [openFile, setOpenFile] = useState<string | null>(null) // a changed file whose diff takes the middle column
+  useEffect(() => { setOpenFile(null) }, [s.id])
   const body = useRef<HTMLDivElement>(null)
   const gate = s.type === "gate" || s.type === "input", live = s.status === "run" || s.status === "ask"
   const items = state.feed.filter(e => e.step === s.id)
@@ -93,7 +99,15 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
       {talks && <p className="dctx">{CONTEXT[s.agent ?? ""] ?? agentName(s.agent)}. Each step runs in its own session.</p>}
     </section>
 
-    <section className="panel" aria-label="Transcript">
+    {openFile && !turn ? (
+      <section className="panel" aria-label={`Diff of ${openFile}`}>
+        <div className="phead">
+          <h3 className="fd-title"><code>{openFile}</code>{(() => { const c = files.find(x => x[0] === openFile)?.[1]; return c && <Diff d={c} /> })()}</h3>
+          <button type="button" className="gbtn fd-back" onClick={() => setOpenFile(null)}>Back to transcript</button>
+        </div>
+        <div className="dbody"><DiffView runId={state.run.id} path={openFile} tick={items.length} /></div>
+      </section>
+    ) : <section className="panel" aria-label="Transcript">
       <div className="phead"><h3>{live ? "Live transcript" : "Transcript"} · {s.no} {s.name}</h3></div>
       <div className="dbody" ref={body}>
         {gate
@@ -105,7 +119,7 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
           hint={s.status === "done" ? "Follow-ups are kept in the audit log" : "Enter to send"}
           onSend={t => (s.status === "done" ? followUp : send)(s.id, t)} />
       )}
-    </section>
+    </section>}
 
     {turn ?? (
       <section className="panel" aria-label="Files and instructions">
@@ -116,7 +130,8 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
         </div>
         <div className="dbody">
           {tab === "files" ? (
-            files.length ? <ul className="files">{files.map(([p, a, d]) => <FileDiff key={p} runId={state.run.id} path={p} counts={[a, d]} tick={items.length} />)}</ul>
+            files.length ? <ul className="files">{files.map(([p, c]) => <FileRow key={p} path={p} counts={c} open={openFile === p}
+                onOpen={() => setOpenFile(openFile === p ? null : p)} />)}</ul>
               : <p className="dnone">{gate ? "Gates and inputs don't change files." : "No files changed yet."}</p>
           ) : s.prompt
             ? <div className="prompt"><h5>Instructions from {state.run.pipeline_file.split("/").pop()}</h5>{s.prompt}</div>
