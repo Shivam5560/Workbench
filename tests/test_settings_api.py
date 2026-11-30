@@ -98,3 +98,20 @@ def test_saved_folder_that_is_gone_can_still_be_changed(api, tree):
     r = api.put(f"/api/projects/{key}/linked", json={"path": str(gone.resolve()), "access": "never"})
     assert (r.status_code, r.json()["access"]) == (200, "never")
     assert api.put(f"/api/projects/{key}/linked", json={"path": "../contracts", "access": "never"}).status_code == 200
+
+
+def test_agent_models_come_from_the_agent_or_say_why_not(api):
+    assert api.get("/api/agents/nope/models").status_code == 404
+    r = api.get("/api/agents/codex/models").json()
+    assert r == {"models": [], "error": "codex was not found on PATH"}
+    prov = api.app.state.services.runner.providers["claude-code"]
+    asked = []
+
+    async def models():
+        asked.append(1)
+        return [{"id": "m", "name": "M", "description": "", "efforts": [], "default": False}]
+
+    prov.models = models
+    for _ in range(2):  # the second answer comes from the cache
+        assert api.get("/api/agents/claude-code/models").json()["models"][0]["id"] == "m"
+    assert asked == [1]

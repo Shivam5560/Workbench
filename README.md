@@ -9,7 +9,8 @@ Build the web app first (`uv build` and `uv tool install` package whatever is in
     npm --prefix web ci && npm --prefix web run build
     uv tool install .
 
-Run `workbench [path-to-project]`. Options: `--port`, `--no-browser`.
+Run `workbench [path-to-project]`. It serves on port 9999; open it from the link it prints (the link carries this launch's token).
+Options: `--port`, `--no-browser`. Only one Workbench can use a port, so close the running one or pass another port.
 Update: pull, rebuild the web app, then `uv tool upgrade workbench` (or `uv tool install --force .`).
 Demo mode with a fake provider (no Claude calls, no cost): `WORKBENCH_FAKE=1 workbench`.
 Share it: `packaging\release.bat` (Windows) or `sh packaging/release.sh` builds `dist/workbench-<version>.zip` with the wheel, `start.bat` and `start.sh`. Recipients unzip it and double-click `start.bat` (or run `sh start.sh`); they only need uv.
@@ -23,12 +24,42 @@ Share it: `packaging\release.bat` (Windows) or `sh packaging/release.sh` builds 
 
 - Pick the project's agent in Project settings. Pipelines live per agent (see above); new ones are saved under that agent's folder.
 - `stage:` on a step (e.g. `Plan`, `Build`, `Verify`) groups consecutive steps into a labelled band on the run graph, with a done count. Optional; leave it out and the graph has no bands.
-- `model:` on an agent or action step picks its model. For Claude Code the editor offers Opus, Sonnet and Haiku (a full model name typed in the YAML also works); Codex and Copilot take their own model names as free text, because their lists change often. Left out, the agent uses its own setting. Claude Code follow-ups after a step use that default.
-- `effort:` on an agent or action step sets reasoning effort: `low`, `medium`, `high`, `xhigh` or `max`, picked in the editor next to Model. Claude Code passes it as `--effort`; Codex sets `model_reasoning_effort` and treats `max` as `xhigh`. Copilot has no effort setting. Left out, the agent uses its own setting.
+- `model:` on an agent or action step picks its model. The editor lists the models your own Claude Code, Codex or GitHub Copilot offers you, asked from the CLI (kept for ten minutes). If a CLI can't be asked you can type a name. A model typed in the YAML also works. Left out, the agent uses its own setting; if that setting names a model your account can't use, the step fails with the agent's message, so pick one.
+- `effort:` on an agent or action step sets reasoning effort. The editor offers the levels the chosen model takes (from `none` and `minimal` up to `max` and `ultra`); some models take none. Claude Code gets `--effort`, Codex `model_reasoning_effort`, Copilot `--reasoning-effort`. Codex and Copilot follow-ups keep the step's model and effort; Claude Code follow-ups use the agent's own setting.
 - Codex (`codex`) and GitHub Copilot (`copilot`) must be installed and logged in with their own CLIs. Workbench never handles their credentials.
-- Codex runs with a workspace-write sandbox and no network; Copilot gets file read/write tools only, no shell or URLs. Neither can stop to ask. Claude Code steps run in auto mode: routine actions go ahead without asking, and you see a Your turn card only for a question, a linked folder set to ask, or an action auto mode won't take on its own. Only Claude Code steps take messages. Gates and Input stations pause the run whatever the agent.
+- Codex runs with a workspace-write sandbox and no network; Copilot gets file read/write tools only: shell commands and URLs are denied. Neither can stop to ask. Claude Code steps run in auto mode: routine actions go ahead without asking, and you see a Your turn card only for a question, a linked folder set to ask, or an action auto mode won't take on its own. Only Claude Code steps take messages. Gates and Input stations pause the run whatever the agent.
 - Linked folders are other repos a step may use (named in `linked_folders:`, suggested from CLAUDE.md). Access is ask, read only, read and write, or never. Claude Code asks before using a folder set to ask; Codex and Copilot can't ask: Codex is handed only read and write folders, Copilot is handed read and read-and-write folders and can write to either. Workbench can't fence what they read: both can read folders set to Never allow, and secret files such as `.env`. Only Claude Code is kept out of those.
 - Settings, including "Always allow" answers, are saved in `~/.workbench`, never inside the project.
+
+## What each step loads, and sessions
+
+Every step starts an agent session, and its starting context is billed again each time. Two settings control that.
+
+`context:` on the pipeline, or on one agent or action step to override it. Default `full`.
+
+| `context:` | Claude Code loads | Use for |
+| --- | --- | --- |
+| `full` | all your settings: personal plugins, skills, hooks and MCP servers | steps that need your own MCP servers or skills |
+| `project` | the project's `CLAUDE.md`, settings and MCP servers. From your own settings file only permissions, `PreToolUse` hooks, sign-in, environment and model | most build steps; the same for every developer |
+| `lean` | as `project`, without skills or MCP servers, with Read, Edit, Write, Bash, Grep, Glob and questions only | small edits, tests, summaries |
+
+Codex loads the same at every level. For Copilot only `lean` differs: no built-in MCP servers, and fewer tools.
+
+`session: continue` on a step carries on the session of the nearest earlier step run by the same agent, so it keeps what that step read and did, and its context is already cached. Without it a step starts fresh, which suits independent reviews. The history grows as steps share it. Steps in a parallel group can't continue, and a follow-up waits while a later step is using the session. Stations you add in the editor continue by default when an earlier one uses the same agent; existing and hand-written pipelines stay fresh unless they say otherwise.
+
+Claude Code steps run with Claude Code's own system prompt.
+
+## Cost and tokens
+
+Hover (or tab to) a run's or a step's cost or tokens to see them per model: input, cached input, cache write and output, each with its rate per 1M tokens. Tokens count all four. Providers don't cache output, so there is no cached output.
+
+| Agent | Tokens from | Cost from |
+| --- | --- | --- |
+| Claude Code | its result, per model | the cost Claude Code reports; list rates are shown when they add up to it |
+| GitHub Copilot | the session's event log (`~/.copilot/session-state`) | the AI-credit rate Copilot recorded for each request, at $0.01 a credit |
+| Codex | the session's log (`~/.codex/sessions`) | OpenAI's list rates (long-request rates above 272k input tokens) |
+
+Codex reports no dollars for a ChatGPT sign-in, so its figure is what the tokens cost at API list prices, not a bill. The rates are built in (`src/workbench/usage.py`, checked 2026-12-01). To change or add one, put `{"model-id": {"short": [input, cached, write, output], "long": [...]}}` in `~/.workbench/prices.json`; a model with no price shows its tokens and a note in the transcript, and costs nothing against the budget. The run budget counts all three agents; only Claude Code can be stopped mid-step, so Codex and Copilot are checked between steps. Figures recorded before this version are not recalculated.
 
 ## Run inputs and questions
 

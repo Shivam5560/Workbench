@@ -2,7 +2,6 @@ import argparse
 import os
 import socket
 import threading
-import urllib.parse
 import webbrowser
 from pathlib import Path
 
@@ -22,12 +21,18 @@ from .slots import SlotLocks
 from .store import Store
 
 DEMO_DELAY = 0.6  # seconds between scripted events, so the UI looks live
+DEFAULT_PORT = 9999
 
 
-def _free_port() -> int:
+def _port_free(port: int) -> bool:
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+        if os.name != "nt":  # as uvicorn binds; on Windows this option would let us bind a port in use
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
 
 
 def build_services(home: Path, demo: bool) -> Services:
@@ -47,24 +52,24 @@ def server_config(app, port: int) -> uvicorn.Config:
     return uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", loop="asyncio")
 
 
-def _launch_url(port: int, token: str, path: str | Path | None) -> str:
-    """Without a folder the page opens on home, where Open shows the folder dialog."""
-    params = {"t": token} if path is None else {"t": token, "open": str(Path(path).resolve())}
-    q = urllib.parse.urlencode(params)
-    return f"http://127.0.0.1:{port}/?{q}"
-
-
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="workbench")
     p.add_argument("path", nargs="?", help="project folder to open (leave out to start on home)")
-    p.add_argument("--port", type=int)
+    p.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"default {DEFAULT_PORT}")
     p.add_argument("--no-browser", action="store_true")
     a = p.parse_args(argv)
-    port = a.port or _free_port()
+    folder = None if a.path is None else Path(a.path).expanduser()
+    if folder and not folder.is_dir():
+        p.error(f"folder not found: {a.path}")
+    # Checked before anything else: a second Workbench would "recover" the first one's live runs before failing to bind.
+    if not _port_free(a.port):
+        p.exit(1, f"workbench: port {a.port} is in use. Is Workbench already running? Close it, or pass --port N.\n")
+    services = build_services(app_home(), os.environ.get("WORKBENCH_FAKE") == "1")
+    if folder:
+        services.store.add_project(folder)  # most recently opened, so the page selects it
     token = new_token()
-    url = _launch_url(port, token, a.path)
+    url = f"http://127.0.0.1:{a.port}/?t={token}"
     print(url, flush=True)
     if not a.no_browser:
         threading.Timer(1.0, webbrowser.open, [url]).start()
-    services = build_services(app_home(), os.environ.get("WORKBENCH_FAKE") == "1")
-    uvicorn.Server(server_config(create_app(token, port, services), port)).run()
+    uvicorn.Server(server_config(create_app(token, a.port, services), a.port)).run()

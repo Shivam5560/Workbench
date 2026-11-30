@@ -7,6 +7,7 @@ import secrets
 import stat
 import tempfile
 import threading
+import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -153,7 +154,8 @@ def _folder_json(f: LinkedFolder) -> dict:
 def _step_json(s: Step) -> dict:
     return {"id": s.id, "name": s.name, "type": s.type, "agent": s.agent, "model": s.model, "effort": s.effort, "prompt": s.prompt, "run": s.run,
             "on_send_back": s.on_send_back, "stage": s.stage, "linked_folders": s.linked_folders,
-            "fields": [field_json(f) for f in s.fields]}
+            "fields": [field_json(f) for f in s.fields],
+            **{k: v for k, v in (("context", s.context), ("session", s.session)) if v}}
 
 
 def _err(status: int, message: str) -> JSONResponse:
@@ -332,6 +334,7 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
                  for i in p.steps]
         return {"file": _rel(project.resolve(), f), "yaml": text, "etag": hashlib.sha256(raw).hexdigest(),
                 "pipeline": {"name": p.name, "default": p.default, "agent": p.agent,
+                             **({} if p.context == "full" else {"context": p.context}),
                              "inputs": [field_json(f) for f in p.inputs], "steps": steps}}
 
     @app.put("/api/projects/{key}/pipelines")
@@ -362,6 +365,23 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
                 except FileExistsError:
                     return _err(409, f"A pipeline named {f.name} already exists.")
         return {"file": _rel(root, f), "etag": hashlib.sha256(data).hexdigest()}
+
+    model_lists: dict[str, tuple[float, list[dict]]] = {}  # asking a CLI takes seconds: keep it ten minutes
+
+    @app.get("/api/agents/{name}/models")
+    async def agent_models(name: str):
+        prov = svc.runner.providers.get(name)
+        if name not in AGENT_LABELS or prov is None:
+            raise HTTPException(404, "unknown agent")
+        at, found = model_lists.get(name, (0.0, []))
+        if found and time.monotonic() - at < 600:
+            return {"models": found, "error": ""}
+        try:
+            found = await asyncio.wait_for(prov.models(), 30)
+        except Exception as e:  # not installed, not logged in, an older CLI: the editor falls back to typing a name
+            return {"models": [], "error": str(e) or "it took too long to answer"}
+        model_lists[name] = (time.monotonic(), found)
+        return {"models": found, "error": ""}
 
     @app.get("/api/agents")
     def agents():

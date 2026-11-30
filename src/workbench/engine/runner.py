@@ -14,6 +14,7 @@ import aiosqlite
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
+from workbench import usage
 from workbench.bus import EventBus
 from workbench.engine.asks import DECISIONS, LIVE_KINDS, AskRegistry
 from workbench.engine.graph import compile_pipeline, config_for
@@ -23,7 +24,7 @@ from workbench.inputs import RUN_LIMIT, InputError, check_values, copy_files, in
 from workbench.linked import fenced, linked_folders
 from workbench.pipeline import (AGENT_LABELS, AgentName, Parallel, Pipeline, field_json, flat_steps, groups,
                                 load_pipeline, station_numbers)
-from workbench.providers.base import AgentEvent, Provider
+from workbench.providers.base import AgentEvent, Provider, StepResult
 from workbench.slots import SlotLocks, ensure_slot, plan_slot
 from workbench.store import Actor, Event, RunStatus, Store
 
@@ -178,6 +179,15 @@ class Runner:
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
 
+    def session_before(self, r: _Run, step) -> str | None:
+        """The session of the nearest earlier step run by the same agent, for `session: continue`."""
+        order = flat_steps(r.pipeline)
+        agent = step.agent or r.pipeline.agent
+        for s in reversed(order[:next(i for i, s in enumerate(order) if s.id == step.id)]):
+            if s.type in ("agent", "action") and (s.agent or r.pipeline.agent) == agent and s.id in r.sessions:
+                return r.sessions[s.id]
+        return None
+
     async def follow_up(self, run_id: int, step_id: str, text: str) -> None:
         r = self._runs.get(run_id) or await self._open(run_id)
         if r.status.get(step_id) != "done":
@@ -185,10 +195,15 @@ class Runner:
         sid = r.sessions.get(step_id)
         if not sid:
             raise ValueError("step has no session to follow up")
+        if any(r.sessions.get(s) == sid for s in r.running):
+            raise ValueError("A later step is using this session right now. Ask when it finishes.")
         self._emit(run_id, "message", step_id, {"text": text}, "you")
+        step = next(s for s in flat_steps(r.pipeline) if s.id == step_id)
         res = await self._provider(r, step_id).follow_up(sid, r.cwd, text, self._mirror(r, step_id),
-                                                         fenced(linked_folders(self.store, r.project), []))
-        self._usage(r, step_id, res.cost_usd, res.tokens)
+                                                         fenced(linked_folders(self.store, r.project), []),
+                                                         model=step.model, effort=step.effort,
+                                                         context=step.context or r.pipeline.context)
+        self._usage(r, step_id, res)
         if res.session_id:
             self._session(r, step_id, res.session_id)
         self._emit(run_id, "reply", step_id, {"text": res.summary}, "agent")
@@ -323,7 +338,8 @@ class Runner:
                     steps.append({
                         "id": s.id, "no": nos[s.id], "name": s.name, "type": s.type,
                         "agent": (s.agent or p.agent) if s.type in ("agent", "action") else None,
-                        "model": s.model, "effort": s.effort,
+                        "model": s.model, "effort": s.effort, "session": s.session,
+                        "context": (s.context or p.context) if s.type in ("agent", "action") else None,
                         "status": status.get(s.id, "wait"),
                         "secs": round(end.get(s.id, now) - start[s.id]) if s.id in start else 0,
                         "cost": round(cost[s.id], 4),
@@ -586,9 +602,16 @@ class Runner:
                 open_.pop(e.data["ask_id"], None)
         return list(open_.values())
 
-    def _usage(self, r: _Run, step_id: str, usd: float, tokens: int) -> None:
+    def _usage(self, r: _Run, step_id: str, res: StepResult) -> None:
+        usd, tokens, extra = res.cost_usd, res.tokens, {"models": res.usage} if res.usage else {}
+        if res.cumulative:  # the agent reported its session so far: count only what this call added
+            before = next((e.data["totals"] for e in reversed(self.store.events(r.id))
+                           if e.kind == "usage" and e.data.get("session") == res.session_id and "totals" in e.data), [])
+            rows = usage.subtract(res.usage, before)
+            usd, tokens = usage.totals(rows)
+            extra = {"models": rows, "session": res.session_id, "totals": res.usage}
         self.store.add_usage(r.id, usd, tokens)
-        self._emit(r.id, "usage", step_id, {"usd": usd, "tokens": tokens})
+        self._emit(r.id, "usage", step_id, {"usd": usd, "tokens": tokens, **extra})
 
     def _session(self, r: _Run, step_id: str, session_id: str) -> None:
         if r.sessions.get(step_id) != session_id:

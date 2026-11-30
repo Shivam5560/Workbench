@@ -74,7 +74,7 @@ def test_parse_codex_events():
         ("tool", {"verb": "Created", "target": "b.py", "meta": None, "diff": None}),
         ("tool", {"verb": "Called", "target": "jira_read", "meta": "jira", "diff": None}),
         ("text", {"text": "Done: 2 files changed."})]
-    assert (acc.session, acc.tokens, acc.summary, acc.error) == ("th-1", 120, "Done: 2 files changed.", None)
+    assert (acc.session, acc.usage["input_tokens"], acc.summary, acc.error) == ("th-1", 100, "Done: 2 files changed.", None)
 
 
 def test_parse_codex_failures_and_unknowns():
@@ -93,7 +93,8 @@ async def test_run_step_streams_and_passes_prompt_on_stdin(tmp_path):
                LinkedFolder(tmp_path / "no", "../no", "ask", "x"), LinkedFolder(gone, "../gone", "rw", "x")]
     res, seen = await collect(CodexProvider(stub(tmp_path, LINES)), req(tmp_path, folders))
     assert (res.ok, res.session_id, res.cost_usd, res.tokens, res.summary) == (True, "th-1", 0.0, 120, "Done: 2 files changed.")
-    assert seen[0].kind == "session" and len(seen) == 7
+    assert seen[0].kind == "session" and len(seen) == 8
+    assert seen[-1].data["verb"] == "No price for"  # no model set and no session log: the tokens count, no dollars
     c = call(tmp_path)
     assert c["stdin"] == PROMPT
     assert c["argv"] == ["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write",
@@ -211,8 +212,45 @@ async def test_model_flag_only_when_set(tmp_path):
     assert argv[argv.index("-m") + 1] == "gpt-5.1-codex" and argv[-1] == "-"
 
 
-def test_effort_sets_codex_reasoning_effort_and_max_maps_to_xhigh():
+def test_effort_sets_codex_reasoning_effort():
     from workbench.providers.codex import CodexProvider
-    a = CodexProvider()._args([], None, "gpt-5.6-luna", "max")
-    assert a[a.index("-c") + 1] == "model_reasoning_effort=xhigh"
+    a = CodexProvider()._args([], None, "gpt-5.6-luna", "ultra")
+    assert a[a.index("-c") + 1] == "model_reasoning_effort=ultra"
     assert "-c" not in CodexProvider()._args([], None)
+
+
+async def test_run_prices_the_session_log_and_follow_up_keeps_the_model(tmp_path, monkeypatch):
+    home = tmp_path / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    log = home / "sessions" / "rollout-th-1.jsonl"
+    log.parent.mkdir(parents=True)
+    count = {"type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {
+        "input_tokens": 1000, "cached_input_tokens": 400, "output_tokens": 100}}}}
+    log.write_text(json.dumps({"type": "turn_context", "payload": {"model": "gpt-6-luna"}}) + "\n"
+                   + json.dumps(count) + "\n")
+    p = CodexProvider(stub(tmp_path, LINES))
+    res, _ = await collect(p, req(tmp_path))
+    assert res.tokens == 1100 and res.cost_usd == pytest.approx((600 * .1 + 400 * .01 + 100 * .5) / 1e6)
+
+    async def on_event(e): ...
+    again = await p.follow_up("th-1", tmp_path, "why?", on_event, model="gpt-6-luna", effort="low")
+    argv = call(tmp_path)["argv"]
+    assert argv[argv.index("-m") + 1] == "gpt-6-luna" and "model_reasoning_effort=low" in argv
+    assert again.tokens == 0  # the log gained nothing, so the earlier call isn't counted again
+
+
+async def test_models_come_from_the_app_server(tmp_path):
+    f = tmp_path / "server.py"
+    f.write_text(textwrap.dedent("""
+        import json, sys
+        for line in sys.stdin:
+            m = json.loads(line)
+            if "id" not in m: continue
+            r = {} if m["method"] == "initialize" else {"data": [
+                {"id": "gpt-x", "displayName": "GPT X", "isDefault": True, "hidden": False,
+                 "supportedReasoningEfforts": [{"reasoningEffort": "low"}, {"reasoningEffort": "max"}]},
+                {"id": "secret", "hidden": True}], "nextCursor": None}
+            print(json.dumps({"id": m["id"], "result": r}), flush=True)
+    """), encoding="utf-8")
+    assert await CodexProvider([sys.executable, str(f)]).models() == [
+        {"id": "gpt-x", "name": "GPT X", "description": "", "efforts": ["low", "max"], "default": True}]

@@ -1,3 +1,4 @@
+import { Usage, fmtTokens } from "./Usage"
 import { useEffect, useState } from "react"
 import { getPipelines, type PipelineInfo, type Project } from "../api"
 import { RunGraph, type GraphLayout, type Overlay } from "../lineMap/RunGraph"
@@ -108,10 +109,10 @@ export function RunView({ runId, project, onYourTurn }: Props) {
       <header className="head">
         <div className="crumbs">{project.name} <span>/</span> Runs <span>/</span> <b>Run {run.id}</b></div>
         <div className="kpis">
-          <div><span>Cost of {usd(run.budget_usd)} budget</span><b className="num">{usd(run.cost_usd)}</b>
+          <Usage label="Run cost breakdown" rows={state.usage}><span>Cost of {usd(run.budget_usd)} budget</span><b className="num">{usd(run.cost_usd)}</b>
             <span className="meter" title={`The run pauses and asks you before it goes over ${usd(run.budget_usd)}`}>
-              <i style={{ transform: `scaleX(${Math.min(1, run.cost_usd / run.budget_usd)})` }} /></span></div>
-          <div><span>Tokens</span><b className="num">{(run.tokens / 1000).toFixed(1)}k</b></div>
+              <i style={{ transform: `scaleX(${Math.min(1, run.cost_usd / run.budget_usd)})` }} /></span></Usage>
+          <Usage label="Run token breakdown" rows={state.usage}><span>Tokens</span><b className="num">{fmtTokens(run.tokens)}</b></Usage>
           <div><span>Sent back</span><b className="num">{state.sentBack}</b></div>
           <div title={`Started at ${clock(run.started_at)}`}><span><Icon n="clock" />Since {clock(run.started_at)}</span><b className="num">{fmtT(t - run.started_at)}</b></div>
         </div>

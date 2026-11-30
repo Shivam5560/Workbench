@@ -25,7 +25,10 @@ class PipelineError(Exception):
 
 ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
 MODEL_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]*$"  # no spaces or shell metacharacters: a .cmd shim reads the line
-Effort = Literal["low", "medium", "high", "xhigh", "max"]
+# Every level any agent offers; which ones a model takes comes from the agent (GET /api/agents/{name}/models).
+Effort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+# How much of the agent's usual setup a step loads: everything, the project's only, or the least it can work with.
+Context = Literal["full", "project", "lean"]
 FieldKind = Literal["text", "longtext", "choice", "multichoice", "links", "files", "yesno"]
 
 
@@ -84,6 +87,8 @@ class Step(BaseModel):
     agent: AgentName | None = None
     model: str | None = Field(default=None, pattern=MODEL_PATTERN)
     effort: Effort | None = None  # reasoning effort; None = the agent's own setting
+    context: Context | None = None  # None = the pipeline's
+    session: Literal["fresh", "continue"] | None = None  # continue: carry on the last same-agent step's session
     prompt: str | None = None
     run: str | None = None
     approver: Literal["run-owner"] = "run-owner"
@@ -107,6 +112,8 @@ class Step(BaseModel):
             raise ValueError("only input steps have fields")
         if (self.model is not None or self.effort is not None) and self.type not in ("agent", "action"):
             raise ValueError(f"only agent and action steps take a model or effort (step {self.id!r})")
+        if (self.context is not None or self.session is not None) and self.type not in ("agent", "action"):
+            raise ValueError(f"only agent and action steps take a context or session (step {self.id!r})")
         if self.type in ("agent", "action") and not self.prompt:
             raise ValueError(f"{self.type} step {self.id!r} needs prompt")
         if self.type == "check" and not self.run:
@@ -126,6 +133,8 @@ class Parallel(BaseModel):
             raise ValueError("gate cannot run in parallel")
         if any(s.type == "input" for s in self.parallel):
             raise ValueError("input cannot run in parallel")
+        if any(s.session == "continue" for s in self.parallel):  # two steps would write one session at once
+            raise ValueError("a step in a parallel group cannot continue a session")
         return self
 
 
@@ -152,6 +161,7 @@ class Pipeline(BaseModel):
     name: str
     default: bool = False
     agent: AgentName = "claude-code"
+    context: Context = "full"
     inputs: list[InputField] = []
     steps: list[Item]
 

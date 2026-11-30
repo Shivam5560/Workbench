@@ -78,7 +78,7 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
                 {pipes.map(p => <option key={p.file} value={p.file}>{p.name}{p.default ? " (default)" : ""}</option>)}
               </select></div>
             <div className="fld"><label htmlFor="f-title">Title</label>
-              <input id="f-title" value={title} onChange={e => setTitle(e.target.value)} placeholder="BRK-1482 Fee cap before FX conversion" /></div>
+              <input id="f-title" value={title} onChange={e => setTitle(e.target.value)} placeholder="Short description of this change" /></div>
             <div className="fld"><label htmlFor="f-branch">Branch</label>
               <input id="f-branch" className="mono" value={branch} onChange={e => setBranch(e.target.value)} placeholder="Current branch" /></div>
             <div className="fld"><label htmlFor="f-budget">Budget (USD)</label>

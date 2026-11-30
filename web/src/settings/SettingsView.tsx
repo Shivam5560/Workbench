@@ -116,7 +116,7 @@ export function SettingsView({ project, onAgentChange }: Props) {
             {adding === null
               ? <button type="button" className="add" onClick={() => setAdding("")}><FolderIcon />Add a folder…</button>
               : <form className="addf" onSubmit={add}>
-                  <input className="mono" aria-label="Folder path" autoFocus value={adding} onChange={e => setAdding(e.target.value)} placeholder="../broker-contracts" />
+                  <input className="mono" aria-label="Folder path" autoFocus value={adding} onChange={e => setAdding(e.target.value)} placeholder="../shared-contracts" />
                   <button className="gbtn p" type="submit" disabled={!adding.trim()}>Add</button>
                   <button className="gbtn" type="button" onClick={() => setAdding(null)}>Cancel</button>
                 </form>}

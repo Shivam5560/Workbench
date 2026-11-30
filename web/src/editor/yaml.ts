@@ -23,6 +23,7 @@ export function toYaml(m: EdModel, file: string): { text: string; lines: { text:
   add(`name: ${scalar(m.name)}`)
   add(`default: ${m.isDefault}`)
   add(`agent: ${m.agent}   # project default; steps may override`)
+  if (m.context && m.context !== "full") add(`context: ${m.context}`)
   const value = (v: unknown): string =>
     typeof v === "string" ? scalar(v) : Array.isArray(v) ? `[${v.map((x) => scalar(String(x), true)).join(", ")}]` : JSON.stringify(v)
   const fieldYaml = (f: FieldJson, d: number, key: string | null) => {
@@ -43,7 +44,7 @@ export function toYaml(m: EdModel, file: string): { text: string; lines: { text:
   }
   if (m.inputs.length) { add("inputs:"); m.inputs.forEach((f) => fieldYaml(f, 2, null)) }
   add("steps:")
-  const step = (n: EdNode, ind: number) => {
+  const step = (n: EdNode, ind: number, parallel = false) => {
     const p = " ".repeat(ind), k = n.key
     add(`${p}- id: ${scalar(ids[k])}`, k)
     add(`${p}  name: ${scalar(n.name)}`, k)
@@ -52,6 +53,9 @@ export function toYaml(m: EdModel, file: string): { text: string; lines: { text:
     if (n.kind === "agent" && n.agent) add(`${p}  agent: ${scalar(n.agent)}`, k)
     if ((n.kind === "agent" || n.kind === "action") && n.model) add(`${p}  model: ${scalar(n.model)}`, k)
     if ((n.kind === "agent" || n.kind === "action") && n.effort) add(`${p}  effort: ${n.effort}`, k)
+    if ((n.kind === "agent" || n.kind === "action") && n.context) add(`${p}  context: ${n.context}`, k)
+    // side by side stations can't share a session
+    if ((n.kind === "agent" || n.kind === "action") && n.session && !parallel) add(`${p}  session: ${n.session}`, k)
     if (n.kind === "agent" || n.kind === "action") add(`${p}  prompt: ${scalar(n.prompt)}`, k)
     if (n.kind === "check") add(`${p}  run: ${scalar(n.run)}`, k)
     if (n.kind === "gate") {
@@ -62,7 +66,7 @@ export function toYaml(m: EdModel, file: string): { text: string; lines: { text:
     if (n.linkedFolders.length) add(`${p}  linked_folders: [${n.linkedFolders.map((f) => scalar(f, true)).join(", ")}]`, k)
   }
   for (const g of stages(m)) {
-    if (g.length === 2) { add("  - parallel:", g[0].key); g.forEach((n) => step(n, 6)) } else step(g[0], 2)
+    if (g.length === 2) { add("  - parallel:", g[0].key); g.forEach((n) => step(n, 6, true)) } else step(g[0], 2)
   }
   return { text: lines.map((l) => l.text).join("\n") + "\n", lines }
 }

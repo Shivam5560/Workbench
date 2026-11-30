@@ -44,16 +44,35 @@ def call(tmp_path):
 async def on_event(e): ...
 
 
+def test_patch_edits_name_their_files():
+    patch = "*** Begin Patch\n*** Update File: /p/a.py\n@@\n-x\n+y\n*** Add File: /p/b.py\n+z\n*** Delete File: /p/c.py\n*** End Patch\n"
+    evs = parse_copilot({"type": "tool.execution_start", "data": {"toolName": "apply_patch", "arguments": patch}}, Acc())
+    assert [(e.data["verb"], e.data["target"]) for e in evs] == [
+        ("Edited", "/p/a.py"), ("Created", "/p/b.py"), ("Deleted", "/p/c.py")]
+
+
+def test_a_denied_tool_is_shown_as_blocked():
+    acc = Acc()
+    parse_copilot({"type": "tool.execution_start", "data": {"toolCallId": "c1", "toolName": "bash",
+                                                            "arguments": {"command": "rm x"}}}, acc)
+    ok = {"type": "tool.execution_complete", "data": {"toolCallId": "c1", "success": True}}
+    assert parse_copilot(ok, acc) == []
+    no = {"type": "tool.execution_complete", "data": {"toolCallId": "c1", "success": False,
+                                                      "error": {"code": "denied", "message": "Permission denied"}}}
+    assert [e.data for e in parse_copilot(no, acc)] == [
+        {"verb": "Blocked", "target": "rm x", "meta": "denied", "diff": None}]
+
+
 def test_parse_copilot_reads_what_it_knows():
     acc = Acc()
     evs = [e for line in LINES for e in parse_copilot(line, acc)]
     assert [(e.kind, e.data) for e in evs] == [
         ("session", {"session_id": "cp-123456"}),
         ("thinking", {"text": "Check the tests first."}),
-        ("tool", {"verb": "Ran", "target": "npm test", "meta": None, "diff": None}),
+        ("tool", {"verb": "Tried to run", "target": "npm test", "meta": None, "diff": None}),
         ("tool", {"verb": "Edited", "target": "src/a.ts", "meta": None, "diff": None}),
         ("text", {"text": "Done: fixed the test."})]
-    assert (acc.tokens, acc.summary, acc.error) == (15, "Done: fixed the test.", None)
+    assert (acc.summary, acc.error) == ("Done: fixed the test.", None)
     parse_copilot({"type": "session.error", "data": {"message": "Not logged in"}}, acc)
     assert acc.error == "Not logged in"
 
@@ -69,12 +88,12 @@ async def test_run_step_flags_prompt_file_and_folders(tmp_path):
     p = CopilotProvider(stub(tmp_path, LINES), prompts=prompts)
     res = await p.run_step(StepRequest(1, "impl", PROMPT, cwd, folders, None, 5.0), on_event, None)
     c = call(tmp_path)
-    own = Path(c["argv"][6].removeprefix("--add-dir="))  # M3: a folder of its own, not the shared prompts folder
+    own = Path(c["argv"][7].removeprefix("--add-dir="))  # M3: a folder of its own, not the shared prompts folder
     assert own.parent == prompts and str(own / "1-impl.md") in c["argv"][1]
     assert c["prompt"] == PROMPT and c["argv"][0] == "-p"
     assert c["argv"][2:] == ["--output-format=json", "--no-ask-user", "--allow-tool=read", "--allow-tool=write",
-                             f"--add-dir={own}", f"--add-dir={fe}", f"--add-dir={ro}"]
-    assert (res.ok, res.session_id, res.tokens, res.summary) == (True, "cp-123456", 15, "Done: fixed the test.")
+                             "--deny-tool=shell", f"--add-dir={own}", f"--add-dir={fe}", f"--add-dir={ro}"]
+    assert (res.ok, res.session_id, res.tokens, res.summary) == (True, "cp-123456", 0, "Done: fixed the test.")
     assert list(prompts.iterdir()) == []  # the prompt file and its folder are gone after the call
 
 
@@ -104,3 +123,43 @@ async def test_model_flag_only_when_set(tmp_path):
     assert not any(a.startswith("--model") for a in call(tmp_path)["argv"])
     await p.run_step(StepRequest(1, "impl", "go", cwd, [], None, 5.0, model="gpt-5"), on_event, None)
     assert "--model=gpt-5" in call(tmp_path)["argv"]
+
+
+async def test_effort_flag_and_usage_from_the_session_log(tmp_path, monkeypatch):
+    home = tmp_path / "cp-home"
+    monkeypatch.setenv("COPILOT_HOME", str(home))
+    log = home / "session-state" / "cp-123456" / "events.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text(json.dumps({"type": "session.usage_record", "data": {"usage": {"copilotUsage": {"tokenDetails": [
+        {"tokenType": "output", "tokenCount": 1000, "costPerBatch": 50_000_000_000, "batchSize": 1_000_000,
+         "model": "mai"}]}}}}) + "\n")
+    cwd = tmp_path / "proj"
+    cwd.mkdir()
+    p = CopilotProvider(stub(tmp_path, LINES), prompts=tmp_path / "prompts")
+    res = await p.run_step(StepRequest(1, "impl", "go", cwd, [], None, 5.0, effort="high"), on_event, None)
+    assert "--reasoning-effort=high" in call(tmp_path)["argv"]
+    assert res.tokens == 1000 and round(res.cost_usd, 9) == 0.0005
+    again = await p.follow_up("cp-123456", cwd, "why?", on_event)
+    assert again.tokens == 0  # nothing new in the log
+
+
+async def test_models_come_from_the_headless_server(tmp_path):
+    f = tmp_path / "server.py"
+    f.write_text(textwrap.dedent("""
+        import json, sys
+        def read():
+            n = 0
+            while True:
+                h = sys.stdin.buffer.readline()
+                if h.lower().startswith(b"content-length:"): n = int(h.split(b":")[1])
+                elif not h.strip(): return json.loads(sys.stdin.buffer.read(n))
+        m = read()
+        body = json.dumps({"id": m["id"], "result": {"auto": {"tiers": []}, "models": [
+            {"id": "gpt-x", "name": "GPT X", "supportedReasoningEfforts": ["low", "high"], "billing": {"multiplier": 2}},
+            {"id": "off", "name": "Off", "policy": {"state": "disabled"}}]}}).encode()
+        sys.stdout.buffer.write(b"Content-Length: %d\\r\\n\\r\\n" % len(body) + body)
+        sys.stdout.flush()
+    """), encoding="utf-8")
+    got = await CopilotProvider([sys.executable, str(f)]).models()
+    assert [(m["id"], m["efforts"], m["description"]) for m in got] == [
+        ("auto", [], "Copilot picks the model"), ("gpt-x", ["low", "high"], "2x cost")]

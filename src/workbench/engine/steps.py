@@ -45,7 +45,7 @@ class Steps:
         if stale:
             R._expire(run, stale[0])
         R._step(run, step.id, "run")
-        # each step is a fresh session; the title and the run's values name the task
+        # a step is a fresh session unless it says `session: continue`; the title and the run's values name the task
         values = {**row.inputs, **(state.get("values") or {})}
         prompt = prompt_head(row.title, all_fields(run.pipeline), values) + "\n\n" + (step.prompt or "")
         if state["note"]:
@@ -59,8 +59,13 @@ class Steps:
         for name in missing:  # a teammate's pipeline may name a folder this machine has not linked
             R._emit(run.id, "text", step.id,
                     {"text": f"Linked folder {name} is not set up in project settings, so this step runs without it."})
-        req = StepRequest(run.id, step.id, prompt, run.cwd, folders,
-                          run.resume.pop(step.id, None), row.budget_usd - row.cost_usd, fenced(every, folders), step.model, step.effort)
+        resume = run.resume.pop(step.id, None)
+        if resume is None and step.session == "continue":
+            resume = R.session_before(run, step)
+            if resume:  # known from the start: a follow-up elsewhere must see the session is busy
+                R._session(run, step.id, resume)
+        req = StepRequest(run.id, step.id, prompt, run.cwd, folders, resume, row.budget_usd - row.cost_usd,
+                          fenced(every, folders), step.model, step.effort, step.context or run.pipeline.context)
         run.running.add(step.id)
         try:
             res = await R._provider(run, step.id).run_step(req, R._mirror(run, step.id), self._asker(run, step.id))
@@ -69,7 +74,7 @@ class Steps:
         if run.held.pop(step.id, None):  # the step ended right after your answer, before it could hear the message
             R._emit(run.id, "undelivered", step.id,
                     {"message": f"{step.name} finished before your message reached it. Open the station to ask it as a follow-up."})
-        R._usage(run, step.id, res.cost_usd, res.tokens)
+        R._usage(run, step.id, res)
         if res.session_id:
             R._session(run, step.id, res.session_id)
         if not res.ok and run.stopping:  # cut short by Stop: the run ends as stopped, this step is not a failure

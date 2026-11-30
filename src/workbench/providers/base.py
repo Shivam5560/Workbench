@@ -54,6 +54,7 @@ class StepRequest:
     fenced: list[LinkedFolder] = field(default_factory=list)  # never/read-only folders the step doesn't name (I1)
     model: str | None = None  # the step's model; None = the agent's own setting
     effort: str | None = None  # low|medium|high|xhigh|max; None = the agent's own setting
+    context: str = "full"  # full|project|lean: how much of the agent's usual setup to load
 
 
 @dataclass
@@ -64,6 +65,8 @@ class StepResult:
     tokens: int
     summary: str
     error: str | None = None
+    usage: list[dict] = field(default_factory=list)  # rows by model and rate (workbench.usage)
+    cumulative: bool = False  # `usage` covers the whole session so far; the engine takes this call's share
 
 
 OnEvent = Callable[[AgentEvent], Awaitable[None]]
@@ -79,5 +82,8 @@ class Provider(Protocol):
     async def steer(self, run_id: int, step_id: str, text: str) -> None: ...  # ValueError: this agent can't be steered
     # folders: the project's never and read-only folders, enforced where the agent can (Claude Code)
     async def follow_up(self, session_id: str, cwd: Path, text: str, on_event: OnEvent,
-                        folders: list[LinkedFolder] = ()) -> StepResult: ...
+                        folders: list[LinkedFolder] = (), model: str | None = None,
+                        effort: str | None = None, context: str = "full") -> StepResult: ...
+    # [{id ("" = the agent's own default), name, description, efforts: [str], default: bool}]
+    async def models(self) -> list[dict]: ...
     async def cancel(self, run_id: int, step_id: str) -> None: ...

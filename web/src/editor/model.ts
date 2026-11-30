@@ -12,6 +12,8 @@ export type EdNode = {
   agent: AgentName | null
   model: string | null // agent and action steps only; null = the agent's own setting
   effort?: Effort | null // agent and action steps only; null = the agent's own setting
+  context?: Context | null // agent and action steps only; null = the pipeline's
+  session?: "fresh" | "continue" | null // continue: carry on the last same-agent step's session
   prompt: string
   run: string
   back: string | null // a node key
@@ -20,20 +22,22 @@ export type EdNode = {
   fields: FieldJson[]
   stage: string | null // groups stations into a labelled band on the run graph
 }
-export type Effort = "low" | "medium" | "high" | "xhigh" | "max"
-export type EdModel = { name: string; isDefault: boolean; agent: AgentName; inputs: FieldJson[]; nodes: EdNode[] }
+export type Context = "full" | "project" | "lean"
+export type Effort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
+export type EdModel = { name: string; isDefault: boolean; agent: AgentName; context?: Context; inputs: FieldJson[]; nodes: EdNode[] }
 
 export type StepJson = {
   id: string; name: string; type: Kind; agent: AgentName | null; model?: string | null; effort?: Effort | null; prompt: string | null
+  context?: Context | null; session?: "fresh" | "continue" | null
   run: string | null; on_send_back: string | null; linked_folders: string[]; fields?: FieldJson[]; stage?: string | null
 }
-export type PipelineJson = { name: string; default: boolean; agent: AgentName; inputs?: FieldJson[]; steps: (StepJson | { parallel: StepJson[] })[] }
+export type PipelineJson = { name: string; default: boolean; agent: AgentName; context?: Context; inputs?: FieldJson[]; steps: (StepJson | { parallel: StepJson[] })[] }
 
 export const AGENT_LABEL: Record<AgentName, string> = { "claude-code": "Claude Code", codex: "Codex", "github-copilot": "GitHub Copilot" }
 const DEFAULT_NAME: Record<Kind, string> = { agent: "New agent step", gate: "New gate", check: "New check", action: "New action", input: "New input" }
 
 const newNode = (key: string, kind: Kind, back: string | null): EdNode => ({
-  key, id: null, name: DEFAULT_NAME[kind], kind, agent: null, model: null, effort: null, prompt: "", run: kind === "check" ? "npm test" : "", back, par: false, linkedFolders: [], fields: [], stage: null,
+  key, id: null, name: DEFAULT_NAME[kind], kind, agent: null, model: null, effort: null, prompt: "", run: kind === "check" ? "npm test" : "", back, par: false, linkedFolders: [], fields: [], stage: null, context: null, session: null,
 })
 const nextKey = (m: EdModel) => "n" + (Math.max(0, ...m.nodes.map((n) => +n.key.slice(1))) + 1)
 
@@ -46,10 +50,11 @@ export function fromPipeline(p: PipelineJson): EdModel {
   }
   flat.forEach(({ s }, i) => (idKey[s.id] = "n" + (i + 1)))
   return {
-    name: p.name, isDefault: p.default, agent: p.agent, inputs: p.inputs ?? [],
+    name: p.name, isDefault: p.default, agent: p.agent, context: p.context ?? "full", inputs: p.inputs ?? [],
     nodes: flat.map(({ s, par }, i) => ({
       key: "n" + (i + 1), id: s.id, name: s.name, kind: s.type, agent: s.agent, model: s.model ?? null, effort: s.effort ?? null, prompt: s.prompt ?? "", run: s.run ?? "",
       back: s.on_send_back ? idKey[s.on_send_back] ?? null : null, par, linkedFolders: s.linked_folders ?? [], fields: s.fields ?? [], stage: s.stage ?? null,
+      context: s.context ?? null, session: s.session ?? null,
     })),
   }
 }
@@ -92,6 +97,21 @@ export function toStations(m: EdModel): StationIn[] {
   }))
 }
 
+const talks = (n: EdNode) => n.kind === "agent" || n.kind === "action"
+const runsOn = (m: EdModel, n: EdNode): AgentName => (n.kind === "agent" ? n.agent ?? m.agent : m.agent)
+
+// The station whose session `session: continue` would carry on: the nearest earlier one run by the same agent.
+export function continuesFrom(m: EdModel, key: string): EdNode | null {
+  const i = m.nodes.findIndex((n) => n.key === key)
+  if (i < 0 || !talks(m.nodes[i])) return null
+  const agent = runsOn(m, m.nodes[i])
+  return m.nodes.slice(0, i).reverse().find((n) => talks(n) && runsOn(m, n) === agent) ?? null
+}
+
+// A new agent or action station continues the earlier session by default (its context is already cached).
+const withSession = (m: EdModel, key: string): EdModel =>
+  continuesFrom(m, key) ? updateNode(m, key, { session: "continue" }) : m
+
 export function insertAfter(m: EdModel, key: string | null, kind: Kind): { model: EdModel; key: string } {
   let at = key === null ? m.nodes.length - 1 : m.nodes.findIndex((n) => n.key === key)
   // after the first of a pair means after the pair, so the new node doesn't take the partner
@@ -101,7 +121,7 @@ export function insertAfter(m: EdModel, key: string | null, kind: Kind): { model
   const n = newNode(nk, kind, kind === "gate" ? m.nodes[at]?.key ?? null : null)
   const nodes = [...m.nodes]
   nodes.splice(at + 1, 0, n)
-  return { model: { ...m, nodes }, key: nk }
+  return { model: withSession({ ...m, nodes }, nk), key: nk }
 }
 
 export function removeNode(m: EdModel, key: string): { model: EdModel; select: string | null } {
@@ -126,7 +146,10 @@ export function setKind(m: EdModel, key: string, kind: Kind): EdModel {
     // a gate can't lead a pair, so its partner runs on its own
     return (kind === "gate" || kind === "input") && j === i + 1 && n.par ? { ...n, par: false } : n
   })
-  return { ...m, nodes }
+  const was = m.nodes[i]
+  const next = { ...m, nodes }
+  if (kind !== "agent" && kind !== "action") return updateNode(next, key, { session: null, context: null })
+  return was && !talks(was) ? withSession(next, key) : next
 }
 
 // Every field id in the pipeline (run inputs and input steps), minus the given list (the one being edited).
@@ -153,9 +176,11 @@ export function toPipelineJson(m: EdModel): PipelineJson {
     prompt: n.kind === "agent" || n.kind === "action" ? n.prompt : null, run: n.kind === "check" ? n.run : null,
     on_send_back: n.kind === "gate" && n.back ? ids[n.back] ?? null : null, linked_folders: n.linkedFolders,
     fields: n.kind === "input" ? n.fields : [], stage: n.stage,
+    ...(talks(n) && n.context ? { context: n.context } : {}), ...(talks(n) && n.session ? { session: n.session } : {}),
   })
   return {
     name: m.name, default: m.isDefault, agent: m.agent, inputs: m.inputs,
+    ...(m.context && m.context !== "full" ? { context: m.context } : {}),
     steps: stages(m).map((g) => (g.length === 2 ? { parallel: g.map(step) } : step(g[0]))),
   }
 }

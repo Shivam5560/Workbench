@@ -2,6 +2,7 @@
 // The snapshot only gives structure (stations, title, budget); statuses, totals, asks and the feed come from events,
 // so a replay never counts anything twice.
 import type { StationState } from "../lineMap/layout"
+import { addRows, type UsageRow } from "./Usage"
 
 export type RunStatus = "queued" | "running" | "waiting" | "paused" | "failed" | "stopped" | "done"
 export type RunRow = {
@@ -10,7 +11,7 @@ export type RunRow = {
 }
 export type StepType = "agent" | "gate" | "check" | "action" | "input"
 export type SnapStep = {
-  id: string; no: string; name: string; type: StepType; agent: string | null; model?: string | null; effort?: string | null; status: string; secs: number; cost: number
+  id: string; no: string; name: string; type: StepType; agent: string | null; model?: string | null; effort?: string | null; context?: string | null; session?: string | null; status: string; secs: number; cost: number
   parallel_group: number | null; on_send_back: string | null; prompt: string | null; stage?: string | null
 }
 export type AskKind = "permission" | "folder" | "gate" | "check_failed" | "budget" | "question" | "input"
@@ -22,7 +23,7 @@ export type ServerEvent = {
 }
 
 export type Step = Omit<SnapStep, "status" | "secs"> & {
-  status: StationState; tokens: number; start: number | null; end: number | null
+  status: StationState; tokens: number; start: number | null; end: number | null; usage?: UsageRow[]
 }
 export type FeedItem = {
   id: number; kind: "tool" | "think" | "ms" | "me" | "reply"; step: string | null; text?: string
@@ -33,6 +34,7 @@ export type RunUI = {
   run: RunRow; steps: Step[]; pending: Ask[]; feed: FeedItem[]; lastSeq: number; sentBack: number
   reworking: string[] // gates whose send-back is being worked on (until their target finishes)
   queuePosition: number
+  usage?: UsageRow[] // the run's tokens and cost by model and rate
 }
 
 export const BUDGET_RAISE_USD = 5 // engine/steps.py BUDGET_RAISE_USD
@@ -46,7 +48,7 @@ export const fmtT = (secs: number) => {
   const x = String(s % 60).padStart(2, "0")
   return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`
 }
-export const usd = (v: number) => "$" + v.toFixed(2)
+export const usd = (v: number) => "$" + v.toFixed(v > 0 && v < 0.01 ? 4 : 2) // a cheap step is not "$0.00"
 export const stepSecs = (s: Step, now: number) => (s.start === null ? 0 : (s.end ?? now) - s.start)
 
 export function fromSnapshot(snap: Snapshot): RunUI {
@@ -147,7 +149,8 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       break
     case "usage":
       n.run = { ...s.run, cost_usd: s.run.cost_usd + d.usd, tokens: s.run.tokens + d.tokens }
-      patch(e.step_id, x => ({ cost: x.cost + d.usd, tokens: x.tokens + d.tokens }))
+      n.usage = addRows(s.usage ?? [], d.models ?? [])
+      patch(e.step_id, x => ({ cost: x.cost + d.usd, tokens: x.tokens + d.tokens, usage: addRows(x.usage ?? [], d.models ?? []) }))
       break
     case "run_status": {
       const ended = ENDED.includes(d.status)

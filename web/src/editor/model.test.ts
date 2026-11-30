@@ -1,6 +1,8 @@
+import { parse } from "yaml"
+import { toYaml } from "./yaml"
 import { expect, test } from "vitest"
 import fixtureJson from "../../../tests/fixtures/jira-to-mr.json"
-import { fieldIds, newField, blankModel, fromPipeline, insertAfter, stages, stepIds, toPipelineJson, toStations, updateNode } from "./model"
+import { continuesFrom, setKind, fieldIds, newField, blankModel, fromPipeline, insertAfter, stages, stepIds, toPipelineJson, toStations, updateNode } from "./model"
 
 const fixture = () => fromPipeline(fixtureJson as never)
 
@@ -73,4 +75,28 @@ test("newField ids are unique across the pipeline", () => {
   expect(newField(m).id).toBe("field-2")
   expect([...fieldIds(m)]).toEqual(["field"])
   expect(fieldIds(m, m.inputs).size).toBe(0)
+})
+
+test("a new station continues the earlier session of the same agent, and the YAML says so", () => {
+  const a = insertAfter(blankModel(), "n1", "agent")
+  expect(a.model.nodes[1].session).toBe("continue")
+  expect(continuesFrom(a.model, a.key)?.key).toBe("n1")
+  expect(toYaml(a.model, "f.yaml").text).toContain("session: continue")
+  expect(blankModel().nodes[0].session).toBeNull() // nothing earlier to carry on
+  const other = updateNode({ ...blankModel(), agent: "codex" }, "n1", { agent: "claude-code" })
+  expect(insertAfter(other, "n1", "agent").model.nodes[1].session).toBeNull() // the earlier one is another agent
+  const gate = setKind(a.model, a.key, "gate")
+  expect(gate.nodes[1].session).toBeNull()
+  expect(setKind(gate, a.key, "agent").nodes[1].session).toBe("continue")
+})
+
+test("side by side stations never write a session setting", () => {
+  const a = insertAfter(blankModel(), "n1", "agent")
+  expect(toYaml(updateNode(a.model, a.key, { par: true }), "f.yaml").text).not.toContain("session:")
+})
+
+test("context is written only when it differs from the default", () => {
+  expect(toYaml(blankModel(), "f.yaml").text).not.toContain("context:")
+  const m = updateNode({ ...blankModel(), context: "project" }, "n1", { context: "lean" })
+  expect(parse(toYaml(m, "f.yaml").text)).toMatchObject({ context: "project", steps: [{ context: "lean" }] })
 })

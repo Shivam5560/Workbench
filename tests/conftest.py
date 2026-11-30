@@ -4,6 +4,14 @@ from fastapi.testclient import TestClient
 from workbench.api import create_app
 
 
+@pytest.fixture(autouse=True)
+def no_real_agent_homes(tmp_path_factory, monkeypatch):
+    """Usage is read from the CLIs' own session logs, and prices.json from app home: never this person's."""
+    d = tmp_path_factory.mktemp("agent-homes")
+    for var in ("CODEX_HOME", "COPILOT_HOME", "WORKBENCH_HOME"):
+        monkeypatch.setenv(var, str(d / var.lower()))
+
+
 @pytest.fixture
 def client_factory():
     def make(token="t", port=4567, **kw):

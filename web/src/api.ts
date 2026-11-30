@@ -60,6 +60,10 @@ export const getPipelineFile = (key: string, path: string) =>
 export const savePipeline = (key: string, body: { file: string | null; yaml: string; etag: string | null }) =>
   api<{ file: string; etag: string }>(`${pk(key)}/pipelines`, { method: "PUT", body: JSON.stringify(body) })
 export const getAgents = () => api<AgentInfo[]>("/api/agents")
+// What this person's agent offers. models is empty (and error says why) when the agent couldn't be asked.
+export type ModelInfo = { id: string; name: string; description: string; efforts: string[]; default: boolean }
+export type ModelList = { models: ModelInfo[]; error: string }
+export const getAgentModels = (name: string) => api<ModelList>(`/api/agents/${encodeURIComponent(name)}/models`)
 
 // History, audit, home and settings (the server's runner.summary, audit_lines and /api/home).
 export type RunSummary = {

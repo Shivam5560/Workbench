@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import shutil
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,10 +22,11 @@ from workbench.providers.base import AgentEvent, OnEvent, StepResult
 class Acc:
     """What a run's lines have told us so far."""
     session: str | None = None
-    tokens: int = 0
+    usage: dict = field(default_factory=dict)  # the stream's own usage record, if it has one
     summary: str = ""
     error: str | None = None
     plain: list[str] = field(default_factory=list)  # stdout lines that were not JSON
+    calls: dict[str, str] = field(default_factory=dict)  # tool call id -> its target
 
 
 def tool(verb: str, target: str, meta: str | None = None) -> AgentEvent:
@@ -46,6 +48,57 @@ def unsafe_for_cmd(argv: list[str]) -> str | None:
 
 def _tail(text: str) -> str:
     return next((ln.strip() for ln in reversed(text.splitlines()) if ln.strip()), "")[:500]
+
+
+@asynccontextmanager
+async def rpc(cmd: list[str], framed: bool):
+    """JSON-RPC with a CLI's server mode over its stdin and stdout: one JSON object per line (Codex), or
+    Content-Length framed (Copilot). Yields `call(method, params) -> result` and `notify(method)`."""
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, limit=1 << 24, start_new_session=os.name != "nt", stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    last = 0
+
+    async def send(msg: dict) -> None:
+        body = json.dumps({"jsonrpc": "2.0", **msg}).encode()
+        proc.stdin.write(b"Content-Length: %d\r\n\r\n%s" % (len(body), body) if framed else body + b"\n")
+        await proc.stdin.drain()
+
+    async def receive() -> dict:
+        if not framed:
+            line = await proc.stdout.readline()
+            if not line:
+                raise RuntimeError("it closed without answering")
+            return json.loads(line)
+        size = 0
+        while True:
+            header = await proc.stdout.readline()
+            if not header:
+                raise RuntimeError("it closed without answering")
+            if header.lower().startswith(b"content-length:"):
+                size = int(header.split(b":")[1])
+            elif not header.strip() and size:
+                return json.loads(await proc.stdout.readexactly(size))
+
+    async def call(method: str, params: dict) -> dict:
+        nonlocal last
+        last += 1
+        await send({"id": last, "method": method, "params": params})
+        while True:
+            msg = await receive()
+            if msg.get("id") == last and "method" not in msg:
+                if "error" in msg:
+                    raise RuntimeError(str(msg["error"].get("message") or msg["error"]))
+                return msg.get("result") or {}
+
+    async def notify(method: str) -> None:
+        await send({"method": method})
+
+    try:
+        yield call, notify
+    finally:
+        kill_tree(proc)
+        await proc.wait()
 
 
 class CliProvider:
@@ -85,7 +138,9 @@ class CliProvider:
             self._cancelled.add(key)
             kill_tree(proc)
 
-    async def _run(self, args: list[str], stdin: str | None, cwd: Path, on_event: OnEvent, key: tuple) -> StepResult:
+    async def _run(self, args: list[str], stdin: str | None, cwd: Path, on_event: OnEvent, key: tuple,
+                   parse=None) -> StepResult:
+        """Runs the CLI once. Tokens and cost are left at zero: each provider reads them afterwards."""
         cmd = self._cmd()
         if cmd is None:
             return StepResult(False, None, 0.0, 0, "", error=self.available()[1])
@@ -130,7 +185,7 @@ class CliProvider:
                     if line:
                         acc.plain.append(line)
                     continue
-                for e in self.parse(obj, acc):
+                for e in (parse or self.parse)(obj, acc):
                     await on_event(e)
             code = await proc.wait()
             err = (await errs).decode("utf-8", errors="replace")
@@ -144,7 +199,7 @@ class CliProvider:
             self._cancelled.discard(key)  # also when a task cancel re-raised above
         acc.session = acc.session or self.session_from(acc, err)
         if cancelled:
-            return StepResult(False, acc.session, 0.0, acc.tokens, acc.summary[:500], error="cancelled")
+            return StepResult(False, acc.session, 0.0, 0, acc.summary[:500], error="cancelled")
         ok = code == 0 and acc.error is None
         why = None if ok else acc.error or _tail(err) or f"{self.exe} exited with code {code}"
-        return StepResult(ok, acc.session, 0.0, acc.tokens, acc.summary[:500], why)
+        return StepResult(ok, acc.session, 0.0, 0, acc.summary[:500], why)

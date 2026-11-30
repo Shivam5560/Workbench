@@ -5,8 +5,8 @@ import { LineMap } from "../lineMap/LineMap"
 import type { LineName } from "../shell/Shell"
 import { ConfirmBar } from "./ConfirmBar"
 import { FieldsEditor } from "./FieldsEditor"
-import { Inspector, type AgentInfo } from "./Inspector"
-import { blankModel, fieldIds, fromPipeline, insertAfter, stages, stepIds, toStations, type AgentName, type EdModel, type Kind, type PipelineJson } from "./model"
+import { Inspector, type AgentInfo, CONTEXT_LABEL } from "./Inspector"
+import { blankModel, fieldIds, fromPipeline, insertAfter, stages, stepIds, toStations, type AgentName, type EdModel, type Kind, type PipelineJson, type Context } from "./model"
 import { AGENT_DIRS, toYaml } from "./yaml"
 import { YamlPane } from "./YamlPane"
 import "../run/run.css"
@@ -145,6 +145,11 @@ export function EditorView({ projectKey, projectName, file: initialFile, default
         <div className="hact">
           {rewrites && <span className="ednote">Saving rewrites this file in the editor's layout. Comments are not kept.</span>}
           <span className={"chip" + (err ? " err" : dirty ? " dirty" : savedTo ? " ok" : "")} data-f="savedstate" role="status">{chip}</span>
+          <label className="gbtn tog">Context
+            <select aria-label="Pipeline context" title="How much of each agent's setup its stations load" value={model.context ?? "full"}
+              onChange={e => edit({ ...model, context: e.target.value as Context }, null)}>
+              {(Object.keys(CONTEXT_LABEL) as Context[]).map(c => <option key={c} value={c}>{CONTEXT_LABEL[c]}</option>)}
+            </select></label>
           <label className="gbtn tog"><input type="checkbox" checked={model.isDefault} onChange={e => edit({ ...model, isDefault: e.target.checked }, null)} />Default</label>
           <button className="gbtn" type="button" onClick={() => (dirty ? setAskDiscard(true) : load())} disabled={busy}>Discard changes</button>
           <button className="gbtn p" type="button" onClick={save} disabled={busy}>Save pipeline</button>

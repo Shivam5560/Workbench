@@ -45,9 +45,13 @@ A step can invoke a plugin skill (ponytail:ponytail-help) with the shipped setti
 from __future__ import annotations
 
 import difflib
+import json
+import os
 import re
+from dataclasses import replace
 from pathlib import Path
 
+from workbench import usage
 from workbench.linked import LinkedFolder, folder_of
 from workbench.pipeline import AgentName
 from workbench.providers.base import (
@@ -135,14 +139,75 @@ def to_events(msg) -> list[AgentEvent]:
 
 
 def result_to_step(msg, summary: str) -> StepResult:
+    rows = _rows(getattr(msg, "model_usage", None) or {})
     u = msg.usage or {}
     # A prompt a UserPromptSubmit hook blocked ends as "success" with no turns; the hook's message is in .result.
     # A usage limit ends as is_error with subtype "success"; the real message is in .result.
     error = (msg.result or msg.subtype) if msg.is_error else (
         (msg.result or "The agent did not run: the session ended before any turn.") if msg.num_turns == 0 else None)
-    return StepResult(error is None, msg.session_id, msg.total_cost_usd or 0.0,
-                      int(u.get("input_tokens", 0)) + int(u.get("output_tokens", 0)),
-                      summary[:500], error)
+    tokens = usage.totals(rows)[1] if rows else sum(int(u.get(k) or 0) for k in _TOKEN_KEYS)
+    return StepResult(error is None, msg.session_id, msg.total_cost_usd or 0.0, tokens, summary[:500], error,
+                      rows, cumulative=bool(rows))
+
+
+# every step runs with Claude Code's own system prompt (the SDK sends an empty one unless asked); the per-folder
+# parts move into the first message, so steps can share the cached prefix
+SYSTEM_PROMPT = {"type": "preset", "preset": "claude_code", "exclude_dynamic_sections": True}
+LEAN_TOOLS = ["Read", "Edit", "Write", "Bash", "Grep", "Glob", "AskUserQuestion"]
+# what still comes from your own settings file when a step doesn't load it: guardrails, sign-in and model
+_CARRIED = ("permissions", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "forceLoginMethod", "model",
+            "effortLevel", "sandbox")
+
+
+def carried_settings() -> tuple[str | None, dict[str, str]]:
+    """(settings JSON, environment) taken from ~/.claude/settings.json for the project and lean levels: deny rules,
+    PreToolUse hooks, sign-in and model stay; plugins, skills and every other hook are left out."""
+    f = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"
+    try:
+        own = json.loads(f.read_text(encoding="utf-8"))
+        keep = {k: own[k] for k in _CARRIED if k in own}
+        guards = (own.get("hooks") or {}).get("PreToolUse")
+        if guards:
+            keep["hooks"] = {"PreToolUse": guards}
+        env = {str(k): str(v) for k, v in (own.get("env") or {}).items()}  # not in the JSON: it can hold keys
+    except FileNotFoundError:
+        return None, {}
+    except (OSError, ValueError, AttributeError) as e:  # running without someone's deny rules is not an option
+        raise RuntimeError(f"Couldn't read {f} to carry your permissions into this step: {e}") from e
+    return (json.dumps(keep) if keep else None), env
+
+
+_TOKEN_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
+
+
+def _rows(model_usage: dict) -> list[dict]:
+    """Claude Code's per-model totals for the session so far. It reports the dollars; list rates are shown
+    only where they account for them (not for fast mode, long-context tiers and the like)."""
+    out = []
+    for name, m in model_usage.items():
+        model = m.get("canonicalModel") or name
+        r = usage.row(model, *(int(m.get(k) or 0) for k in (
+            "inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens", "outputTokens")), m.get("costUSD"))
+        w1 = int(m.get("cacheCreationEphemeral1hInputTokens") or 0)
+        rates = usage.claude_rates(model, r["write"] - w1, w1)
+        if rates and r["usd"] is not None and abs(usage.cost(r, rates) - r["usd"]) <= 0.01 * r["usd"] + 1e-6:
+            r["rates"] = dict(zip(usage.KINDS, rates))
+        out.append(r)
+    return out
+
+
+async def list_models() -> list[dict]:
+    """What this person's Claude Code offers, as its own model picker would."""
+    client = ClaudeSDKClient(ClaudeAgentOptions(setting_sources=["user"]))
+    await client.connect()
+    try:
+        info = await client.get_server_info() or {}
+    finally:
+        await client.disconnect()
+    return [{"id": "" if m["value"] == "default" else m["value"], "name": m.get("displayName") or m["value"],
+             "description": m.get("description") or "",
+             "efforts": list(m.get("supportedEffortLevels") or []) if m.get("supportsEffort") else [],
+             "default": m["value"] == "default"} for m in info.get("models") or []]
 
 
 _READS = {"Read", "Grep", "Glob", "LS", "NotebookRead"}
@@ -281,10 +346,17 @@ class ClaudeCodeProvider:
             return False, str(e)
 
     def _options(self, cwd: Path, can_use_tool=None, add_dirs=(), resume=None, budget=None, folder_hook=None,
-                 question_hook: bool = False, model: str | None = None, effort: str | None = None):
+                 question_hook: bool = False, model: str | None = None, effort: str | None = None,
+                 context: str = "full"):
         hooks = [deny_secrets] + ([ask_questions] if question_hook else []) + ([folder_hook] if folder_hook else [])
+        level: dict = {"setting_sources": ["user", "project", "local"]}
+        if context != "full":
+            settings, env = carried_settings()
+            level = {"setting_sources": ["project", "local"], "settings": settings, "env": env}
+        if context == "lean":
+            level |= {"strict_mcp_config": True, "skills": [], "tools": list(LEAN_TOOLS)}
         return ClaudeAgentOptions(
-            cwd=cwd, setting_sources=["user", "project", "local"], can_use_tool=can_use_tool,
+            **level, system_prompt=dict(SYSTEM_PROMPT), cwd=cwd, can_use_tool=can_use_tool,
             add_dirs=list(add_dirs), resume=resume, max_budget_usd=budget, permission_mode="auto", model=model, effort=effort,
             hooks={"PreToolUse": [HookMatcher(hooks=hooks, on_failure="block")]})
 
@@ -311,12 +383,13 @@ class ClaudeCodeProvider:
     async def run_step(self, req: StepRequest, on_event: OnEvent, ask: Ask) -> StepResult:
         key = (req.run_id, req.step_id)
         guard = FolderGuard(req.cwd, req.folders + req.fenced, req.folders)
-        client = ClaudeSDKClient(self._options(req.cwd, make_can_use_tool(req.step_id, ask, guard), guard.add_dirs(),
-                                               req.resume_session, req.budget_usd,
-                                               guard.hook if guard.folders else None, question_hook=True, model=req.model,
-                                               effort=req.effort))
-        self._clients[key] = client
+        client = None
         try:
+            client = ClaudeSDKClient(self._options(
+                req.cwd, make_can_use_tool(req.step_id, ask, guard), guard.add_dirs(), req.resume_session,
+                req.budget_usd, guard.hook if guard.folders else None, question_hook=True, model=req.model,
+                effort=req.effort, context=req.context))
+            self._clients[key] = client
             await client.connect()
             r = await self._drive(client, req.prompt, on_event, key)
         except Exception as e:
@@ -330,7 +403,7 @@ class ClaudeCodeProvider:
                 pass
         if key in self._cancelled:
             self._cancelled.discard(key)
-            return StepResult(False, r.session_id, r.cost_usd, r.tokens, r.summary, error="cancelled")
+            return replace(r, ok=False, error="cancelled")
         return r
 
     async def steer(self, run_id: int, step_id: str, text: str) -> None:
@@ -343,12 +416,18 @@ class ClaudeCodeProvider:
         await client.query(f"A message from the person running this pipeline: {text}\n"
                            "Take it into account and continue the step.")
 
+    async def models(self) -> list[dict]:
+        return await list_models()
+
     async def follow_up(self, session_id: str, cwd: Path, text: str, on_event: OnEvent,
-                        folders: list[LinkedFolder] = ()) -> StepResult:
+                        folders: list[LinkedFolder] = (), model: str | None = None,
+                        effort: str | None = None, context: str = "full") -> StepResult:
         # no one can answer an ask here, so the guard only refuses: never folders, writes into read-only ones
         hook = FolderGuard(cwd, list(folders), []).hook if folders else None
-        client = ClaudeSDKClient(self._options(cwd, resume=session_id, folder_hook=hook))
+        client = None
         try:
+            client = ClaudeSDKClient(self._options(cwd, resume=session_id, folder_hook=hook, model=model,
+                                                   effort=effort, context=context))
             await client.connect()
             return await self._drive(client, text, on_event, ("follow-up", session_id))
         except Exception as e:

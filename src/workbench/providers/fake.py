@@ -50,7 +50,12 @@ class FakeProvider:
     async def steer(self, run_id: int, step_id: str, text: str) -> None:
         self.steered.append((step_id, text))
 
-    async def follow_up(self, session_id: str, cwd: Path, text: str, on_event: OnEvent, folders=()) -> StepResult:
+    async def models(self) -> list[dict]:
+        return []
+
+    async def follow_up(self, session_id: str, cwd: Path, text: str, on_event: OnEvent, folders=(),
+                        model: str | None = None, effort: str | None = None,
+                        context: str = "full") -> StepResult:
         await on_event(AgentEvent("text", {"text": f"fake follow-up: {text}"}))
         return StepResult(True, session_id, 0.0, 0, "done")
 

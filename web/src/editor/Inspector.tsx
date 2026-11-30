@@ -1,7 +1,48 @@
 // The station inspector: the prototype's drawInsp(), driven by the pure editor model.
+import { useEffect, useState } from "react"
+import { getAgentModels, type ModelList } from "../api"
 import { FieldsEditor } from "./FieldsEditor"
-import { AGENT_LABEL, fieldIds, removeNode, setKind, stages, updateNode, type AgentName, type EdModel, type Effort, type Kind } from "./model"
+import { AGENT_LABEL, continuesFrom, fieldIds, removeNode, setKind, stages, updateNode,
+  type AgentName, type Context, type EdModel, type EdNode, type Effort, type Kind } from "./model"
 import "./editor.css"
+
+export const CONTEXT_LABEL: Record<Context, string> = { full: "Full", project: "Project", lean: "Lean" }
+const CONTEXT_HELP: Record<Context, string> = {
+  full: "Everything you have set up: personal plugins, skills and MCP servers too.",
+  project: "The project's instructions, settings and MCP servers. Nothing personal, apart from your permissions and sign-in.",
+  lean: "Project instructions and basic file and shell tools. No skills or MCP servers. Cheapest to start.",
+}
+// what a level means differs by agent: only Claude Code has all three
+const AGENT_CONTEXT_NOTE: Partial<Record<AgentName, string>> = {
+  codex: "Codex loads the same setup at every level.",
+  "github-copilot": "For Copilot only Lean differs: fewer tools, no built-in MCP servers, no shell.",
+}
+
+function SessionFields({ model, node, onChange }: { model: EdModel; node: EdNode; onChange: (patch: Partial<EdNode>) => void }) {
+  const agent = node.kind === "agent" ? node.agent ?? model.agent : model.agent
+  const paired = stages(model).some((g) => g.length === 2 && g.includes(node))
+  const from = continuesFrom(model, node.key)
+  const on = node.session === "continue" && !paired
+  const level = node.context ?? model.context ?? "full"
+  return <>
+    <div className="fld"><label htmlFor="f-session">Session</label>
+      <select id="f-session" value={on ? "continue" : "fresh"} disabled={paired}
+        onChange={(e) => onChange({ session: e.target.value === "continue" ? "continue" : null })}>
+        <option value="fresh">Start fresh</option>
+        <option value="continue">Continue the earlier session</option>
+      </select>
+      <span className="lb">{paired ? "Stations that run side by side each start fresh."
+        : !on ? "Sees only its instructions and the files: right for an independent review."
+        : from ? `Carries on from ${from.name}, with what it already read and did. Cheaper to start.`
+        : `No earlier ${AGENT_LABEL[agent]} station, so it starts fresh.`}</span></div>
+    <div className="fld"><label htmlFor="f-context">Context</label>
+      <select id="f-context" value={node.context ?? ""} onChange={(e) => onChange({ context: (e.target.value || null) as Context | null })}>
+        <option value="">Pipeline's setting ({CONTEXT_LABEL[model.context ?? "full"]})</option>
+        {(Object.keys(CONTEXT_LABEL) as Context[]).map((c) => <option key={c} value={c}>{CONTEXT_LABEL[c]}</option>)}
+      </select>
+      <span className="lb">{AGENT_CONTEXT_NOTE[agent] ?? CONTEXT_HELP[level]}</span></div>
+  </>
+}
 
 export type AgentInfo = { name: string; label: string; available: boolean; reason: string }
 type Props = {
@@ -13,9 +54,58 @@ type Props = {
   onSelect: (key: string | null) => void
 }
 
-// Claude Code takes these CLI aliases, so it gets a picker; Codex and Copilot model names change too often to list.
-const CLAUDE_MODELS = [["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]]
-const EFFORTS: [Effort, string][] = [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]]
+const EFFORT_LABEL: Record<Effort, string> = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High",
+  xhigh: "Extra high", max: "Max", ultra: "Ultra" }
+// offered when the agent couldn't say what its models take
+const ANY_EFFORT: Effort[] = ["low", "medium", "high", "xhigh", "max"]
+
+// The agent's own model list, asked for when a step that uses it is shown. null while asking.
+function useModels(agent: AgentName | null): ModelList | null {
+  const [got, setGot] = useState<{ agent: string; list: ModelList } | null>(null)
+  useEffect(() => {
+    if (!agent) return
+    let live = true
+    getAgentModels(agent).then((list) => { if (live) setGot({ agent, list }) },
+      (e) => { if (live) setGot({ agent, list: { models: [], error: String(e.message ?? e) } }) })
+    return () => { live = false }
+  }, [agent])
+  return got && got.agent === agent ? got.list : null
+}
+
+function ModelFields({ agent, model, effort, onChange }: {
+  agent: AgentName; model: string | null; effort: Effort | null; onChange: (patch: { model?: string | null; effort?: Effort | null }) => void
+}) {
+  const list = useModels(agent)
+  const models = list?.models ?? []
+  const find = (id: string | null) => (id ? models.find((m) => m.id === id) : models.find((m) => m.default))
+  const chosen = find(model)
+  // an unlisted model (typed in the YAML) may take anything; no model means whatever the default one takes
+  const efforts: string[] = !models.length || (model && !chosen) ? ANY_EFFORT : chosen?.efforts ?? []
+  const pick = (id: string | null) => {
+    const next = find(id)
+    onChange(effort && next && !next.efforts.includes(effort) ? { model: id, effort: null } : { model: id })
+  }
+  return <>
+    <div className="fld"><label htmlFor="f-model">Model</label>
+      {list && !models.length
+        ? <input id="f-model" value={model ?? ""} placeholder="Default (the agent's own setting), or a model name"
+            onChange={(e) => onChange({ model: e.target.value.trim() || null })} />
+        : <select id="f-model" value={model ?? ""} onChange={(e) => pick(e.target.value || null)}>
+            <option value="">{list ? `Default (${AGENT_LABEL[agent]}'s own setting)` : "Loading your models…"}</option>
+            {models.filter((m) => m.id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {model && !models.some((m) => m.id === model) && <option value={model}>{model}{list ? " (not in your list)" : ""}</option>}
+          </select>}
+      {list?.error ? <span className="lb">Couldn't list {AGENT_LABEL[agent]}'s models ({list.error}). Type a name.</span>
+        : chosen?.description && <span className="lb">{chosen.description}</span>}</div>
+    <div className="fld"><label htmlFor="f-effort">Effort</label>
+      <select id="f-effort" value={effort ?? ""} disabled={!efforts.length && !effort}
+        onChange={(e) => onChange({ effort: (e.target.value || null) as Effort | null })}>
+        <option value="">{efforts.length || !list ? "Default (the agent's own setting)" : model ? "This model has no effort setting" : "Pick a model to set effort"}</option>
+        {efforts.map((v) => <option key={v} value={v}>{EFFORT_LABEL[v as Effort] ?? v}</option>)}
+        {effort && !efforts.includes(effort) && <option value={effort}>{EFFORT_LABEL[effort]}{list ? " (not offered for this model)" : ""}</option>}
+      </select></div>
+  </>
+}
 const KINDS: [Kind, string][] = [["agent", "Agent"], ["gate", "Gate"], ["check", "Check"], ["action", "Action"], ["input", "Input"]]
 const KIND_LABEL: Record<Kind, string> = { agent: "Agent step", gate: "Gate", check: "Check", action: "Action", input: "Input" }
 const no = (i: number) => String(i + 1).padStart(2, "0")
@@ -57,23 +147,9 @@ export function Inspector({ model, selectedKey, agents, linked = [], onChange, o
             </select></div>
         )}
         {(n.kind === "agent" || n.kind === "action") && (
-          <div className="fld"><label htmlFor="f-model">Model</label>
-            {(n.agent ?? model.agent) === "claude-code"
-              ? <select id="f-model" value={n.model ?? ""} onChange={(e) => set({ model: e.target.value || null })}>
-                  <option value="">Default (Claude Code's own setting)</option>
-                  {CLAUDE_MODELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  {n.model && !CLAUDE_MODELS.some(([v]) => v === n.model) && <option value={n.model}>{n.model}</option>}
-                </select>
-              : <input id="f-model" value={n.model ?? ""} placeholder="Default (the agent's own setting), or a model name"
-                  onChange={(e) => set({ model: e.target.value.trim() || null })} />}</div>
+          <ModelFields key={n.key} agent={n.agent ?? model.agent} model={n.model ?? null} effort={n.effort ?? null} onChange={set} />
         )}
-        {(n.kind === "agent" || n.kind === "action") && (n.agent ?? model.agent) !== "github-copilot" && (
-          <div className="fld"><label htmlFor="f-effort">Effort</label>
-            <select id="f-effort" value={n.effort ?? ""} onChange={(e) => set({ effort: (e.target.value || null) as Effort | null })}>
-              <option value="">Default (the agent's own setting)</option>
-              {EFFORTS.map(([v, l]) => <option key={v} value={v}>{l}{v === "max" && (n.agent ?? model.agent) === "codex" ? " (Codex uses Extra high)" : ""}</option>)}
-            </select></div>
-        )}
+        {(n.kind === "agent" || n.kind === "action") && <SessionFields model={model} node={n} onChange={set} />}
         {(n.kind === "agent" || n.kind === "action") && (
           <div className="fld"><label htmlFor="f-prompt">Instructions</label>
             <textarea id="f-prompt" value={n.prompt} onChange={(e) => set({ prompt: e.target.value })}

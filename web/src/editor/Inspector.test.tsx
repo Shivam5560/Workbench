@@ -6,7 +6,7 @@ import { LineMap } from "../lineMap/LineMap"
 import { Inspector, type AgentInfo } from "./Inspector"
 import { blankModel, fromPipeline, stepIds, toStations } from "./model"
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const model = () => fromPipeline(fixtureJson as never)
 const agents: AgentInfo[] = [
@@ -20,6 +20,12 @@ const show = (id: string, onChange = vi.fn(), onSelect = vi.fn()) => {
   render(<Inspector model={m} selectedKey={keyOf(m, id)} agents={agents} onChange={onChange} onSelect={onSelect} />)
   return m
 }
+
+const catalogue = (models: unknown[], error = "") =>
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ models, error }))))
+const info = (id: string, efforts: string[], isDefault = false) => ({ id, name: id.toUpperCase(), description: "", efforts, default: isDefault })
+const labels = (name: string) => within(screen.getByLabelText(name)).getAllByRole("option").map((o) => o.textContent)
+const agentModel = (agent: string) => fromPipeline({ ...(fixtureJson as never as { steps: unknown[] }), agent } as never)
 
 test("gate shows only earlier stations as send-back targets", () => {
   show("sign-off")
@@ -123,16 +129,17 @@ test("a field id used elsewhere is flagged", () => {
 })
 
 
-test("Claude Code picks its model from Opus, Sonnet and Haiku, and effort from a list", () => {
+test("Claude Code picks its model and effort from your own list", async () => {
+  catalogue([info("", ["low", "high"], true), info("opus", ["low", "high"]), info("haiku", [])])
   const onChange = vi.fn()
   const m = show("fetch-ticket", onChange)
+  await screen.findByRole("option", { name: "OPUS" })
   const sel = screen.getByLabelText("Model") as HTMLSelectElement
-  expect(Array.from(sel.options).map((o) => o.value)).toEqual(["", "opus", "sonnet", "haiku"])
+  expect(Array.from(sel.options).map((o) => o.value)).toEqual(["", "opus", "haiku"])
+  expect(labels("Effort")).toEqual(["Default (the agent's own setting)", "Low", "High"])
   fireEvent.change(sel, { target: { value: "opus" } })
   expect(onChange.mock.calls[0][0].nodes.find((n: { key: string }) => n.key === keyOf(m, "fetch-ticket")).model).toBe("opus")
-  const eff = screen.getByLabelText("Effort") as HTMLSelectElement
-  expect(Array.from(eff.options).map((o) => o.value)).toEqual(["", "low", "medium", "high", "xhigh", "max"])
-  fireEvent.change(eff, { target: { value: "high" } })
+  fireEvent.change(screen.getByLabelText("Effort"), { target: { value: "high" } })
   expect(onChange.mock.calls[1][0].nodes.find((n: { key: string }) => n.key === keyOf(m, "fetch-ticket")).effort).toBe("high")
 })
 
@@ -143,13 +150,36 @@ test("a model name set in YAML stays selectable", () => {
   expect((screen.getByLabelText("Model") as HTMLSelectElement).value).toBe("claude-sonnet-5-5")
 })
 
-test("Codex takes any model name; Copilot has no effort", () => {
-  const m = fromPipeline({ ...(fixtureJson as never as { steps: unknown[] }), agent: "codex" } as never)
-  const { unmount } = render(<Inspector model={m} selectedKey={m.nodes[0].key} agents={agents} onChange={vi.fn()} onSelect={vi.fn()} />)
+test("model and effort offer what the agent says you have, and follow the chosen model", async () => {
+  catalogue([info("big", ["low", "max", "ultra"], true), info("small", ["low"])])
+  const m = agentModel("codex"), onChange = vi.fn()
+  m.nodes[0].effort = "ultra"
+  render(<Inspector model={m} selectedKey={m.nodes[0].key} agents={agents} onChange={onChange} onSelect={vi.fn()} />)
+  await screen.findByRole("option", { name: "SMALL" })
+  expect(labels("Model")).toEqual(["Default (Codex's own setting)", "BIG", "SMALL"])
+  expect(labels("Effort")).toEqual(["Default (the agent's own setting)", "Low", "Max", "Ultra"])
+  fireEvent.change(screen.getByLabelText("Model"), { target: { value: "small" } })
+  expect(onChange.mock.calls[0][0].nodes[0]).toMatchObject({ model: "small", effort: null }) // small has no Ultra
+})
+
+test("effort is off for a model without one, and a saved value outside the list stays visible", async () => {
+  catalogue([info("auto", [])])
+  const m = agentModel("github-copilot")
+  render(<Inspector model={m} selectedKey={m.nodes[0].key} agents={agents} onChange={vi.fn()} onSelect={vi.fn()} />)
+  await screen.findByRole("option", { name: "AUTO" })
+  expect((screen.getByLabelText("Effort") as HTMLSelectElement).disabled).toBe(true)
+  cleanup()
+  m.nodes[0].model = "gone"
+  m.nodes[0].effort = "high"
+  render(<Inspector model={m} selectedKey={m.nodes[0].key} agents={agents} onChange={vi.fn()} onSelect={vi.fn()} />)
+  expect(await screen.findByRole("option", { name: "gone (not in your list)" })).toBeTruthy()
+  expect((screen.getByLabelText("Effort") as HTMLSelectElement).value).toBe("high")
+})
+
+test("when the agent can't be asked you can still type a model", async () => {
+  catalogue([], "codex was not found on PATH")
+  const m = agentModel("codex")
+  render(<Inspector model={m} selectedKey={m.nodes[0].key} agents={agents} onChange={vi.fn()} onSelect={vi.fn()} />)
+  await screen.findByText(/codex was not found on PATH/)
   expect(screen.getByLabelText("Model").tagName).toBe("INPUT")
-  expect(screen.getByLabelText("Effort")).toBeTruthy()
-  unmount()
-  const c = fromPipeline({ ...(fixtureJson as never as { steps: unknown[] }), agent: "github-copilot" } as never)
-  render(<Inspector model={c} selectedKey={c.nodes[0].key} agents={agents} onChange={vi.fn()} onSelect={vi.fn()} />)
-  expect(screen.queryByLabelText("Effort")).toBeNull()
 })

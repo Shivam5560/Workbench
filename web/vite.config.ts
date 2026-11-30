@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config"
 import react from "@vitejs/plugin-react"
 
-const port = process.env.WORKBENCH_PORT ?? "4567"
+const port = process.env.WORKBENCH_PORT ?? "9999"
 
 export default defineConfig({
   plugins: [react()],

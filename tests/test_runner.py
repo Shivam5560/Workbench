@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from workbench import usage
 from workbench.bus import EventBus
 from workbench.engine.runner import Runner
 from workbench.linked import LinkedFolder, linked_folders, set_access
@@ -29,10 +30,10 @@ CHECK = {"id": "c", "name": "C", "type": "check", "run": "exit 0"}
 ACTION = {"id": "m", "name": "M", "type": "action", "prompt": "open mr"}
 
 
-def write_pipeline(project, *steps, file=PIPE):
+def write_pipeline(project, *steps, file=PIPE, **top):
     f = project / file
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(yaml.safe_dump({"name": "T", "steps": list(steps)}), encoding="utf-8")
+    f.write_text(yaml.safe_dump({"name": "T", **top, "steps": list(steps)}), encoding="utf-8")
 
 
 @pytest.fixture
@@ -174,7 +175,7 @@ async def test_follow_up_on_finished_step_records_reply(runner, project, fake, m
     calls = []
     orig = fake.follow_up
 
-    async def spy(session_id, cwd, text, on_event, folders=()):
+    async def spy(session_id, cwd, text, on_event, folders=(), **_):
         calls.append((session_id, cwd))
         return await orig(session_id, cwd, text, on_event)
 
@@ -188,6 +189,28 @@ async def test_follow_up_on_finished_step_records_reply(runner, project, fake, m
                    ("reply", {"text": "done"})]
     with pytest.raises(ValueError):
         await runner.follow_up(rid, "m", "not run yet")
+
+
+async def test_a_cumulative_report_counts_only_what_each_call_added(runner, project, fake, monkeypatch):
+    def so_far(n, usd):
+        return StepResult(True, "sess-a", usd, n, "ok", usage=[usage.row("m", n, 0, 0, 0, usd)], cumulative=True)
+
+    fake.script = {"a": [so_far(100, 0.10)]}
+    seen = []
+
+    async def follow_up(session_id, cwd, text, on_event, folders=(), **kw):
+        seen.append(kw)
+        return so_far(150, 0.17)
+
+    monkeypatch.setattr(fake, "follow_up", follow_up)
+    write_pipeline(project, agent("a", model="m-1", effort="high"), GATE)
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: ask_of(runner, rid, "gate"))
+    await runner.follow_up(rid, "a", "why?")
+    row = runner.store.get_run(rid)
+    assert (round(row.cost_usd, 6), row.tokens) == (0.17, 150)
+    assert [e.data["tokens"] for e in runner.store.events(rid) if e.kind == "usage"] == [100, 50]
+    assert seen == [{"model": "m-1", "effort": "high", "context": "full"}]
 
 
 async def test_budget_pause_before_agent_step(runner, project, fake):
@@ -644,7 +667,7 @@ async def test_unnamed_never_and_read_folders_are_fenced_in_steps_and_follow_ups
     seen = []
     orig = fake.follow_up
 
-    async def spy(session_id, cwd, text, on_event, folders=()):
+    async def spy(session_id, cwd, text, on_event, folders=(), **_):
         seen.append(list(folders))
         return await orig(session_id, cwd, text, on_event)
 
@@ -1066,3 +1089,22 @@ async def test_resume_says_run_again_for_a_sibling_cut_off_by_the_failure(runner
     await until(lambda: status(runner, rid) == "done")
     ran = [e.step_id for e in runner.store.events(rid)[n:] if e.kind == "step_status" and e.data["status"] == "run"]
     assert {"a", "b"} <= set(ran)
+
+
+async def test_a_continuing_step_resumes_the_last_session_of_the_same_agent(runner, project, fake):
+    fake.script = {k: [StepResult(True, f"sess-{k}", 0.0, 0, "ok")] for k in "abcd"}
+    fake.script["c"] = [StepResult(True, "sess-a", 0.0, 0, "ok")]  # a resumed session keeps its id
+    write_pipeline(project, agent("a"), agent("b", agent="codex"), agent("c", session="continue", context="lean"),
+                   agent("d"), GATE, context="project")
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: ask_of(runner, rid, "gate"))
+    got = {r.step_id: (r.resume_session, r.context) for r in fake.requests}
+    assert got == {"a": (None, "project"), "b": (None, "project"), "c": ("sess-a", "lean"), "d": (None, "project")}
+
+
+async def test_a_continuing_step_with_nothing_earlier_starts_fresh(runner, project, fake):
+    write_pipeline(project, agent("a", session="continue"), GATE)
+    fake.script = {"a": [StepResult(True, "sess-a", 0.0, 0, "ok")]}
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: ask_of(runner, rid, "gate"))
+    assert fake.requests[0].resume_session is None

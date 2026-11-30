@@ -12,6 +12,9 @@ Workbench opens in your browser. Click Open to pick a project folder
 with your file explorer. (Shortcut: drag a project folder onto
 start.bat, or run sh start.sh /path/to/project.)
 
+It runs on port 9999. Always open it from the link it prints.
+If the port is taken, Workbench is probably already running.
+
 The first start takes a minute while uv fetches Python and the
 dependencies. Later starts are quick. Close the window to stop it.
 

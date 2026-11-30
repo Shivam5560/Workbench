@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { MessageBox } from "./Composer"
 import { Diff } from "./Feed"
 import { DiffView, FileRow } from "./FileDiff"
+import { Usage, fmtTokens } from "./Usage"
 import { Transcript } from "./Transcript"
 import { agentName, fmtT, stepSecs, usd, type RunUI, type Step } from "./reducer"
 
@@ -83,11 +84,14 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
         {talks && <><dt>Agent</dt><dd>{agentName(s.agent)}</dd></>}
         {talks && <><dt>Model</dt><dd>{s.model ?? "Agent's default"}</dd></>}
         {talks && s.effort && <><dt>Effort</dt><dd>{s.effort}</dd></>}
+        {talks && s.context && s.context !== "full" && <><dt>Context</dt><dd>{s.context}</dd></>}
         {s.type === "check" && s.prompt && <><dt>Runs</dt><dd><code>{s.prompt}</code></dd></>}
         {!gate && <>
           <dt>Time</dt><dd className="num">{secs ? fmtT(secs) : "–"}</dd>
-          <dt>Cost</dt><dd className="num">{s.cost ? usd(s.cost) : "–"}</dd>
-          <dt>Tokens</dt><dd className="num">{s.tokens ? (s.tokens / 1000).toFixed(1) + "k" : "–"}</dd>
+          <dt>Cost</dt><dd className="num">{s.cost || s.tokens
+            ? <Usage label={`Cost breakdown of ${s.name}`} rows={s.usage}>{s.cost ? usd(s.cost) : "–"}</Usage> : "–"}</dd>
+          <dt>Tokens</dt><dd className="num">{s.tokens
+            ? <Usage label={`Token breakdown of ${s.name}`} rows={s.usage}>{fmtTokens(s.tokens)}</Usage> : "–"}</dd>
           <dt>Files changed</dt><dd className="num">{files.length || "–"}</dd>
         </>}
         {gate && <>
@@ -96,7 +100,7 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
             <dt>If sent back</dt><dd>Goes to {back?.name ?? "–"}</dd></>}
         </>}
       </dl>
-      {talks && <p className="dctx">{CONTEXT[s.agent ?? ""] ?? agentName(s.agent)}. Each step runs in its own session.</p>}
+      {talks && <p className="dctx">{CONTEXT[s.agent ?? ""] ?? agentName(s.agent)}. {s.session === "continue" ? "Continues the earlier session of this agent." : "Runs in its own session."}</p>}
     </section>
 
     {openFile && !turn ? (

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { getAgents, getProjects, openProject, type Project } from "./api"
+import { getAgents, getProjects, type Project } from "./api"
 import { ConfirmBar } from "./editor/ConfirmBar"
 import { EditorView } from "./editor/EditorView"
 import type { AgentInfo } from "./editor/Inspector"
@@ -36,16 +36,12 @@ export function App() {
   const [pending, setPending] = useState<Place | null>(null) // a navigation held back by unsaved edits
 
   useEffect(() => {
-    const open = new URLSearchParams(window.location.search).get("open")
-    ;(async () => {
-      const opened = open ? await openProject(open) : null
-      const list = await getProjects()
+    getProjects().then(list => { // most recently opened first
       setProjects(list)
       setLoaded(true)
-      setSelected(s => s ?? (opened ?? list[0])?.key ?? null)
-      if (opened) refresh()
-    })().catch(e => setError(String(e.message ?? e)))
-  }, [refresh])
+      setSelected(s => s ?? list[0]?.key ?? null)
+    }).catch(e => setError(String(e.message ?? e)))
+  }, [])
   useEffect(() => { if (conn === "live") getAgents().then(setAgents).catch(() => setAgents(null)) }, [conn])
   useEffect(() => { if (!dirty) setPending(null) }, [dirty]) // the same for the leave-the-editor bar
 
