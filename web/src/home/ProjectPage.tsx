@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { ApiError, getAgents, getPipelines, pickFiles, startRun, type PipelineError, type PipelineInfo, type Project } from "../api"
+import { ApiError, getAgents, getPipelines, getProjectSettings, pickFiles, startRun, type PipelineError, type PipelineInfo, type Project } from "../api"
 import type { AgentInfo } from "../editor/Inspector"
 import { FieldInputs, cleanValues, initialValues, missingRequired, type Values } from "../fields/Fields"
 import { alertsOn, askNotifyPermission } from "../shell/alerts"
@@ -19,6 +19,7 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
   const [file, setFile] = useState("")
   const [title, setTitle] = useState("")
   const [branch, setBranch] = useState("")
+  const [budget, setBudget] = useState("")
   const [error, setError] = useState("")
   const [queued, setQueued] = useState<{ id: number; ahead: number } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -35,6 +36,7 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
   const missing = agents.filter(a => !a.available && used.has(a.name))
 
   useEffect(() => { setPipes([]); setBad([]); setFile(""); setQueued(null); setError("") }, [selected])
+  useEffect(() => { getProjectSettings(selected).then(s => setBudget(String(s.budget_usd)), () => {}) }, [selected])
   useEffect(() => {
     getPipelines(selected).then(r => {
       setPipes(r.pipelines); setBad(r.errors)
@@ -48,7 +50,8 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
     if (alertsOn()) askNotifyPermission() // a click is the moment a browser allows the permission prompt
     setError(""); setFieldErr({}); setBusy(true)
     try {
-      const r = await startRun(selected, { pipeline_file: file, title: title.trim(), branch: branch.trim() || null, inputs: cleanValues(fields, values) })
+      const r = await startRun(selected, { pipeline_file: file, title: title.trim(), branch: branch.trim() || null, inputs: cleanValues(fields, values),
+        ...(Number(budget) > 0 ? { budget_usd: Number(budget) } : {}) })
       if (r.queue_position > 0) setQueued({ id: r.run_id, ahead: r.queue_position })
       else onStarted(r.run_id, selected)
     } catch (err: any) {
@@ -78,6 +81,9 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
               <input id="f-title" value={title} onChange={e => setTitle(e.target.value)} placeholder="BRK-1482 Fee cap before FX conversion" /></div>
             <div className="fld"><label htmlFor="f-branch">Branch</label>
               <input id="f-branch" className="mono" value={branch} onChange={e => setBranch(e.target.value)} placeholder="Current branch" /></div>
+            <div className="fld"><label htmlFor="f-budget">Budget (USD)</label>
+              <input id="f-budget" className="mono" type="number" min="0.5" step="0.5" inputMode="decimal" value={budget}
+                onChange={e => setBudget(e.target.value)} placeholder="Project default" /></div>
           </div>
           {fields.length > 0 && (
             <div className="fields">

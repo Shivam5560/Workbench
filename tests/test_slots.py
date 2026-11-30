@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from workbench.slots import SlotLocks, ensure_slot, plan_slot
+from workbench.slots import SlotLocks, ensure_slot, file_diff, plan_slot
 
 
 def _branch(cwd):
@@ -90,3 +90,17 @@ def test_failed_worktree_add_reports_git_stderr(git_repo, home):
     (s.cwd / "junk").write_text("x")  # a non-empty target: git refuses
     with pytest.raises(RuntimeError, match="already exists"):
         ensure_slot(s, git_repo)
+
+
+def test_file_diff_survives_the_runs_commit_and_shows_new_files(git_repo, home):
+    s = plan_slot(git_repo, "feature/x")
+    ensure_slot(s, git_repo)
+    (s.cwd / "a.txt").write_text("b")
+    subprocess.run(["git", "-C", str(s.cwd), "commit", "-qam", "change"], check=True)
+    (s.cwd / "new.txt").write_text("fresh\n")
+    assert "-a" in file_diff(s, git_repo, "a.txt") and "+b" in file_diff(s, git_repo, "a.txt")
+    assert "+fresh" in file_diff(s, git_repo, str(s.cwd / "new.txt"))  # absolute paths from the transcript work too
+    assert file_diff(plan_slot(git_repo, None), git_repo, "a.txt") == ""  # the project folder itself is untouched
+    for bad in ("../outside.txt", ".env"):
+        with pytest.raises(ValueError):
+            file_diff(s, git_repo, bad)

@@ -50,7 +50,7 @@ export type PipelineInfo = { file: string; name: string; default: boolean; agent
 export type PipelineError = { file: string; line: number | null; message: string }
 export const getPipelines = (key: string) =>
   api<{ pipelines: PipelineInfo[]; errors: PipelineError[] }>(`/api/projects/${encodeURIComponent(key)}/pipelines`)
-export const startRun = (key: string, body: { pipeline_file: string; title: string; branch: string | null; inputs: Values }) =>
+export const startRun = (key: string, body: { pipeline_file: string; title: string; branch: string | null; inputs: Values; budget_usd?: number }) =>
   api<{ run_id: number; queue_position: number }>(`/api/projects/${encodeURIComponent(key)}/runs`, { method: "POST", body: JSON.stringify(body) })
 
 const pk = (key: string) => `/api/projects/${encodeURIComponent(key)}`
@@ -88,14 +88,17 @@ export const runAgain = (runId: number) => api<{ run_id: number; queue_position:
 // Project settings (D12, D13): the default agent and linked folders, saved on this machine.
 export type Access = "ask" | "read" | "rw" | "never"
 export type LinkedFolder = { path: string; shown: string; name: string; access: Access; source: string; quote: string | null }
-export type ProjectSettings = { agent: AgentName; linked: LinkedFolder[] }
+export type ProjectSettings = { agent: AgentName; budget_usd: number; linked: LinkedFolder[] }
 export const getProjectSettings = (key: string) => api<ProjectSettings>(`${pk(key)}/settings`)
 export const setProjectAgent = (key: string, agent: AgentName) =>
   api<{ agent: AgentName }>(`${pk(key)}/agent`, { method: "PUT", body: JSON.stringify({ agent }) })
+export const setProjectBudget = (key: string, budget_usd: number) =>
+  api<{ budget_usd: number }>(`${pk(key)}/budget`, { method: "PUT", body: JSON.stringify({ budget_usd }) })
 export const setLinkedFolder = (key: string, path: string, access: Access) =>
   api<LinkedFolder>(`${pk(key)}/linked`, { method: "PUT", body: JSON.stringify({ path, access }) })
 
 // One record of a step's stored transcript: the agent's own events plus the prompt it was given.
 export type TranscriptRec = { ts: number; kind: string; text?: string; id?: string; name?: string; verb?: string; target?: string
   input?: Record<string, unknown>; tool_use_id?: string; is_error?: boolean }
+export const getDiff = (runId: number, path: string) => api<{ path: string; diff: string }>(`/api/runs/${runId}/diff?path=${encodeURIComponent(path)}`)
 export const getTranscript = (runId: number, step: string) => api<TranscriptRec[]>(`/api/runs/${runId}/steps/${encodeURIComponent(step)}/transcript`)

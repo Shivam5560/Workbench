@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { getTranscript, type TranscriptRec } from "../api"
+import { Markdown } from "./Markdown"
 
 const str = (v: unknown) => (typeof v === "string" ? v : "")
 const FIRST = ["command", "file_path", "path", "pattern", "url", "query", "description"]
@@ -11,12 +12,6 @@ export function toolHead(t: TranscriptRec): string {
   return `${name}(${arg.split("\n")[0].slice(0, 120)})`
 }
 
-// Plain text with `code` spans and ``` fences as mono; no markdown library.
-function Rich({ text }: { text: string }) {
-  return <>{text.split(/(```[\s\S]*?```)/g).map((p, n) => p.startsWith("```")
-    ? <pre key={n} className="tx-code">{p.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "")}</pre>
-    : <span key={n}>{p.split(/(`[^`\n]+`)/g).map((q, k) => q.length > 2 && q.startsWith("`") && q.endsWith("`") ? <code key={k}>{q.slice(1, -1)}</code> : q)}</span>)}</>
-}
 
 function Fold({ label, children }: { label: string; children: React.ReactNode }) {
   const [on, setOn] = useState(false)
@@ -65,9 +60,9 @@ export function Transcript({ runId, step, tick }: { runId: number; step: string;
       {recs.map((r, n) => {
         if (r.kind === "prompt") {
           const long = (r.text ?? "").length > 600
-          return <div key={n} className="tx-you"><small>You</small>{long ? <Fold label="Prompt sent to the agent"><Rich text={r.text ?? ""} /></Fold> : <Rich text={r.text ?? ""} />}</div>
+          return <div key={n} className="tx-you"><small>You</small>{long ? <Fold label="Prompt sent to the agent"><Markdown text={r.text ?? ""} /></Fold> : <Markdown text={r.text ?? ""} />}</div>
         }
-        if (r.kind === "text") return <div key={n} className="tx-msg"><Rich text={r.text ?? ""} /></div>
+        if (r.kind === "text") return <div key={n} className="tx-msg"><Markdown text={r.text ?? ""} /></div>
         if (r.kind === "thinking") return <Fold key={n} label="Thinking"><div className="tx-think">{r.text}</div></Fold>
         if (r.kind === "tool") return <Tool key={n} t={r} r={results.get(r.id)} />
         return null

@@ -25,6 +25,7 @@ from .engine.runner import Runner
 from .inputs import InputError
 from .pipeline import (AGENT_DIRS, AGENT_LABELS, AgentName, Parallel, PipelineError, Step, field_json, list_pipelines,
                        parse_pipeline_text, slugify_filename, station_numbers)
+from .slots import file_diff, plan_slot
 from .store import _ACTIVE, TRANSCRIPT_DAYS, Event, Store, retention_loop
 
 DEFAULT_STATIC = Path(__file__).parent / "static"
@@ -99,11 +100,14 @@ def pick_files() -> list[str]:
 _PICKING = threading.Lock()
 
 
+DEFAULT_BUDGET_USD = 5.0
+
+
 class StartRun(BaseModel):
     pipeline_file: str
     title: str
     branch: str | None = None
-    budget_usd: float = Field(5.0, gt=0)
+    budget_usd: float | None = Field(None, gt=0)  # None: the project's default run budget
     inputs: dict[str, Any] = {}
 
 
@@ -112,6 +116,10 @@ class Answer(BaseModel):
     decision: str
     note: str | None = None
     values: dict[str, Any] | None = None
+
+
+class Budget(BaseModel):
+    budget_usd: float = Field(gt=0, le=10000)
 
 
 class Text(BaseModel):
@@ -371,7 +379,18 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
     @app.get("/api/projects/{key}/settings")
     def project_settings(key: str):
         project = project_path(key)
-        return {"agent": agent_of(key), "linked": [_folder_json(f) for f in linked_folders(svc.store, project)]}
+        return {"agent": agent_of(key), "budget_usd": budget_of(key),
+                "linked": [_folder_json(f) for f in linked_folders(svc.store, project)]}
+
+    def budget_of(key: str) -> float:
+        """What a run may spend before it stops to ask you; the start form can change it per run."""
+        return float(svc.store.get_setting(f"budget:{key}", DEFAULT_BUDGET_USD))
+
+    @app.put("/api/projects/{key}/budget")
+    def set_project_budget(key: str, body: Budget):
+        project_path(key)
+        svc.store.set_setting(f"budget:{key}", body.budget_usd)
+        return {"budget_usd": body.budget_usd}
 
     @app.put("/api/projects/{key}/agent")
     def set_project_agent(key: str, body: AgentChoice):
@@ -401,7 +420,7 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
             raise HTTPException(404, f"no such pipeline: {body.pipeline_file}")
         try:
             rid = await svc.runner.start(project, _rel(project.resolve(), f), body.title, body.branch,
-                                         body.budget_usd, body.inputs)
+                                         body.budget_usd or budget_of(key), body.inputs)
         except InputError as e:
             return JSONResponse({"error": str(e), "field": e.field}, 422)
         except (PipelineError, ValueError) as e:
@@ -548,6 +567,16 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
             recent.append({"ts": p["first_opened"], "cls": "sys", "who": "Workbench", "note": None,
                            "text": f"Opened {names[p['path']]}{tail}", "project": names[p["path"]]})
         return {"lines": lines, "recent": sorted(recent, key=lambda x: -x["ts"])[:8]}
+
+    @app.get("/api/runs/{run_id}/diff")
+    async def run_diff(run_id: int, path: str):
+        row = run_row(run_id)
+        project = Path(row.project_path)
+        try:
+            slot = await asyncio.to_thread(plan_slot, project, row.branch)
+            return {"path": path, "diff": await asyncio.to_thread(file_diff, slot, project, path)}
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
 
     @app.get("/api/runs/{run_id}/steps/{step}/transcript")
     def transcript(run_id: int, step: str):

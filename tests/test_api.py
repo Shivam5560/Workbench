@@ -562,3 +562,16 @@ def test_answer_input_with_bad_values_is_422(api, project):
     r = api.post(f"/api/runs/{rid}/answer",
                  json={"ask_id": ask["ask_id"], "decision": "submit", "values": {"depth": "Low"}})
     assert r.status_code == 200
+
+
+def test_run_budget_comes_from_the_project_unless_the_start_form_sets_one(api, project):
+    key = open_project(api, project)["key"]
+    assert api.get(f"/api/projects/{key}/settings").json()["budget_usd"] == 5.0
+    assert api.put(f"/api/projects/{key}/budget", json={"budget_usd": 0}).status_code == 422
+    assert api.put(f"/api/projects/{key}/budget", json={"budget_usd": 12.5}).json() == {"budget_usd": 12.5}
+    first = start(api, project)["run_id"]
+    assert api.get(f"/api/runs/{first}").json()["run"]["budget_usd"] == 12.5
+    wait_gate(api, first)
+    api.post(f"/api/runs/{first}/stop")
+    second = start(api, project, budget_usd=2)["run_id"]
+    assert api.get(f"/api/runs/{second}").json()["run"]["budget_usd"] == 2

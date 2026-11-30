@@ -26,3 +26,7 @@
 @container (max-width: 480px) { .link { grid-template-columns: 28px 1fr; } .link select { grid-column: 1 / -1; } }
 .st .title { flex-wrap: wrap; }
 .st .title .key { min-width: 0; overflow-wrap: anywhere; }
+
+.budget { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.budget label { font-size: 13px; color: var(--ink-2); }
+.budget input { width: 110px; height: 36px; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--panel); padding: 0 11px; font-size: 13px; }

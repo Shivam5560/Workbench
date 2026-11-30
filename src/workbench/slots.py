@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from workbench.paths import app_home, project_key
+from workbench.security import is_secret_path
 
 
 @dataclass
@@ -71,6 +72,27 @@ def plan_slot(project: Path, branch: str | None) -> Slot:
         return Slot(key, project, branch, False)
     cwd = _worktree_of(project, branch) or app_home() / "worktrees" / project_key(top) / _dir_name(branch)
     return Slot(key, cwd, branch, True)
+
+
+def file_diff(slot: Slot, project: Path, path: str) -> str:
+    """Unified diff of one file in a run's folder. A worktree run compares with where its branch left the
+    project's branch, so the diff survives the run's own commit; a run in the project folder compares with
+    HEAD. A new untracked file shows in full. Outside git: ""."""
+    cwd = slot.cwd.resolve()
+    f = (cwd / path).resolve()
+    if not f.is_relative_to(cwd):
+        raise ValueError("That file is outside the run's folder.")
+    if is_secret_path(str(f)):
+        raise ValueError("Workbench doesn't show secret files.")
+    rel = f.relative_to(cwd).as_posix()
+    base = "HEAD"
+    if slot.worktree:
+        mb = _git(cwd, "merge-base", "HEAD", _git(project, "rev-parse", "HEAD", check=False).stdout.strip(), check=False)
+        base = mb.stdout.strip() if mb.returncode == 0 and mb.stdout.strip() else "HEAD"
+    out = _git(cwd, "diff", "--no-color", base, "--", rel, check=False).stdout
+    if not out and f.is_file() and _git(cwd, "ls-files", "--error-unmatch", "--", rel, check=False).returncode != 0:
+        out = _git(cwd, "diff", "--no-color", "--no-index", "--", "/dev/null", rel, check=False).stdout
+    return out
 
 
 def ensure_slot(slot: Slot, project: Path) -> None:

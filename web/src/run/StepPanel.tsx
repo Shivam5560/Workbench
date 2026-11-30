@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { MessageBox } from "./Composer"
-import { Diff, Ico } from "./Feed"
+import { FileDiff } from "./FileDiff"
 import { Transcript } from "./Transcript"
 import { agentName, fmtT, stepSecs, usd, type RunUI, type Step } from "./reducer"
 
@@ -116,7 +116,7 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
         </div>
         <div className="dbody">
           {tab === "files" ? (
-            files.length ? <ul className="files">{files.map(([p, a, d]) => <li key={p}><Ico n="read" /><code>{p}</code><Diff d={[a, d]} /></li>)}</ul>
+            files.length ? <ul className="files">{files.map(([p, a, d]) => <FileDiff key={p} runId={state.run.id} path={p} counts={[a, d]} tick={items.length} />)}</ul>
               : <p className="dnone">{gate ? "Gates and inputs don't change files." : "No files changed yet."}</p>
           ) : s.prompt
             ? <div className="prompt"><h5>Instructions from {state.run.pipeline_file.split("/").pop()}</h5>{s.prompt}</div>
