@@ -64,7 +64,7 @@ svg.rg { height: auto; display: block; margin: 10px auto 0; overflow: visible; f
 .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--sunk); border: 1px solid var(--rule); }
 .seg button { height: 24px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-3); font-size: 12px; cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--panel); color: var(--ink); font-weight: 600; }
-.legend2 { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+.legend2 { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink-3); }
 .legend2 span { display: inline-flex; align-items: center; gap: 6px; }
 .legend2 .lg-a { width: 11px; height: 11px; border-radius: 50%; background: var(--accent); }
 .legend2 .lg-r { width: 18px; height: 3px; background: repeating-linear-gradient(90deg, var(--accent) 0 5px, transparent 5px 9px); }

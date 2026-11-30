@@ -132,6 +132,10 @@ export function RunView({ runId, project, onYourTurn }: Props) {
         <div className="maphead">
           <div className="ln"><i className="bullet">{project.name.charAt(0).toUpperCase()}</i>{pipe?.name ?? ""}
             <small>{pipe?.default ? "default pipeline · " : ""}{steps.length} stations</small></div>
+          <div className="legend2" aria-hidden="true">
+            <span><i className="lg-a" />Agent</span><span><PersonMark size={12} />Your task</span><span><i className="lg-r" />Running</span>
+            <span><i className="lg-f" />Failed</span><span><i className="lg-w" />Ahead</span>
+          </div>
           <div className="gtools">
             <div className="seg" role="group" aria-label="Graph layout">
               {(["topology", "time"] as const).map(m => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{m === "topology" ? "Topology" : "Time"}</button>)}
@@ -143,10 +147,6 @@ export function RunView({ runId, project, onYourTurn }: Props) {
         </div>
         <RunGraph stations={stations} mode={mode} overlay={overlay} selected={step?.id ?? null} onSelect={id => { setHover(null); setSel(id) }}
           onHover={(id, el) => setHover(id && el ? { id, el } : null)} />
-        <div className="legend2" aria-hidden="true">
-          <span><i className="lg-a" />Agent</span><span><PersonMark size={12} />Your task</span><span><i className="lg-r" />Running</span>
-          <span><i className="lg-f" />Failed</span><span><i className="lg-w" />Ahead</span>
-        </div>
         {tipStep && hover && <StationCard step={tipStep} el={hover.el} now={t} asking={state.pending.find(a => a.step_id === tipStep.id)?.kind} />}
       </section>
 

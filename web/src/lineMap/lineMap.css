@@ -1,6 +1,7 @@
 /* Ported from the prototype's .mapcard / svg.map / .stn (docs/spec/design/line-map.html). */
 .mapcard { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r-xl); padding: 14px 18px 12px; position: relative; }
-.maphead { display: flex; align-items: center; justify-content: space-between; gap: 22px; }
+.maphead { display: flex; align-items: center; gap: 22px; }
+.maphead .legend2 { margin: 0 0 0 auto; }
 .maphead .ln { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14.5px; }
 .maphead .ln small { font-weight: 400; color: var(--ink-3); font-size: 13px; }
 .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-3); margin-left: auto; }
@@ -54,6 +55,7 @@ svg.map { width: 100%; height: auto; display: block; margin-top: 18px; overflow:
 @container (max-width: 1180px) {
   .maphead { flex-wrap: wrap; gap: 10px 22px; }
   .legend { margin-left: 0; }
+  .maphead .legend2 { order: 3; flex-basis: 100%; margin-left: 0; }
   .mapcard { overflow-x: auto; overflow-y: hidden; padding-top: 20px; }
   svg.map { min-width: 840px; }
 }
