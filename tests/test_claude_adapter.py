@@ -72,6 +72,13 @@ def test_prompt_blocked_by_a_hook_fails_the_step():
     assert not r.ok and r.error == BLOCKED
 
 
+def test_usage_limit_shows_its_message_not_the_subtype():
+    # live 2026-11-30: a usage limit ends as is_error=True, subtype "success", message in .result
+    limit = "You've hit your 5-hour limit · resets 11:10pm (Asia/Calcutta)"
+    r = result_to_step(result(is_error=True, subtype="success", num_turns=1, result=limit), "")
+    assert not r.ok and r.error == limit
+
+
 def test_informational_system_message_shows_in_the_feed():
     [e] = to_events(SystemMessage(subtype="informational", data={"content": BLOCKED}))
     assert e.kind == "text" and e.data == {"text": BLOCKED}

@@ -137,7 +137,8 @@ def to_events(msg) -> list[AgentEvent]:
 def result_to_step(msg, summary: str) -> StepResult:
     u = msg.usage or {}
     # A prompt a UserPromptSubmit hook blocked ends as "success" with no turns; the hook's message is in .result.
-    error = msg.subtype if msg.is_error else (
+    # A usage limit ends as is_error with subtype "success"; the real message is in .result.
+    error = (msg.result or msg.subtype) if msg.is_error else (
         (msg.result or "The agent did not run: the session ended before any turn.") if msg.num_turns == 0 else None)
     return StepResult(error is None, msg.session_id, msg.total_cost_usd or 0.0,
                       int(u.get("input_tokens", 0)) + int(u.get("output_tokens", 0)),
