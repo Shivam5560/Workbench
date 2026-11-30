@@ -104,6 +104,14 @@ export function RunView({ runId, project, onYourTurn }: Props) {
     <div className="view">
       <header className="head">
         <div className="crumbs">{project.name} <span>/</span> Runs <span>/</span> <b>Run {run.id}</b></div>
+        <div className="kpis">
+          <div><span>Cost of {usd(run.budget_usd)} budget</span><b className="num">{usd(run.cost_usd)}</b>
+            <span className="meter" title={`The run pauses and asks you before it goes over ${usd(run.budget_usd)}`}>
+              <i style={{ transform: `scaleX(${Math.min(1, run.cost_usd / run.budget_usd)})` }} /></span></div>
+          <div><span>Tokens</span><b className="num">{(run.tokens / 1000).toFixed(1)}k</b></div>
+          <div><span>Sent back</span><b className="num">{state.sentBack}</b></div>
+          <div title={`Started at ${clock(run.started_at)}`}><span><Icon n="clock" />Since {clock(run.started_at)}</span><b className="num">{fmtT(t - run.started_at)}</b></div>
+        </div>
         <div className="hact">
           <button className="gbtn" type="button" disabled={!canPause} onClick={run.status === "paused" ? resume : pause}>
             <Icon n={run.status === "paused" ? "play" : "pause"} />{run.status === "paused" ? "Resume" : "Pause"}
@@ -116,7 +124,6 @@ export function RunView({ runId, project, onYourTurn }: Props) {
           {agents && <span><Icon n="run" />{agents}</span>}
           {stageNames.length > 0 && <span>Stage <b style={{ fontWeight: 600, color: "var(--ink)" }}>{stageNow ?? (run.status === "done" ? "all done" : "—")}</b>{stageNow && ` · ${stageNames.indexOf(stageNow) + 1} of ${stageNames.length}`}</span>}
           {run.branch && <span><Icon n="branch" />{run.branch}</span>}
-          <span><Icon n="clock" />Started {clock(run.started_at)} · <b className="num" style={{ fontWeight: 500, color: "var(--ink)" }}>{fmtT(t - run.started_at)}</b></span>
         </div>
       </header>
       {error && <p className="err" role="alert">{error}</p>}
@@ -132,13 +139,6 @@ export function RunView({ runId, project, onYourTurn }: Props) {
             <div className="seg" role="group" aria-label="Graph overlay">
               {(["none", "duration", "cost"] as const).map(o => <button key={o} type="button" aria-pressed={overlay === o} onClick={() => setOverlay(o)}>{o === "none" ? "Plain" : o === "duration" ? "Duration" : "Cost"}</button>)}
             </div>
-          </div>
-          <div className="kpis">
-            <div><span>Cost of {usd(run.budget_usd)} budget</span><b className="num">{usd(run.cost_usd)}</b>
-              <span className="meter" title={`The run pauses and asks you before it goes over ${usd(run.budget_usd)}`}>
-                <i style={{ width: `${Math.min(100, (run.cost_usd / run.budget_usd) * 100)}%` }} /></span></div>
-            <div><span>Tokens</span><b className="num">{(run.tokens / 1000).toFixed(1)}k</b></div>
-            <div><span>Sent back</span><b className="num">{state.sentBack}</b></div>
           </div>
         </div>
         <RunGraph stations={stations} mode={mode} overlay={overlay} selected={step?.id ?? null} onSelect={id => { setHover(null); setSel(id) }}
