@@ -1,0 +1,78 @@
+import { expect, test } from "vitest"
+import { applyEvent, fromSnapshot } from "./reducer"
+import { ev, snapshot } from "./testData"
+
+const initial = fromSnapshot(snapshot())
+
+test("reducer dedupes replayed events and tracks pending asks", () => {
+  let s = applyEvent(initial, ev(5, "ask", "write-tests", { ask_id: "a1", kind: "permission", payload: { tool: "Bash", input: { command: "mvn -q test" }, rule: "Bash(mvn *)" } }))
+  s = applyEvent(s, ev(5, "ask", "write-tests", { ask_id: "a1", kind: "permission", payload: {} })) // replay
+  expect(s.pending).toHaveLength(1)
+  s = applyEvent(s, ev(6, "answer", "write-tests", { ask_id: "a1", decision: "allow_once" }, "you"))
+  expect(s.pending).toHaveLength(0)
+  expect(s.feed.at(-1)).toMatchObject({ kind: "me", to: "07 Write tests", text: "Allowed once: mvn -q test" })
+})
+
+test("totals are rebuilt from events, so a replay from the start does not double the snapshot", () => {
+  expect(initial.run.cost_usd).toBe(0)
+  let s = applyEvent(initial, ev(1, "usage", "implement", { usd: 0.25, tokens: 1200 }))
+  s = applyEvent(s, ev(1, "usage", "implement", { usd: 0.25, tokens: 1200 }))
+  s = applyEvent(s, ev(2, "usage", "write-tests", { usd: 0.5, tokens: 800 }))
+  expect(s.run.cost_usd).toBeCloseTo(0.75)
+  expect(s.run.tokens).toBe(2000)
+  expect(s.steps.find(x => x.id === "implement")!.cost).toBeCloseTo(0.25)
+  expect(s.lastSeq).toBe(2)
+})
+
+test("step status, feed rows and send back", () => {
+  let s = applyEvent(initial, ev(1, "step_status", "implement", { status: "run" }))
+  s = applyEvent(s, ev(2, "tool", "implement", { verb: "Edited", target: "pricing/QuoteService.java", meta: null, diff: [18, 4] }, "agent"))
+  s = applyEvent(s, ev(3, "thinking", "implement", { text: "Cap first." }, "agent"))
+  s = applyEvent(s, ev(4, "step_status", "write-tests", { status: "skipped" }))
+  s = applyEvent(s, ev(5, "step_status", "implement", { status: "done" }))
+  expect(s.steps.map(x => x.status)).toEqual(["done", "wait", "wait", "wait"])
+  expect(s.steps[0]).toMatchObject({ start: 1, end: 5 })
+  expect(applyEvent(s, ev(9, "step_status", "implement", { status: "run" })).steps[0]).toMatchObject({ start: 9, end: null }) // sent back: the clock restarts
+  expect(s.feed.map(f => f.kind)).toEqual(["tool", "think", "ms"])
+  expect(s.feed[0]).toMatchObject({ verb: "Edited", target: "pricing/QuoteService.java", diff: [18, 4], step: "implement" })
+  s = applyEvent(s, ev(6, "ask", "sign-off", { ask_id: "g1", kind: "gate", payload: {} }))
+  s = applyEvent(s, ev(7, "answer", "sign-off", { ask_id: "g1", decision: "send_back", note: "Use the exchange calendar" }, "you"))
+  expect(s.sentBack).toBe(1)
+  expect(s.feed.at(-1)).toMatchObject({ kind: "me", to: "06 Implement", text: "Sent back: Use the exchange calendar" })
+})
+
+test("expired asks drop their card quietly; a raised budget comes from the ask, so replays agree", () => {
+  let s = applyEvent(initial, ev(1, "ask", "write-tests", { ask_id: "a1", kind: "permission", payload: {} }))
+  s = applyEvent(s, ev(2, "answer", "write-tests", { ask_id: "a1", decision: "expired", note: null }))
+  expect(s.pending).toHaveLength(0)
+  expect(s.feed).toHaveLength(0)
+  s = applyEvent(s, ev(3, "ask", "implement", { ask_id: "b1", kind: "budget", payload: { spent_usd: 5.1, budget_usd: 5 } }))
+  s = applyEvent(s, ev(4, "answer", "implement", { ask_id: "b1", decision: "raise", note: null }, "you"))
+  expect(s.run.budget_usd).toBe(10)
+  s = applyEvent(s, ev(5, "step_status", "implement", { status: "run" }))
+  s = applyEvent(s, ev(6, "run_status", null, { status: "stopped" }))
+  expect(s.run.status).toBe("stopped")
+  expect(s.run.ended_at).toBe(6)
+  expect(s.steps[0].status).toBe("wait") // a stopped run shows no station still working
+})
+
+test("send back lights the loop until the target finishes", () => {
+  const gate = (s: ReturnType<typeof fromSnapshot>) => applyEvent(s, ev(1, "ask", "sign-off", { ask_id: "g1", kind: "gate", payload: {} }))
+  let s = applyEvent(gate(initial), ev(2, "answer", "sign-off", { ask_id: "g1", decision: "send_back" }, "you"))
+  expect(s.reworking).toEqual(["sign-off"])
+  s = applyEvent(s, ev(3, "step_status", "implement", { status: "run" }))
+  expect(s.reworking).toEqual(["sign-off"])
+  expect(applyEvent(s, ev(4, "step_status", "implement", { status: "done" })).reworking).toEqual([])
+  expect(applyEvent(s, ev(4, "run_status", null, { status: "stopped" })).reworking).toEqual([])
+  // approving does not light anything
+  expect(applyEvent(gate(initial), ev(2, "answer", "sign-off", { ask_id: "g1", decision: "approve" }, "you")).reworking).toEqual([])
+})
+
+test("answer texts for question and input", () => {
+  const ask = (id: string, kind: string) => applyEvent(fromSnapshot(snapshot()), ev(1, "ask", "implement", { ask_id: id, kind, payload: {} }))
+  const text = (kind: string, decision: string, values?: object) =>
+    applyEvent(ask("x", kind), ev(2, "answer", "implement", { ask_id: "x", decision, note: null, values }, "you")).feed.at(-1)?.text
+  expect(text("question", "answer", { Q1: "A, B", Q2: "Green" })).toBe("Answered: A, B; Green")
+  expect(text("question", "skip")).toBe("Skipped the question")
+  expect(text("input", "submit", { depth: "Low" })).toBe("Submitted")
+})

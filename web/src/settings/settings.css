@@ -1,0 +1,28 @@
+/* Ported from the prototype's settings view (.stbody .agents .agent .links .link .add), on the app's tokens. */
+.stbody { overflow: auto; display: grid; gap: 14px; align-content: start; min-height: 0; padding-right: 2px; }
+.agents { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
+.agent { position: relative; text-align: left; border: 1.5px solid var(--rule-2); border-radius: var(--r-lg); background: var(--panel); color: var(--ink); font: inherit; padding: 14px 16px; cursor: pointer; display: grid; gap: 4px; transition: border-color .2s var(--ease), background .2s var(--ease); }
+.agent:hover { border-color: var(--ink-3); }
+.agent[aria-checked="true"] { border-color: var(--line); background: var(--line-tint); }
+.agent b { font-size: 15px; padding-right: 26px; }
+.agent .det { font-size: 12.5px; color: var(--ink-3); }
+.agent .ok { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--line-green-text); font-weight: 600; }
+.agent .ok i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-green); }
+.agent .ok.no { color: var(--ink-3); }
+.agent .ok.no i { background: var(--rule-2); }
+.agent .radio { position: absolute; right: 14px; top: 14px; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--rule-2); }
+.agent[aria-checked="true"] .radio { border: 5px solid var(--line); }
+.links { display: grid; gap: 8px; }
+.link { display: grid; grid-template-columns: 28px 1fr 210px; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 12px; background: var(--sunk); }
+.link .ic { width: 28px; height: 28px; border-radius: var(--r-sm); background: var(--panel); display: grid; place-items: center; color: var(--ink-3); }
+.link b { font-family: var(--mono); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.link small { display: block; color: var(--ink-3); font-size: 12.5px; }
+.link select { height: 34px; border: 1px solid var(--rule-2); border-radius: 9px; background: var(--panel); color: var(--ink); padding: 0 10px; font-size: 13.5px; }
+.st .add { justify-self: start; margin-top: 4px; height: 30px; display: inline-flex; align-items: center; gap: 7px; padding: 0 11px; border-radius: 9px; border: 1px dashed var(--rule-2); background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: border-color .15s var(--ease), background .15s var(--ease); }
+.st .add:hover { border-color: var(--line); background: var(--line-tint); }
+.addf { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.addf input { height: 34px; flex: 1 1 220px; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--panel); color: var(--ink); padding: 0 11px; font-size: 13px; }
+@container (max-width: 760px) { .agents { grid-template-columns: 1fr; } }
+@container (max-width: 480px) { .link { grid-template-columns: 28px 1fr; } .link select { grid-column: 1 / -1; } }
+.st .title { flex-wrap: wrap; }
+.st .title .key { min-width: 0; overflow-wrap: anywhere; }

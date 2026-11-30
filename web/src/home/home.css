@@ -1,0 +1,79 @@
+/* Ported from the prototype's home (.lrow, .sumline) and settings (.scard, .fld) views. */
+.view.home .hact input { height: 34px; width: 300px; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--panel); padding: 0 11px; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.sumline { grid-column: 1 / 3; display: flex; gap: 18px; font-size: 13.5px; color: var(--ink-2); margin-top: 2px; }
+.sumline b { color: var(--ink); font-weight: 600; }
+.lines { display: grid; gap: 10px; align-content: start; }
+.sumline .r b { color: var(--signal-red-text); }
+.lrow { display: grid; grid-template-columns: 250px 1fr 290px 34px; gap: 22px; align-items: center; background: var(--panel); border-radius: var(--r-xl); padding: 16px 18px 16px 20px; cursor: pointer; text-align: left;
+  border: 1.5px solid transparent; transition: border-color .2s; }
+.lrow:hover { border-color: var(--rule-2); }
+.lrow.need { border-color: color-mix(in srgb, var(--signal-red) 45%, transparent); }
+.lrow .who { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.lrow .who .bullet { width: 34px; height: 34px; font-size: 14px; border-width: 4px; }
+.lrow .who > div { min-width: 0; }
+.lrow .who b { display: block; font-size: 16px; letter-spacing: -.01em; }
+.lrow .who small { display: block; color: var(--ink-3); font-size: 12.5px; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lrow .mid { display: grid; gap: 6px; min-width: 0; }
+.lrow .mid .t { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lrow .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.lrow .chip { font-weight: 500; font-size: 12px; padding: 1px 8px; }
+.lrow .stt { font-size: 13.5px; display: grid; gap: 2px; min-width: 0; }
+.lrow .stt b { font-weight: 600; }
+.lrow .stt small { color: var(--ink-3); font-size: 12.5px; }
+.lrow .stt.red b { color: var(--signal-red-text); }
+.lrow .stt.blue b { color: var(--line-text); }
+.lrow .stt.ok b { color: var(--line-green-text); }
+.lrow .go { width: 34px; height: 34px; border-radius: var(--r-md); display: grid; place-items: center; color: var(--ink-3); background: var(--sunk); }
+.lrow .sbtn { height: 30px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--rule-2); background: var(--panel); font-size: 13px; font-weight: 600; cursor: pointer; justify-self: start; }
+.recent { padding-bottom: 6px; }
+.recent .tl { overflow: visible; }
+.recent .tl li { animation: none; }
+.emptyi { padding: 30px 18px; color: var(--ink-3); text-align: center; font-size: 14px; margin: 0; }
+.scard { background: var(--panel); border-radius: var(--r-xl); padding: 18px 20px; }
+.scard h3 { margin: 0 0 4px; font-size: 16px; letter-spacing: -.01em; }
+.scard > p { margin: 0 0 14px; color: var(--ink-2); font-size: 13.5px; max-width: 80ch; }
+.scard .small code { font-family: var(--mono); font-size: 11.5px; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; }
+.fld { display: grid; gap: 6px; align-content: start; }
+.fld label { font-size: 12.5px; color: var(--ink-3); font-weight: 500; }
+.fld input, .fld select { height: 36px; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--panel); padding: 0 11px; font-size: 14px; width: 100%; }
+.fld input.mono { font-size: 12.5px; }
+.fld select { appearance: none; padding-right: 30px; background-repeat: no-repeat; background-position: right 10px center;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%238690a0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.startrow { display: flex; align-items: center; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+.startrow .small { margin: 0; }
+
+/* The project's pipelines, each with Edit; "New pipeline" always sits under the list. */
+.pipes { display: grid; gap: 2px; }
+.pipes h3 { margin-bottom: 8px; }
+.prow { display: flex; align-items: center; gap: 14px; padding: 8px 0; border-top: 1px solid var(--rule); }
+.prow > span { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.prow code { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+.prow small { color: var(--ink-3); font-size: 12.5px; }
+.newp { justify-self: start; margin-top: 6px; border: 0; background: none; padding: 0; font-size: 13.5px; font-weight: 600; color: var(--line-text); cursor: pointer; }
+.newp:hover { text-decoration: underline; }
+
+@container (max-width: 1180px) {
+  .lrow { grid-template-columns: 1fr auto; gap: 10px 16px; }
+  .lrow .mid, .lrow .stt { grid-column: 1 / -1; }
+}
+@container (max-width: 760px) {
+  .fields { grid-template-columns: 1fr; }
+  .view.home .hact input { width: 100%; }
+}
+@container (max-width: 480px) {
+  .lrow { grid-template-columns: 1fr; }
+  .lrow .go { display: none; }
+}
+
+/* Run-input controls (fields/Fields.tsx) */
+.fld textarea { border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--panel); padding: 8px 11px; font: inherit; font-size: 14px; width: 100%; resize: vertical; }
+.fld input[type="checkbox"] { width: auto; height: auto; justify-self: start; }
+.flabel { font-size: 12.5px; color: var(--ink-3); font-weight: 500; }
+.fgroup { display: grid; gap: 6px; }
+.fopt { display: flex; gap: 8px; align-items: baseline; font-size: 14px; color: var(--ink); }
+.frow { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.frow input { flex: 1; min-width: 0; }
+.frow .mono { overflow-wrap: anywhere; min-width: 0; }
+.ferr { color: var(--ink); font-size: 12.5px; }

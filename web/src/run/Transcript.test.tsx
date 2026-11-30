@@ -1,0 +1,55 @@
+import { afterEach, expect, test, vi } from "vitest"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { Transcript } from "./Transcript"
+
+const recs = vi.hoisted(() => ({ list: [] as Record<string, unknown>[] }))
+vi.mock("../api", () => ({ getTranscript: vi.fn(async () => recs.list) }))
+
+afterEach(cleanup)
+const show = async (list: Record<string, unknown>[]) => {
+  recs.list = list
+  render(<Transcript runId={1} step="a" tick={0} />)
+  await waitFor(() => expect(document.querySelector(".tx")).toBeTruthy())
+}
+const tool = (id: string, name: string, input: Record<string, unknown>) => ({ kind: "tool", id, name, verb: "Ran", input })
+const res = (id: string, text: string, is_error = false) => ({ kind: "tool_result", tool_use_id: id, text, is_error })
+
+test("prompt first as a You block, then agent text", async () => {
+  await show([{ kind: "prompt", text: "Fix the bug" }, { kind: "text", text: "On it" }])
+  const you = document.querySelector(".tx-you")!
+  expect(you.textContent).toContain("You")
+  expect(you.textContent).toContain("Fix the bug")
+  expect(document.querySelector(".tx")!.children[1].textContent).toBe("On it")
+})
+
+test("tool header shows the command and the result is joined by id", async () => {
+  await show([tool("t1", "Bash", { command: "npm test" }), tool("t2", "Read", { file_path: "a.ts" }), res("t2", "file body"), res("t1", "all green")])
+  expect(screen.getByText("Bash(npm test)")).toBeTruthy()
+  expect(screen.getByText("Read(a.ts)")).toBeTruthy()
+  const [first] = document.querySelectorAll(".tx-tool")
+  expect(first.textContent).toContain("all green")
+  expect(first.textContent).not.toContain("file body")
+})
+
+test("long result shows 5 lines, Show more reveals the rest", async () => {
+  const text = Array.from({ length: 8 }, (_, i) => `line${i}`).join("\n")
+  await show([tool("t1", "Bash", { command: "ls" }), res("t1", text)])
+  expect(screen.queryByText(/line7/)).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: /Show more/ }))
+  expect(document.querySelector(".tx-res pre")!.textContent).toContain("line7")
+})
+
+test("error result gets the error class", async () => {
+  await show([tool("t1", "Bash", { command: "x" }), res("t1", "boom", true)])
+  expect(document.querySelector(".tx-res.err")!.textContent).toContain("boom")
+})
+
+test("thinking is collapsed until opened; Edit input shows a -/+ diff", async () => {
+  await show([{ kind: "thinking", text: "hmm secret plan" }, tool("t1", "Edit", { file_path: "f.py", old_string: "a", new_string: "b" })])
+  expect(screen.queryByText("hmm secret plan")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: /Thinking/ }))
+  expect(screen.getByText("hmm secret plan")).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: /Input/ }))
+  expect(document.querySelector(".tx-diff del")!.textContent).toBe("− a")
+  expect(document.querySelector(".tx-diff ins")!.textContent).toBe("+ b")
+})

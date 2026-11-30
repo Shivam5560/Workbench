@@ -1,0 +1,595 @@
+"""Drives runs: one asyncio task per run, asks for the run owner, queue per slot, restart recovery."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import shutil
+import time
+from collections import defaultdict
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+import aiosqlite
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.types import Command
+
+from workbench.bus import EventBus
+from workbench.engine.asks import DECISIONS, LIVE_KINDS, AskRegistry
+from workbench.engine.graph import compile_pipeline, config_for
+from workbench.engine.state import initial_state
+from workbench.engine.steps import Steps
+from workbench.inputs import RUN_LIMIT, InputError, check_values, copy_files, inputs_dir
+from workbench.linked import fenced, linked_folders
+from workbench.pipeline import (AGENT_LABELS, AgentName, Parallel, Pipeline, field_json, flat_steps, groups,
+                                load_pipeline, station_numbers)
+from workbench.providers.base import AgentEvent, Provider
+from workbench.slots import SlotLocks, ensure_slot, plan_slot
+from workbench.store import Actor, Event, RunStatus, Store
+
+_ENDED = ("done", "failed", "stopped")
+_FAILED = object()  # _await_answer: end the run failed without resuming the graph (the interrupt stays for resume_from)
+
+
+@dataclass
+class _Run:
+    id: int
+    project: Path
+    pipeline: Pipeline
+    cwd: Path
+    slot_key: str
+    graph: Any
+    status: dict[str, str] = field(default_factory=dict)  # latest step_status per step; missing = wait
+    sessions: dict[str, str] = field(default_factory=dict)  # latest session per step
+    running: set[str] = field(default_factory=set)  # steps inside a provider call
+    resume: dict[str, str] = field(default_factory=dict)  # step -> session to resume (after restart)
+    may_run: asyncio.Event = field(default_factory=asyncio.Event)  # cleared = paused
+    task: asyncio.Task | None = None
+    ended: bool = False
+
+
+class Runner:
+    def __init__(self, store: Store, providers: dict[AgentName, Provider], locks: SlotLocks, bus: EventBus,
+                 checkpoint_path: Path):
+        self.store, self.providers, self.locks, self.bus = store, providers, locks, bus
+        self.checkpoint_path = Path(checkpoint_path)
+        self.asks = AskRegistry()
+        self._steps = Steps(self)
+        self._runs: dict[int, _Run] = {}
+        self._tasks: set[asyncio.Task] = set()  # fire-and-forget launches, referenced so they are not collected
+        self.picked: set[str] = set()  # resolved paths the file dialog returned this session
+        self._conn: aiosqlite.Connection | None = None
+        self._saver: AsyncSqliteSaver | None = None
+
+    # ---- public API ----
+
+    async def start(self, project: Path, pipeline_file: str, title: str, branch: str | None,
+                    budget_usd: float = 5.0, inputs: dict | None = None) -> int:
+        project = Path(project).resolve()
+        p = load_pipeline(project / pipeline_file)  # refuse a broken pipeline before creating the run
+        for name in {s.agent or p.agent for s in flat_steps(p) if s.type in ("agent", "action")}:
+            prov = self.providers.get(name)  # an agent not wired, or not installed, fails before any paid step runs
+            if prov is None:
+                raise ValueError(f"{name} is not set up yet")
+            ok, why = prov.available()
+            if not ok:
+                raise ValueError(f"{AGENT_LABELS[name]} not found: {why}")
+        clean = check_values(p.inputs, inputs or {}, self.picked)
+        slot = plan_slot(project, branch)
+        rid = self.store.create_run(project, pipeline_file, title, slot.key, slot.branch, budget_usd)
+        d = inputs_dir(self.store.home, rid)
+        try:
+            self.store.set_inputs(rid, await asyncio.to_thread(copy_files, p.inputs, clean, d))
+        except OSError as e:  # no ghost run that recover() would launch without its inputs
+            self.store.delete_run(rid)
+            shutil.rmtree(d.parent, ignore_errors=True)
+            field = next((f.id for f in p.inputs if f.kind == "files" and f.id in clean), "")
+            raise InputError(field, f"could not copy the files: {e.strerror or e}") from e
+        if self.locks.acquire(slot.key, rid):
+            self._emit(rid, "run_status", None, {"status": "queued"})
+        else:  # launched in the background: making a branch worktree can take long, and the page opens at once
+            self._spawn(self._launch(rid))
+        return rid
+
+    def _spawn(self, coro) -> None:
+        t = asyncio.get_running_loop().create_task(coro)
+        self._tasks.add(t)  # referenced so it is not collected
+        t.add_done_callback(self._tasks.discard)
+
+    async def answer(self, run_id: int, ask_id: str, decision: str, note: str | None = None,
+                     values: dict | None = None) -> None:
+        a = self.asks.get(ask_id)
+        if a["run_id"] != run_id:
+            raise KeyError(ask_id)
+        if decision not in DECISIONS[a["kind"]]:
+            raise ValueError(f"{a['kind']} ask: decision must be one of {DECISIONS[a['kind']]}, got {decision!r}")
+        r = self._runs[run_id]
+        order = flat_steps(r.pipeline)
+        reset: list[str] = []
+        if a["kind"] == "gate" and decision == "send_back":
+            target = next(s for s in order if s.id == a["step_id"]).on_send_back
+            if not target:
+                raise ValueError("this gate has nowhere to send the work back to")
+            # same range the graph resets (graph.gate_node): the target's whole group onwards
+            grp = next(g for g in groups(r.pipeline) if any(s.id == target for s in g))
+            reset = [s.id for s in order[order.index(grp[0]):]]
+        extra = note
+        if a["kind"] == "question" and decision == "answer":  # a ValueError leaves the ask open
+            qs = [q["question"] for q in a["payload"]["questions"]]
+            if not isinstance(values, dict) or set(values) != set(qs) or not all(
+                    isinstance(v, str) and v.strip() for v in values.values()):
+                raise ValueError("answer every question, with no extras")
+            extra = values
+        if a["kind"] == "input":  # InputError (a ValueError) leaves the ask open
+            step = next(s for s in order if s.id == a["step_id"])
+            extra = await asyncio.to_thread(self._take_values, run_id, step, a["payload"].get("values") or {},
+                                            values or {})
+            self._emit(run_id, "input", step.id, {"values": extra})
+        self._emit(run_id, "answer", a["step_id"],
+                   {"ask_id": ask_id, "decision": decision, "note": note, "values": extra if a["kind"] == "input"
+                    else values}, "you")
+        self.asks.resolve(ask_id, (decision, extra))
+        if a["kind"] == "gate":
+            for sid in reset or [a["step_id"]]:
+                self._step(r, sid, "done" if decision == "approve" else "wait")
+        elif a["kind"] == "input":
+            self._step(r, a["step_id"], "done")
+        self._refresh(r)
+
+    def _take_values(self, run_id: int, step, prior: dict, values: dict) -> dict:
+        """Check an input step's answer, copy its files in, drop the step's earlier copies."""
+        d = inputs_dir(self.store.home, run_id)
+        own = d.resolve()
+        old = {str(Path(x).resolve()) for f in step.fields if f.kind == "files" for x in prior.get(f.id) or []}
+        old = {x for x in old if Path(x).is_relative_to(own)}  # never delete outside the run's folder
+        files = [p for p in d.rglob("*") if p.is_file()] if d.is_dir() else []
+        used = sum(p.stat().st_size for p in files if str(p.resolve()) not in old)
+        clean = check_values(step.fields, values, self.picked | old, RUN_LIMIT - used)
+        # copy before deleting: a re-picked earlier copy is its own source
+        copied = copy_files(step.fields, clean, d)
+        for x in old:
+            Path(x).unlink(missing_ok=True)
+        return {f.id: copied.get(f.id) for f in step.fields}  # None = cleared; replaces the old value
+
+    async def message(self, run_id: int, step_id: str, text: str) -> None:
+        r = self._runs.get(run_id)
+        if r is None or step_id not in r.running:
+            raise ValueError("step is not running")
+        self._emit(run_id, "message", step_id, {"text": text}, "you")
+        for a in self.asks.pending(run_id):  # steering replaces the pending tool call: let the SDK callback return
+            if a["kind"] in LIVE_KINDS and a["step_id"] == step_id:
+                self._expire(r, a["ask_id"], ("deny", None))
+        await self._provider(r, step_id).steer(run_id, step_id, text)
+
+    async def follow_up(self, run_id: int, step_id: str, text: str) -> None:
+        r = self._runs.get(run_id) or await self._open(run_id)
+        if r.status.get(step_id) != "done":
+            raise ValueError("step is not finished")
+        sid = r.sessions.get(step_id)
+        if not sid:
+            raise ValueError("step has no session to follow up")
+        self._emit(run_id, "message", step_id, {"text": text}, "you")
+        res = await self._provider(r, step_id).follow_up(sid, r.cwd, text, self._mirror(r, step_id),
+                                                         fenced(linked_folders(self.store, r.project), []))
+        self._usage(r, step_id, res.cost_usd, res.tokens)
+        if res.session_id:
+            self._session(r, step_id, res.session_id)
+        self._emit(run_id, "reply", step_id, {"text": res.summary}, "agent")
+
+    async def pause(self, run_id: int) -> None:
+        r = self._live(run_id)
+        r.may_run.clear()
+        self._run_status(run_id, "paused")
+
+    async def resume(self, run_id: int) -> None:
+        r = self._live(run_id)
+        r.may_run.set()
+        self._refresh(r)
+
+    async def stop(self, run_id: int) -> None:
+        row = self.store.get_run(run_id)
+        if row.status in _ENDED:
+            return
+        r = self._runs.get(run_id)
+        if r is None or r.task is None:  # still queued
+            self.locks.remove(row.slot_key, run_id)
+            self._run_status(run_id, "stopped")
+            return
+        for s in list(r.running):
+            await self._provider(r, s).cancel(run_id, s)
+        r.task.cancel()
+        await asyncio.gather(r.task, return_exceptions=True)
+        await self._finish(r, "stopped")
+
+    def resume_station(self, run_id: int) -> dict | None:
+        """Where resume_from picks up: the first failed station, else the first one not done."""
+        if self.store.get_run(run_id).status != "failed":
+            return None
+        steps = self.snapshot(run_id)["steps"]
+        s = (next((s for s in steps if s["status"] == "failed"), None)
+             or next((s for s in steps if s["status"] != "done"), None))
+        return {"id": s["id"], "no": s["no"], "name": s["name"]} if s else None
+
+    async def resume_from(self, run_id: int) -> None:
+        row = self.store.get_run(run_id)
+        if row.status != "failed":
+            raise ValueError("Only a failed run can be resumed.")
+        if self.locks.acquire(row.slot_key, run_id):
+            self.locks.remove(row.slot_key, run_id)
+            raise ValueError("Another run is using this folder or branch. Resume when it finishes.")
+        r = None
+        try:
+            r = await self._open(run_id)
+            # a failed agent continues its own session
+            r.resume = {s: r.sessions[s] for s, st in r.status.items() if st == "failed" and s in r.sessions}
+            state = await r.graph.aget_state(config_for(run_id))
+            checks = [it for it in state.interrupts if it.value["kind"] == "check_failed"]
+            if checks:  # answered stop: the interrupt is still pending
+                inp = Command(resume={it.id: "retry" for it in checks})
+            elif not state.values:  # the launch failed
+                inp = initial_state(run_id)
+            elif state.next:  # a node raised: LangGraph re-runs it and keeps its siblings' writes
+                inp = None
+            else:
+                raise ValueError("This run can't be resumed. Run it again instead.")
+        except Exception:
+            if r:
+                r.ended = True
+            await self._next_in(row.slot_key)
+            raise
+        station = self.resume_station(run_id)
+        sid = station["id"] if station else None
+        self._emit(run_id, "resumed", sid, {"from": sid}, "you")
+        self._run_status(run_id, "running")
+        r.task = asyncio.create_task(self._drive(r, inp))
+
+    async def run_again(self, run_id: int) -> int:
+        row = self.store.get_run(run_id)
+        if row.status not in _ENDED:
+            raise ValueError("The run is still going.")
+        own = inputs_dir(self.store.home, run_id).resolve()
+        for v in row.inputs.values():  # its own copies are safe to copy again
+            for x in v if isinstance(v, list) else []:
+                if isinstance(x, str) and Path(x).resolve().is_relative_to(own):
+                    self.picked.add(str(Path(x).resolve()))
+        return await self.start(Path(row.project_path), row.pipeline_file, row.title, row.branch,
+                                inputs=row.inputs)
+
+    async def recover(self) -> None:
+        rows = self.store.active_runs()
+        for row in [x for x in rows if x.status != "queued"]:
+            self.locks.acquire(row.slot_key, row.id)
+            try:
+                await self._recover(row)
+            except Exception as e:  # one broken run must not block the others
+                self._fail_launch(row.id, row.slot_key, e)
+        for row in [x for x in rows if x.status == "queued"]:
+            if self.locks.acquire(row.slot_key, row.id) == 0:
+                await self._launch(row.id)
+
+    def snapshot(self, run_id: int) -> dict:
+        row = self.store.get_run(run_id)
+        r = self._runs.get(run_id)
+        try:
+            p = r.pipeline if r else load_pipeline(Path(row.project_path) / row.pipeline_file)
+        except Exception:
+            p = None
+        # ponytail: rescans the run's events per call; keep running totals if runs get long
+        status: dict[str, str] = {}
+        start: dict[str, float] = {}
+        end: dict[str, float] = {}
+        cost: dict[str, float] = defaultdict(float)
+        for e in self.store.events(run_id):
+            s = e.step_id
+            if e.kind == "step_status":
+                st = status[s] = e.data["status"]
+                if st == "wait":
+                    start.pop(s, None)
+                    end.pop(s, None)
+                elif st == "run":
+                    start.setdefault(s, e.ts)
+                    end.pop(s, None)
+                elif st in ("done", "failed"):
+                    end[s] = e.ts
+            elif e.kind == "usage" and s:
+                cost[s] += e.data["usd"]
+        steps = []
+        if p:
+            nos = station_numbers(p)
+            now = time.time()
+            for gi, item in enumerate(p.steps):
+                par = isinstance(item, Parallel)
+                for s in item.parallel if par else [item]:
+                    steps.append({
+                        "id": s.id, "no": nos[s.id], "name": s.name, "type": s.type,
+                        "agent": (s.agent or p.agent) if s.type in ("agent", "action") else None,
+                        "model": s.model,
+                        "status": status.get(s.id, "wait"),
+                        "secs": round(end.get(s.id, now) - start[s.id]) if s.id in start else 0,
+                        "cost": round(cost[s.id], 4),
+                        "parallel_group": gi if par else None, "on_send_back": s.on_send_back,
+                        "prompt": s.prompt or s.run,  # the step panel's Instructions (a check's command)
+                    })
+        return {"run": asdict(row), "steps": steps, "pending": self.asks.pending(run_id),
+                "queue_position": self.locks.position(run_id)}
+
+    def summary(self, run_id: int) -> dict:
+        snap = self.snapshot(run_id)
+        run, steps = snap["run"], snap["steps"]
+        ended = run["status"] in _ENDED
+        mini = "".join("w" if ended and s["status"] in ("run", "ask") else
+                       {"done": "d", "run": "r", "ask": "a", "failed": "f"}.get(s["status"], "w") for s in steps)
+        by_id = {s["id"]: s for s in steps}
+        a = snap["pending"][0] if snap["pending"] else None  # the oldest: asks keep their opening order
+        ask = None
+        if a:
+            s = by_id.get(a["step_id"]) or {}
+            ask = {"ask_id": a["ask_id"], "kind": a["kind"], "step_id": a["step_id"], "no": s.get("no"),
+                   "name": s.get("name"), "tool": a["payload"].get("tool"),
+                   "write": a["payload"].get("write")}
+        keys = ("id", "title", "pipeline_file", "branch", "status", "started_at", "ended_at", "cost_usd")
+        return {**{k: run[k] for k in keys}, "mini": mini, "ask": ask,
+                "running": [{"no": s["no"], "name": s["name"]} for s in steps if s["status"] == "run"],
+                "resume_from": self.resume_station(run_id)}
+
+    async def close(self) -> None:
+        """Stop driving (statuses stay as they are, for recover()) and close the checkpoint DB."""
+        await asyncio.gather(*list(self._tasks), return_exceptions=True)  # launches still opening their run
+        for r in self._runs.values():
+            r.ended = True  # no status changes on the way down (e.g. a cancelled permission ask expiring)
+        tasks = [r.task for r in self._runs.values() if r.task]
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        for rid in self._runs:
+            self.asks.drop(rid)
+        self._runs.clear()
+        if self._conn:
+            await self._conn.close()
+            self._conn = self._saver = None
+
+    # ---- driving ----
+
+    async def _open(self, run_id: int) -> _Run:
+        row = self.store.get_run(run_id)
+        project = Path(row.project_path)
+        pipeline = load_pipeline(project / row.pipeline_file)
+        slot = plan_slot(project, row.branch)
+        await asyncio.to_thread(ensure_slot, slot, project)
+        if self._saver is None:
+            self._conn = await aiosqlite.connect(self.checkpoint_path)
+            self._saver = AsyncSqliteSaver(self._conn)
+        r = _Run(run_id, project, pipeline, slot.cwd, row.slot_key, compile_pipeline(pipeline, self._steps, self._saver))
+        r.may_run.set()
+        for e in self.store.events(run_id):
+            if e.kind == "step_status":
+                r.status[e.step_id] = e.data["status"]
+            elif e.kind == "session":
+                r.sessions[e.step_id] = e.data["session_id"]
+        self._runs[run_id] = r
+        return r
+
+    async def _launch(self, run_id: int) -> None:
+        try:
+            r = await self._open(run_id)
+        except Exception as e:
+            self._fail_launch(run_id, self.store.get_run(run_id).slot_key, e)
+            return
+        row = self.store.get_run(run_id)
+        self._emit(run_id, "run_started", None, {"pipeline_file": row.pipeline_file, "title": row.title})
+        self._run_status(run_id, "running")
+        r.task = asyncio.create_task(self._drive(r, initial_state(run_id)))
+
+    async def _recover(self, row) -> None:
+        r = await self._open(row.id)
+        if row.status == "paused":
+            r.may_run.clear()
+        cfg = config_for(row.id)
+        state = await r.graph.aget_state(cfg)
+        unanswered = self._unanswered(row.id)
+        reopened = set()
+        for it in state.interrupts:
+            kind, step = it.value["kind"], it.value["step"]
+            old = next((a for a in reversed(unanswered) if (a["kind"], a["step_id"]) == (kind, step)), None)
+            if old:  # same ask_id, no new ask event
+                self.asks.open(row.id, kind, step, old["payload"], ask_id=old["ask_id"])
+                reopened.add(old["ask_id"])
+        for a in unanswered:
+            # a permission ask cannot survive a restart: the SDK call behind it is gone
+            if a["ask_id"] not in reopened:
+                self._emit(row.id, "answer", a["step_id"], {"ask_id": a["ask_id"], "decision": "expired", "note": None})
+        # ponytail: a step reset by send-back that crashed before its new session event resumes the old session
+        asking = {it.value["step"] for it in state.interrupts}
+        r.resume = {s: r.sessions[s] for s, st in r.status.items()
+                    if st in ("run", "ask") and s in r.sessions and s not in asking}
+        if not state.values:  # crashed before the first checkpoint
+            r.task = asyncio.create_task(self._drive(r, initial_state(row.id)))
+        elif state.interrupts:
+            r.task = asyncio.create_task(self._drive(r, None, state.interrupts))
+        elif state.next:
+            self._refresh(r)
+            r.task = asyncio.create_task(self._drive(r, None))
+        else:
+            await self._finish(r, self._final(r))
+
+    async def _drive(self, r: _Run, inp: Any, interrupts=None) -> None:
+        cfg = config_for(r.id)
+        try:
+            while True:
+                if interrupts is None:
+                    out = await r.graph.ainvoke(inp, cfg, durability="sync")
+                    interrupts = out.get("__interrupt__") or []
+                    self._reconcile(r, out.get("status", {}), {i.value["step"] for i in interrupts})
+                    live = {(i.value["kind"], i.value["step"]) for i in interrupts}
+                    for a in self.asks.pending(r.id):  # permission asks are not interrupts
+                        if a["kind"] not in LIVE_KINDS and (a["kind"], a["step_id"]) not in live:
+                            self._expire(r, a["ask_id"])
+                    if not interrupts:
+                        break
+                inp = await self._await_answer(r, interrupts)
+                interrupts = None
+                if inp is None:
+                    return await self._finish(r, "stopped")
+                if inp is _FAILED:
+                    return await self._finish(r, "failed")
+            final = self._final(r)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            self._emit(r.id, "error", None, {"message": str(e)})
+            final = "failed"
+        await self._finish(r, final)
+
+    async def _await_answer(self, r: _Run, interrupts) -> Command | object | None:
+        waits = {}
+        for it in interrupts:
+            kind, step = it.value["kind"], it.value["step"]
+            found = self.asks.find(r.id, kind, step)
+            if found is None:
+                row = self.store.get_run(r.id)
+                payload = {}
+                if kind == "budget":
+                    payload = {"spent_usd": row.cost_usd, "budget_usd": row.budget_usd}
+                elif kind == "input":
+                    s = next(x for x in flat_steps(r.pipeline) if x.id == step)
+                    payload = {"fields": [field_json(f) for f in s.fields], "values": it.value.get("values", {})}
+                found = self._open_ask(r, kind, step, payload)
+            if kind != "check_failed":  # a failed check keeps showing failed
+                self._step(r, step, "ask")
+            waits[found[1]] = (it.id, kind)
+        self._refresh(r)
+        done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        fut = done.pop()
+        iid, kind = waits[fut]
+        decision, extra = fut.result()
+        if kind == "budget" and decision == "stop":
+            return None
+        if kind == "check_failed" and decision == "stop":
+            return _FAILED
+        # the others re-interrupt on resume and find their open ask again
+        value = ({"decision": decision, "note": extra} if kind == "gate" else
+                 {"decision": decision, "values": extra} if kind == "input" else decision)
+        return Command(resume={iid: value})
+
+    async def _finish(self, r: _Run, status: RunStatus) -> None:
+        if r.ended:
+            return
+        r.ended = True
+        for ask_id in self.asks.drop(r.id):
+            self._emit(r.id, "answer", None, {"ask_id": ask_id, "decision": status, "note": None})
+        try:  # before the status change: no await may sit between "ended" and the slot release
+            await self._prune_checkpoints(r.id)
+        except Exception:
+            logging.getLogger(__name__).exception("checkpoint prune failed for run %s", r.id)
+        self._run_status(r.id, status)
+        await self._next_in(r.slot_key)
+
+    async def _prune_checkpoints(self, run_id: int) -> None:
+        """Keep only the latest checkpoint (and its writes) of a finished run; that is all resume_from needs."""
+        if self._conn is None:
+            return
+        tid = str(run_id)
+        async with self._saver.lock:  # the saver's writers share this connection
+            for table in ("checkpoints", "writes"):
+                await self._conn.execute(
+                    f"DELETE FROM {table} WHERE thread_id=? AND checkpoint_id <> "
+                    "(SELECT MAX(checkpoint_id) FROM checkpoints WHERE thread_id=?)", (tid, tid))
+            await self._conn.commit()
+
+    def _expire(self, r: _Run, ask_id: str, value: Any = None) -> None:
+        """Close an ask nobody can answer any more; `value` is handed to whoever still waits on it."""
+        self._emit(r.id, "answer", self.asks.get(ask_id)["step_id"], {"ask_id": ask_id, "decision": "expired", "note": None})
+        if value is not None:
+            self.asks.resolve(ask_id, value)
+        else:
+            self.asks.discard(ask_id)
+        self._refresh(r)
+
+    def _fail_launch(self, run_id: int, slot_key: str, e: Exception) -> None:
+        self._emit(run_id, "error", None, {"message": str(e)})
+        self._run_status(run_id, "failed")
+        nxt = self.locks.release(slot_key)
+        if nxt is not None:
+            self._spawn(self._launch(nxt))
+
+    async def _next_in(self, slot_key: str) -> None:
+        nxt = self.locks.release(slot_key)
+        if nxt is not None:
+            await self._launch(nxt)
+
+    # ---- helpers used by Steps ----
+
+    def _emit(self, run_id: int, kind: str, step_id: str | None, data: dict, actor: Actor = "workbench") -> Event:
+        e = self.store.append_event(run_id, actor, kind, step_id, data)
+        self.bus.publish(e)
+        return e
+
+    def _run_status(self, run_id: int, status: RunStatus) -> None:
+        if self.store.get_run(run_id).status != status:
+            self.store.set_status(run_id, status)
+            self._emit(run_id, "run_status", None, {"status": status})
+
+    def _refresh(self, r: _Run) -> None:
+        if r.ended:
+            return
+        if not r.may_run.is_set():
+            self._run_status(r.id, "paused")
+        else:
+            self._run_status(r.id, "waiting" if self.asks.pending(r.id) else "running")
+
+    def _step(self, r: _Run, step_id: str, status: str) -> None:
+        if r.status.get(step_id, "wait") != status:
+            r.status[step_id] = status
+            self._emit(r.id, "step_status", step_id, {"status": status})
+
+    def _reconcile(self, r: _Run, graph_status: dict, asking: set[str]) -> None:
+        # picks up what only the graph knows, e.g. steps a send-back reset to wait
+        for s in flat_steps(r.pipeline):
+            if s.id not in asking:
+                self._step(r, s.id, graph_status.get(s.id, "wait"))
+
+    def _final(self, r: _Run) -> RunStatus:
+        return "failed" if "failed" in r.status.values() else "done"
+
+    def _open_ask(self, r: _Run, kind, step_id: str, payload: dict):
+        ask_id, fut = self.asks.open(r.id, kind, step_id, payload)
+        self._emit(r.id, "ask", step_id, {"ask_id": ask_id, "kind": kind, "payload": payload})
+        return ask_id, fut
+
+    def _unanswered(self, run_id: int) -> list[dict]:
+        open_: dict[str, dict] = {}
+        for e in self.store.events(run_id):
+            if e.kind == "ask":
+                open_[e.data["ask_id"]] = {"ask_id": e.data["ask_id"], "kind": e.data["kind"], "step_id": e.step_id,
+                                           "payload": e.data["payload"]}
+            elif e.kind == "answer":
+                open_.pop(e.data["ask_id"], None)
+        return list(open_.values())
+
+    def _usage(self, r: _Run, step_id: str, usd: float, tokens: int) -> None:
+        self.store.add_usage(r.id, usd, tokens)
+        self._emit(r.id, "usage", step_id, {"usd": usd, "tokens": tokens})
+
+    def _session(self, r: _Run, step_id: str, session_id: str) -> None:
+        if r.sessions.get(step_id) != session_id:
+            r.sessions[step_id] = session_id
+            self._emit(r.id, "session", step_id, {"session_id": session_id})
+
+    def _mirror(self, r: _Run, step_id: str):
+        async def on_event(ev: AgentEvent) -> None:
+            if ev.kind == "session":
+                return self._session(r, step_id, ev.data["session_id"])
+            self.store.append_transcript(r.id, step_id, {"ts": time.time(), "kind": ev.kind, **ev.data})
+            if ev.kind != "tool_result":  # results live in the transcript only
+                self._emit(r.id, ev.kind, step_id, ev.data, "agent")
+        return on_event
+
+    def _provider(self, r: _Run, step_id: str) -> Provider:
+        step = next(s for s in flat_steps(r.pipeline) if s.id == step_id)
+        return self.providers[step.agent or r.pipeline.agent]
+
+    def _live(self, run_id: int) -> _Run:
+        r = self._runs.get(run_id)
+        if r is None or r.ended or r.task is None:
+            raise ValueError("run is not active")
+        return r

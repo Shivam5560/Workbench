@@ -1,0 +1,108 @@
+{
+  "name": "Run inputs",
+  "default": false,
+  "agent": "claude-code",
+  "inputs": [
+    {
+      "id": "jira",
+      "label": "Jira ticket",
+      "kind": "text",
+      "required": false,
+      "help": null,
+      "default": null,
+      "options": []
+    },
+    {
+      "id": "links",
+      "label": "Links",
+      "kind": "links",
+      "required": false,
+      "help": null,
+      "default": null,
+      "options": []
+    },
+    {
+      "id": "docs",
+      "label": "Documents",
+      "kind": "files",
+      "required": false,
+      "help": null,
+      "default": null,
+      "options": []
+    },
+    {
+      "id": "request",
+      "label": "Request",
+      "kind": "longtext",
+      "required": false,
+      "help": "Describe it if there's no ticket",
+      "default": null,
+      "options": []
+    }
+  ],
+  "steps": [
+    {
+      "id": "intake",
+      "name": "Intake",
+      "type": "agent",
+      "agent": null,
+      "model": null,
+      "prompt": "Read the inputs and summarise the request.",
+      "run": null,
+      "on_send_back": null,
+      "linked_folders": [],
+      "fields": []
+    },
+    {
+      "id": "review-depth",
+      "name": "Review depth",
+      "type": "input",
+      "agent": null,
+      "model": null,
+      "prompt": null,
+      "run": null,
+      "on_send_back": null,
+      "linked_folders": [],
+      "fields": [
+        {
+          "id": "depth",
+          "label": "Review depth",
+          "kind": "choice",
+          "required": true,
+          "help": null,
+          "default": "Medium",
+          "options": [
+            {
+              "label": "Medium",
+              "description": null
+            },
+            {
+              "label": "Low",
+              "description": "Fast, fewer findings"
+            },
+            {
+              "label": "High",
+              "description": null
+            },
+            {
+              "label": "Skip",
+              "description": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "name": "Review",
+      "type": "agent",
+      "agent": null,
+      "model": null,
+      "prompt": "Review the change at the chosen depth.",
+      "run": null,
+      "on_send_back": null,
+      "linked_folders": [],
+      "fields": []
+    }
+  ]
+}

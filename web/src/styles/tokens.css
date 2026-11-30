@@ -1,0 +1,86 @@
+/* Values from docs/spec/DESIGN.md frontmatter. Light at :root; dark by system preference or [data-theme=dark]. */
+@import "@fontsource/albert-sans/400.css";
+@import "@fontsource/albert-sans/500.css";
+@import "@fontsource/albert-sans/600.css";
+@import "@fontsource/albert-sans/700.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+
+:root {
+  --ground: #ECEEF1; --panel: #FFFFFF; --sunk: #F5F6F8;
+  --ink: #141A24; --ink-2: #4A5363; --ink-3: #5E6775;
+  --rule: #E2E5EA; --rule-2: #CFD4DB;
+  --line-sky: #0A85B8; --line-sky-text: #076E99; --line-sky-tint: #E3F2F9;
+  --line-green: #0B9A5C; --line-green-text: #087A49;
+  --line-orange: #F39700; --line-brown: #9C5E31;
+  --signal-red: #E5383B; --signal-red-text: #C42326; --signal-red-tint: #FDECEC;
+  --diff-add: #0B8A52; --diff-add-bg: #E7F6EE; --diff-del: #C9302C; --diff-del-bg: #FDECEB;
+  --yaml-key: #7A3FB0; --yaml-value: #0B7A6C; --yaml-type: #9A5B00;
+  --shadow-float: 0 12px 32px -8px rgba(20,26,36,.22), 0 2px 6px rgba(20,26,36,.08);
+
+  --font: "Albert Sans", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --ease: cubic-bezier(.16,1,.3,1);
+  --r-xs: 5px; --r-sm: 8px; --r-md: 10px; --r-lg: 14px; --r-xl: 18px; --r-pill: 99px;
+  --s-xxs: 4px; --s-xs: 8px; --s-sm: 10px; --s-md: 14px; --s-lg: 18px; --s-xl: 22px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground: #0C0F14; --panel: #141922; --sunk: #10141B;
+    --ink: #E7EBF1; --ink-2: #A9B2BF; --ink-3: #8690A0;
+    --rule: #212833; --rule-2: #2E3744;
+    --line-sky: #2FA8DA; --line-sky-text: #5CC1EA; --line-sky-tint: #10293A;
+    --line-green: #2FC483; --line-green-text: #4FD69A;
+    --line-orange: #FFB23F; --line-brown: #D39463;
+    --signal-red: #FF5A5F; --signal-red-text: #FF7D81; --signal-red-tint: #3A1719;
+    --diff-add: #3FCF8E; --diff-add-bg: #10291D; --diff-del: #FF7570; --diff-del-bg: #331618;
+    --yaml-key: #C79BF2; --yaml-value: #5FD4C3; --yaml-type: #F0B45E;
+    --shadow-float: 0 14px 36px -8px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --ground: #0C0F14; --panel: #141922; --sunk: #10141B;
+  --ink: #E7EBF1; --ink-2: #A9B2BF; --ink-3: #8690A0;
+  --rule: #212833; --rule-2: #2E3744;
+  --line-sky: #2FA8DA; --line-sky-text: #5CC1EA; --line-sky-tint: #10293A;
+  --line-green: #2FC483; --line-green-text: #4FD69A;
+  --line-orange: #FFB23F; --line-brown: #D39463;
+  --signal-red: #FF5A5F; --signal-red-text: #FF7D81; --signal-red-tint: #3A1719;
+  --diff-add: #3FCF8E; --diff-add-bg: #10291D; --diff-del: #FF7570; --diff-del-bg: #331618;
+  --yaml-key: #C79BF2; --yaml-value: #5FD4C3; --yaml-type: #F0B45E;
+  --shadow-float: 0 14px 36px -8px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4);
+  color-scheme: dark;
+}
+
+/* The project's line: --line, its text pair and its tint. Sky is the default (first project).
+   Orange and brown have no text/tint tokens in DESIGN.md, so theirs are mixed from the line. */
+:root, [data-line="sky"] { --line: var(--line-sky); --line-text: var(--line-sky-text); --line-tint: var(--line-sky-tint); }
+[data-line="green"] { --line: var(--line-green); --line-text: var(--line-green-text); --line-tint: color-mix(in srgb, var(--line-green) 12%, var(--panel)); }
+[data-line="orange"] { --line: var(--line-orange); --line-text: color-mix(in srgb, var(--line-orange) 70%, var(--ink)); --line-tint: color-mix(in srgb, var(--line-orange) 12%, var(--panel)); }
+[data-line="brown"] { --line: var(--line-brown); --line-text: color-mix(in srgb, var(--line-brown) 75%, var(--ink)); --line-tint: color-mix(in srgb, var(--line-brown) 12%, var(--panel)); }
+
+*, *::before, *::after { box-sizing: border-box; }
+* { scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--ground); color: var(--ink);
+  font: 400 14.5px/1.45 var(--font); font-feature-settings: "tnum";
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--line-tint); color: var(--ink); }
+button, textarea, input, select { font: inherit; color: inherit; }
+textarea, input { caret-color: var(--line); }
+code, pre { font-family: var(--mono); }
+button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--line); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* The Themed Scrollers Rule: inner scrollers hide their arrow buttons. */
+::-webkit-scrollbar-button { display: none; }

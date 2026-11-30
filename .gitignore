@@ -1,0 +1,10 @@
+.superpowers/
+__pycache__/
+.venv/
+node_modules/
+.pytest_cache/
+*.egg-info/
+dist/
+web/node_modules/
+web/dist/
+src/workbench/static/

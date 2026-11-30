@@ -1,0 +1,57 @@
+name: Jira to MR
+default: true
+agent: claude-code
+steps:
+- id: fetch-ticket
+  name: Fetch ticket
+  type: agent
+  prompt: Fetch the Jira ticket and its attachments with the Jira MCP server.
+- id: doc-review
+  name: Doc review
+  type: gate
+  approver: run-owner
+  on_send_back: fetch-ticket
+- id: write-spec
+  name: Write spec
+  type: agent
+  prompt: /openspec-propose
+- id: impact-scan
+  name: Impact scan
+  type: agent
+  prompt: List the modules this change touches, including linked folders.
+  linked_folders:
+  - broker-frontend
+- id: spec-review
+  name: Spec review
+  type: gate
+  approver: run-owner
+  on_send_back: write-spec
+- parallel:
+  - id: implement
+    name: Implement
+    type: agent
+    prompt: Implement the spec. Keep changes inside the modules from the impact scan.
+    linked_folders:
+    - broker-frontend
+  - id: write-tests
+    name: Write tests
+    type: agent
+    prompt: Write unit tests for every scenario in the spec.
+- id: run-tests
+  name: Run tests
+  type: check
+  run: mvn -q test
+- id: code-review
+  name: Code review
+  type: agent
+  agent: codex
+  prompt: /code-review
+- id: sign-off
+  name: Sign-off
+  type: gate
+  approver: run-owner
+  on_send_back: implement
+- id: open-mr
+  name: Open MR
+  type: action
+  prompt: Open a GitLab merge request to develop.

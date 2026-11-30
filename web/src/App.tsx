@@ -1,0 +1,106 @@
+import { useEffect, useState } from "react"
+import { getAgents, getProjects, openProject, type Project } from "./api"
+import { ConfirmBar } from "./editor/ConfirmBar"
+import { EditorView } from "./editor/EditorView"
+import type { AgentInfo } from "./editor/Inspector"
+import { HistoryView } from "./history/HistoryView"
+import { HomeView } from "./home/HomeView"
+import { ProjectPage } from "./home/ProjectPage"
+import { SettingsView } from "./settings/SettingsView"
+import { useHome } from "./home/useHome"
+import { RunView } from "./run/RunView"
+import { Shell, ShellFoot, lineName, type Place } from "./shell/Shell"
+import { Toast } from "./shell/Toast"
+import { useAlerts } from "./shell/useAlerts"
+import { useTabAlert } from "./shell/useTabAlert"
+
+// The chosen run lives in sessionStorage, so this tab returns to it after a reload or a new launch URL.
+const RUN = "workbench.run"
+type Chosen = { id: number; key: string }
+type Page = "home" | "run" | "hist" | "proj" | "st"
+const saved = (): Chosen | null => { try { return JSON.parse(sessionStorage.getItem(RUN) ?? "null") } catch { return null } }
+const noop = () => {} // home already knows which lines need you
+
+// A plain state switch: All lines until a place is chosen; EditorView while a pipeline is open.
+export function App() {
+  const { home, conn, tick, refresh } = useHome()
+  const [projects, setProjects] = useState<Project[]>([])
+  const [agents, setAgents] = useState<AgentInfo[] | null>(null)
+  const [run, setRun] = useState<Chosen | null>(saved)
+  const [page, setPage] = useState<Page>(run ? "run" : "home")
+  const [selected, setSelected] = useState<string | null>(run?.key ?? null)
+  const [error, setError] = useState("")
+  const [loaded, setLoaded] = useState(false)
+  const [editing, setEditing] = useState<{ key: string; file: string | null } | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const [pending, setPending] = useState<Place | null>(null) // a navigation held back by unsaved edits
+
+  useEffect(() => {
+    const open = new URLSearchParams(window.location.search).get("open")
+    ;(async () => {
+      const opened = open ? await openProject(open) : null
+      const list = await getProjects()
+      setProjects(list)
+      setLoaded(true)
+      setSelected(s => s ?? (opened ?? list[0])?.key ?? null)
+      if (opened) refresh()
+    })().catch(e => setError(String(e.message ?? e)))
+  }, [refresh])
+  useEffect(() => { if (conn === "live") getAgents().then(setAgents).catch(() => setAgents(null)) }, [conn])
+  useEffect(() => { if (!dirty) setPending(null) }, [dirty]) // the same for the leave-the-editor bar
+
+  const choose = (id: number, key: string) => {
+    sessionStorage.setItem(RUN, JSON.stringify({ id, key }))
+    setRun({ id, key }); setSelected(key); setPage("run")
+  }
+  const go = (p: Place) => {
+    setEditing(null); setDirty(false); setPending(null)
+    const key = p.key ?? selected
+    if (p.key) setSelected(p.key)
+    if (p.view === "run") {
+      const id = p.run ?? home?.lines.find(l => l.key === key)?.run?.id ?? (run?.key === key ? run.id : undefined)
+      if (id != null && key) choose(id, key)
+      else setPage("proj") // a line with no run opens its project page
+    } else setPage(p.view === "home" || p.view === "hist" || p.view === "st" ? p.view : "proj")
+  }
+  const navigate = (p: Place) => (editing && dirty ? setPending(p) : go(p))
+  const openEditor = (key: string, file: string | null) => { setSelected(key); setEditing({ key, file }) }
+
+  const askKeys = new Set(home?.lines.filter(l => l.run?.ask).map(l => l.key))
+  const lines = projects.map(p => ({ key: p.key, name: p.name, lineIndex: p.line_index, yourTurn: askKeys.has(p.key) }))
+  const find = (key: string | null | undefined) => projects.find(p => p.key === key)
+  const runProject = run && find(run.key)
+  const editProject = editing && find(editing.key)
+  const project = find(selected)
+  const showHist = page === "hist" && project, showProj = page === "proj" && project, showSt = page === "st" && project
+  const current: Place = { view: editProject || showProj ? "ed" : showSt ? "st" : showHist ? "hist" : page === "run" && runProject ? "run" : "home",
+    key: page === "home" && !editProject ? undefined : selected ?? undefined }
+
+  const onRunView = page === "run" && !!runProject && !editProject
+  const { toast, review } = useAlerts({ lines: home?.lines, onRunView, openRun: (key, id) => navigate({ view: "run", key, run: id }) })
+  useTabAlert(askKeys.size, onRunView && run ? `${home?.lines.find(l => l.key === run.key)?.run?.status === "done" ? "Done · " : ""}Run ${run.id} · Workbench` : "Workbench")
+
+  return (
+    <Shell lines={lines} current={current} onNavigate={navigate} foot={<ShellFoot conn={conn} agents={agents} agent={home?.lines.find(l => l.key === selected)?.agent} />}>
+      <Toast toast={toast} onReview={review} />
+      {error && <p className="err" role="alert">{error}</p>}
+      {pending && <ConfirmBar message="You have unsaved changes." onDiscard={() => go(pending)} onKeep={() => setPending(null)} />}
+      {editProject
+        ? <EditorView key={editProject.key + ":" + editing!.file} projectKey={editProject.key} projectName={editProject.name} file={editing!.file} defaultAgent={home?.lines.find(l => l.key === editProject.key)?.agent}
+            lineColor={lineName(editProject.line_index)} onDirtyChange={setDirty} onClose={() => navigate({ view: "ed", key: editProject.key })} />
+        : showHist
+        ? <HistoryView key={showHist.key} project={showHist} tick={tick} onOpenRun={id => choose(id, showHist.key)} />
+        : showSt
+        ? <SettingsView key={showSt.key} project={showSt} onAgentChange={() => refresh()} />
+        : showProj
+        ? <ProjectPage key={showProj.key} project={showProj} tick={tick} onStarted={choose} onEdit={openEditor} />
+        : page === "run" && run && (runProject || !loaded)
+        ? runProject && <RunView key={run.id} runId={run.id} project={runProject} onYourTurn={noop} />
+        : home && <HomeView home={home}
+            onOpenRun={(key, id) => choose(id, key)}
+            onOpenProject={key => { setSelected(key); setPage("proj") }}
+            onCreatePipeline={key => openEditor(key, null)}
+            onOpened={p => { setProjects(ps => [p, ...ps.filter(x => x.key !== p.key)]); setSelected(p.key); refresh() }} />}
+    </Shell>
+  )
+}

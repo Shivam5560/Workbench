@@ -1,0 +1,75 @@
+/* Ported from the prototype's .mapcard / svg.map / .stn (docs/spec/design/line-map.html). */
+.mapcard { background: var(--panel); border-radius: var(--r-xl); padding: 16px 22px 4px; position: relative; }
+.maphead { display: flex; align-items: center; gap: 22px; }
+.maphead .ln { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14.5px; }
+.maphead .ln small { font-weight: 400; color: var(--ink-3); font-size: 13px; }
+.legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-3); margin-left: auto; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lg { width: 22px; height: 8px; border-radius: 4px; }
+.lg.done { background: var(--line); }
+.lg.plan { border: 2.5px solid var(--line); background: var(--panel); }
+
+svg.map { width: 100%; height: auto; display: block; margin-top: 18px; overflow: visible; font-family: var(--font); }
+.tk-o { fill: none; stroke: var(--line); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; }
+.tk-i { fill: none; stroke: var(--panel); stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; transition: opacity .2s; }
+.tk-i.flow { stroke-dasharray: 5 9; animation: flow 1s linear infinite; }
+.tk-d { fill: none; stroke: var(--line); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; transition: stroke-dashoffset .9s var(--ease); }
+@keyframes flow { to { stroke-dashoffset: -14; } }
+.rw { fill: none; stroke: var(--rule-2); stroke-width: 3; stroke-dasharray: 1 7; stroke-linecap: round; transition: stroke .3s; }
+.rw.on { stroke: var(--line-orange); animation: flow 1s linear infinite reverse; }
+.rwl { font-size: 12.5px; fill: var(--ink-3); transition: fill .3s; }
+.rwl.on { fill: var(--ink); font-weight: 600; }
+
+.stn { cursor: pointer; outline: none; }
+.stn .c { fill: var(--panel); stroke: var(--rule-2); stroke-width: 3.5; transition: fill .45s, stroke .45s; }
+.stn .glyph text { font-size: 13px; font-weight: 700; }
+.stn .no { font-size: 11.5px; font-weight: 700; fill: var(--ink-3); transition: fill .3s; }
+.stn.done .c { fill: var(--line); stroke: var(--line); }
+.stn.done .no { fill: #fff; }
+.stn.gate .c { stroke-width: 4; }
+.stn.gate.done .c { fill: var(--panel); stroke: var(--ink); }
+.stn.gate.done .no { fill: var(--ink); }
+.stn.gate.wait .c { stroke: var(--ink-3); }
+.stn.run .c { stroke: var(--line); stroke-width: 4; }
+.stn.run .no { fill: var(--line-text); }
+.stn.ask .c { fill: var(--signal-red); stroke: var(--signal-red); }
+.stn.ask .no { fill: #fff; }
+/* failure is ink, never red (The Your Turn Rule); same as the mini map's failed station */
+.stn.failed .c { fill: var(--ink); stroke: var(--ink); }
+.stn.failed .no { fill: var(--panel); }
+.stn .halo { fill: none; stroke: var(--ink); stroke-width: 2; opacity: 0; transition: opacity .2s; }
+.stn.sel .halo, .stn:focus-visible .halo { opacity: .85; }
+.stn:hover .c { stroke-width: 5; }
+.stn .ring { fill: none; stroke: var(--line); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.stn.run .ring { animation: ping 2s var(--ease) infinite; }
+.stn.ask .ring { stroke: var(--signal-red); stroke-width: 3; animation: ping 1.4s var(--ease) infinite; }
+@keyframes ping { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(2.2); } }
+.stn .n { font-size: 13.5px; font-weight: 600; fill: var(--ink); }
+.stn .s { font-size: 12px; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+.stn.wait .n { fill: var(--ink-2); font-weight: 500; }
+.stn.ask .n, .stn.ask .s { fill: var(--signal-red-text); }
+.stn.run .s { fill: var(--line-text); }
+
+/* The Map Never Squeezes Rule: keep 840px and scroll inside the card. */
+@container (max-width: 1180px) {
+  .maphead { flex-wrap: wrap; gap: 10px 22px; }
+  .legend { margin-left: 0; }
+  .mapcard { overflow-x: auto; overflow-y: hidden; padding-top: 20px; }
+  svg.map { min-width: 840px; }
+}
+@container (max-width: 760px) {
+  svg.map { min-width: 760px; }
+}
+
+/* Edit mode (prototype .stn.edit, .plus). Nothing pings; the station ring is its line colour. */
+.stn.edit .c { stroke: var(--line); stroke-width: 4; }
+.stn.edit .no { fill: var(--line-text); }
+.plus { cursor: pointer; outline: none; }
+.plus circle { fill: var(--panel); stroke: var(--rule-2); stroke-width: 1.5; transition: stroke .15s, fill .15s; }
+.plus path { stroke: var(--ink-3); stroke-width: 1.6; stroke-linecap: round; }
+.plus:focus-visible { outline: 2px solid var(--line); outline-offset: 2px; border-radius: 50%; }
+.plus:hover circle, .plus:focus-visible circle { stroke: var(--line); fill: var(--line-tint); }
+.plus:hover path, .plus:focus-visible path { stroke: var(--line-text); }
+@container (max-width: 480px) {
+  .mapcard { overflow-x: auto; }
+}

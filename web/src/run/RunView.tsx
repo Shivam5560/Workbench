@@ -1,0 +1,152 @@
+import { useEffect, useState } from "react"
+import { getPipelines, type PipelineInfo, type Project } from "../api"
+import { LineMap } from "../lineMap/LineMap"
+import { KIND_SUB, type StationIn } from "../lineMap/layout"
+import { lineName } from "../shell/Shell"
+import { Composer } from "./Composer"
+import { Feed } from "./Feed"
+import { agentName, ENDED, fmtT, stepSecs, usd, type RunUI } from "./reducer"
+import { StationCard } from "./StationCard"
+import { StepPanel } from "./StepPanel"
+import { useRun } from "./useRun"
+import { firstAsk, waitingFor, YourTurn } from "./YourTurn"
+import "./run.css"
+
+const I = {
+  pause: <path d="M5.5 3v10M10.5 3v10" />, play: <path d="M5 3l8 5-8 5z" />,
+  stop: <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />,
+  run: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M4.5 6.5l2 1.5-2 1.5M8 10h3.5" /></>,
+  branch: <><circle cx="4.5" cy="3.5" r="1.7" /><circle cx="4.5" cy="12.5" r="1.7" /><circle cx="11.5" cy="5.5" r="1.7" /><path d="M4.5 5.2v5.6M11.5 7.2c0 2.5-2.5 3-7 3.6" /></>,
+  clock: <><circle cx="8" cy="8" r="6" /><path d="M8 4.8V8l2.2 1.5" /></>,
+}
+const Icon = ({ n }: { n: keyof typeof I }) => <svg className="i" viewBox="0 0 16 16" aria-hidden="true">{I[n]}</svg>
+
+const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1)
+const KEY = /\b[A-Z][A-Z0-9]+-\d+\b/
+
+// The status chip, in words.
+function status(s: RunUI): [string, string] {
+  const st = s.run.status, ask = firstAsk(s), step = ask && s.steps.find(x => x.id === ask.step_id)
+  if (st === "paused") return ["paused", "Paused"]
+  if (st === "done") return ["done", "Done"]
+  if (st === "failed") return ["failed", "Failed"]
+  if (st === "stopped") return ["paused", "Stopped"]
+  if (st === "queued") return ["paused", s.queuePosition ? `Queued · ${s.queuePosition} ahead in this folder` : "Starting · setting up the run"]
+  if (ask && step) {
+    const tool = ask.payload.tool
+    return ["ask", "Your turn · " + (
+      ask.kind === "permission" ? (tool === "Bash" || !tool ? "an agent is asking to run a command" : `an agent is asking to use ${tool}`)
+      : ask.kind === "folder" ? (ask.payload.write ? "an agent wants to change files in a linked folder" : "an agent wants to read a linked folder")
+      : ask.kind === "gate" ? `ready for ${lower(step.name)}`
+      : ask.kind === "question" ? "an agent is asking you a question"
+      : ask.kind === "input" ? `${step.name} is waiting for your input`
+      : ask.kind === "check_failed" ? `${step.name} failed`
+      : "the run has used its budget")]
+  }
+  const names = s.steps.filter(x => x.status === "run").map(x => x.name)
+  return ["", names.length ? `Agents are working on ${names.join(" and ")}` : "Running"]
+}
+
+const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
+
+type Props = { runId: number; project: Project; onYourTurn: (on: boolean) => void }
+
+export function RunView({ runId, project, onYourTurn }: Props) {
+  const { state, error, answer, send, followUp, pause, resume, stop } = useRun(runId)
+  const [now, setNow] = useState(() => Date.now() / 1000)
+  const [filter, setFilter] = useState("all")
+  const [sel, setSel] = useState<string | null>(null)
+  const [hover, setHover] = useState<{ id: string; el: SVGGElement } | null>(null)
+  const [pipe, setPipe] = useState<PipelineInfo | null>(null)
+  const ended = !!state && ENDED.includes(state.run.status)
+  const pending = !!state && state.pending.length > 0
+
+  useEffect(() => {
+    if (ended) return
+    const t = setInterval(() => setNow(Date.now() / 1000), 1000)
+    return () => clearInterval(t)
+  }, [ended])
+  const file = state?.run.pipeline_file
+  useEffect(() => {
+    if (file) getPipelines(project.key).then(r => setPipe(r.pipelines.find(p => p.file === file) ?? null)).catch(() => {})
+  }, [project.key, file])
+  useEffect(() => { onYourTurn(pending) }, [pending, onYourTurn])
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setSel(null) }
+    document.addEventListener("keydown", esc)
+    return () => document.removeEventListener("keydown", esc)
+  }, [])
+
+  if (!state) return <div className="view">{error ? <p className="err" role="alert">{error}</p> : null}</div>
+
+  const { run, steps } = state
+  const t = (run.ended_at ?? now)
+  const [cls, words] = status(state)
+  const ask = firstAsk(state)
+  const key = (run.title.match(KEY) ?? run.branch?.match(KEY))?.[0]
+  const agents = [...new Set(steps.filter(s => s.agent).map(s => agentName(s.agent)))].join(" + ")
+  const line = lineName(project.line_index)
+  const stations: StationIn[] = steps.map(s => ({
+    id: s.id, no: s.no, name: s.name, type: s.type, parallelGroup: s.parallel_group, backTo: s.on_send_back, state: s.status, loopOn: state.reworking.includes(s.id),
+    sub: s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t))
+      : s.status === "done" ? (s.type === "gate" ? "Approved" : fmtT(stepSecs(s, t))) : s.status === "failed" ? "Failed" : KIND_SUB[s.type],
+  }))
+  const step = steps.find(s => s.id === sel)
+  const tipStep = hover && hover.id !== sel ? steps.find(s => s.id === hover.id) : undefined
+  const canPause = !ended && run.status !== "queued"
+  const feedState = run.status === "paused" ? "Paused" : ended ? "Finished" : steps.some(s => s.status === "run" || s.status === "ask") ? "Live" : "Idle"
+
+  return (
+    <div className="view">
+      <header className="head">
+        <div className="crumbs">{project.name} <span>/</span> Runs <span>/</span> <b>Run {run.id}</b></div>
+        <div className="hact">
+          <button className="gbtn" type="button" disabled={!canPause} onClick={run.status === "paused" ? resume : pause}>
+            <Icon n={run.status === "paused" ? "play" : "pause"} />{run.status === "paused" ? "Resume" : "Pause"}
+          </button>
+          <button className="gbtn" type="button" disabled={ended} onClick={stop}><Icon n="stop" />Stop</button>
+        </div>
+        <div className="title"><h2>{run.title}</h2>{key && <span className="key">{key}</span>}</div>
+        <div className="metaline">
+          <span className={"status " + cls}><i className="lamp" /><span>{words}</span></span>
+          {agents && <span><Icon n="run" />{agents}</span>}
+          {run.branch && <span><Icon n="branch" />{run.branch}</span>}
+          <span><Icon n="clock" />Started {clock(run.started_at)} · <b className="num" style={{ fontWeight: 500, color: "var(--ink)" }}>{fmtT(t - run.started_at)}</b></span>
+        </div>
+      </header>
+      {error && <p className="err" role="alert">{error}</p>}
+
+      <section className="mapcard" aria-label="Pipeline map">
+        <div className="maphead">
+          <div className="ln"><i className="bullet">{project.name.charAt(0).toUpperCase()}</i>{pipe?.name ?? ""}
+            <small>{pipe?.default ? "default pipeline · " : ""}{steps.length} stations</small></div>
+          <div className="legend"><span><i className="lg done" />Done</span><span><i className="lg plan" />Ahead</span></div>
+          <div className="kpis">
+            <div><span>Cost of {usd(run.budget_usd)} budget</span><b className="num">{usd(run.cost_usd)}</b>
+              <span className="meter" title={`The run pauses and asks you before it goes over ${usd(run.budget_usd)}`}>
+                <i style={{ width: `${Math.min(100, (run.cost_usd / run.budget_usd) * 100)}%` }} /></span></div>
+            <div><span>Tokens</span><b className="num">{(run.tokens / 1000).toFixed(1)}k</b></div>
+            <div><span>Sent back</span><b className="num">{state.sentBack}</b></div>
+          </div>
+        </div>
+        <LineMap stations={stations} lineColor={line} selected={sel} onSelect={id => { setHover(null); setSel(id === sel ? null : id) }}
+          onHover={(id, el) => setHover(id && el ? { id, el } : null)} />
+        {tipStep && hover && <StationCard step={tipStep} el={hover.el} now={t} asking={state.pending.find(a => a.step_id === tipStep.id)?.kind} />}
+      </section>
+
+      <div className="low">
+        <section className="panel" aria-label="What the agents are doing">
+          <div className="phead"><h3>What the agents are doing</h3><span className="live"><i /><span>{feedState}</span></span></div>
+          <Feed state={state} filter={filter} onFilter={setFilter} />
+          <Composer state={state} onSend={send} />
+          {step && <StepPanel state={state} step={step} now={t} onClose={() => setSel(null)} send={send} followUp={followUp} />}
+        </section>
+        <section className="panel" aria-label="Your turn">
+          <div className="phead"><h3>Your turn</h3>
+            <span className="live" style={ask ? { color: "var(--signal-red-text)" } : undefined}>{waitingFor(ask, now)}</span></div>
+          <YourTurn state={state} onAnswer={answer} />
+        </section>
+      </div>
+    </div>
+  )
+}

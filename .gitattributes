@@ -1,0 +1,4 @@
+tests/fixtures/jira-to-mr.editor.yaml text eol=lf
+*.bat text eol=crlf
+*.sh text eol=lf
+tests/fixtures/run-inputs.editor.yaml text eol=lf

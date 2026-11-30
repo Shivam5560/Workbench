@@ -1,0 +1,101 @@
+import type { AgentInfo } from "./editor/Inspector"
+import type { AgentName, PipelineJson } from "./editor/model"
+import type { FieldJson, Values } from "./fields/Fields"
+import type { AskKind, RunStatus } from "./run/reducer"
+// The per-launch token arrives once as ?t= on the page URL. Keep it in sessionStorage and take it off the URL.
+const KEY = "workbench.token"
+
+export type Project = { key: string; path: string; name: string; line_index: number }
+
+export function initToken(loc: Location = window.location): void {
+  const url = new URL(loc.href)
+  const t = url.searchParams.get("t")
+  if (!t) return
+  sessionStorage.setItem(KEY, t)
+  url.searchParams.delete("t")
+  history.replaceState(history.state, "", url.pathname + url.search + url.hash)
+}
+
+export const token = (): string => sessionStorage.getItem(KEY) ?? ""
+
+// A failed /api call: the server's {error, line} plus the whole parsed body (a 422 on GET also carries `yaml`).
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly line: number | null, readonly body: any) { super(message) }
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers)
+  headers.set("X-Workbench-Token", token())
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json")
+  const res = await fetch(path, { ...init, headers })
+  if (!res.ok) {
+    const text = await res.text()
+    let body: any = null
+    try { body = JSON.parse(text) } catch { /* not JSON */ }
+    const msg = (typeof body?.error === "string" ? body.error : null) ?? text
+    throw new ApiError(msg || `${init.method ?? "GET"} ${path}: ${res.status}`, res.status, body?.line ?? null, body)
+  }
+  return res.json() as Promise<T>
+}
+
+export const getProjects = () => api<Project[]>("/api/projects")
+export const openProject = (path: string) => api<Project>("/api/projects", { method: "POST", body: JSON.stringify({ path }) })
+// The folder dialog of the machine Workbench runs on; null when cancelled.
+export const pickFolder = () => api<{ path: string | null }>("/api/pick-folder", { method: "POST" }).then(r => r.path)
+
+// The file dialog of the machine Workbench runs on; [] when cancelled.
+export const pickFiles = () => api<{ paths: string[] }>("/api/pick-files", { method: "POST" }).then(r => r.paths)
+
+export type PipelineInfo = { file: string; name: string; default: boolean; agent: string; steps: unknown[]; inputs: FieldJson[] }
+export type PipelineError = { file: string; line: number | null; message: string }
+export const getPipelines = (key: string) =>
+  api<{ pipelines: PipelineInfo[]; errors: PipelineError[] }>(`/api/projects/${encodeURIComponent(key)}/pipelines`)
+export const startRun = (key: string, body: { pipeline_file: string; title: string; branch: string | null; inputs: Values }) =>
+  api<{ run_id: number; queue_position: number }>(`/api/projects/${encodeURIComponent(key)}/runs`, { method: "POST", body: JSON.stringify(body) })
+
+const pk = (key: string) => `/api/projects/${encodeURIComponent(key)}`
+export type PipelineFile = { file: string; yaml: string; etag: string; pipeline: PipelineJson }
+export const getPipelineFile = (key: string, path: string) =>
+  api<PipelineFile>(`${pk(key)}/pipelines/file?path=${encodeURIComponent(path)}`)
+export const savePipeline = (key: string, body: { file: string | null; yaml: string; etag: string | null }) =>
+  api<{ file: string; etag: string }>(`${pk(key)}/pipelines`, { method: "PUT", body: JSON.stringify(body) })
+export const getAgents = () => api<AgentInfo[]>("/api/agents")
+
+// History, audit, home and settings (the server's runner.summary, audit_lines and /api/home).
+export type RunSummary = {
+  id: number; title: string; pipeline_file: string; branch: string | null; status: RunStatus
+  started_at: number; ended_at: number | null; cost_usd: number; mini: string
+  ask: { ask_id: string; kind: AskKind; step_id: string; no: string | null; name: string | null; tool: string | null; write?: boolean | null } | null
+  running: { no: string; name: string }[]
+  resume_from: { id: string; no: string; name: string } | null
+}
+export type AuditLine = { ts: number; cls: "sys" | "you" | "agent" | "bad"; who: string; text: string; note: string | null; project?: string | null }
+export type HomeJson = {
+  lines: { key: string; name: string; path: string; line_index: number; git: boolean; agent: AgentName
+    pipelines: { file: string; name: string; default: boolean; agent: string }[]; run: RunSummary | null }[]
+  recent: AuditLine[]
+}
+export type Settings = { transcript_days: number }
+export const getProjectRuns = (key: string) =>
+  api<{ runs: RunSummary[]; storage_bytes: number; transcript_days: number }>(`${pk(key)}/runs`)
+export const getAudit = (runId: number) => api<AuditLine[]>(`/api/runs/${runId}/audit`)
+export const getHome = () => api<HomeJson>("/api/home")
+export const getSettings = () => api<Settings>("/api/settings")
+export const putSettings = (body: Settings) => api<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(body) })
+export const resumeFrom = (runId: number) => api<unknown>(`/api/runs/${runId}/resume-from`, { method: "POST" })
+export const runAgain = (runId: number) => api<{ run_id: number; queue_position: number }>(`/api/runs/${runId}/again`, { method: "POST" })
+
+// Project settings (D12, D13): the default agent and linked folders, saved on this machine.
+export type Access = "ask" | "read" | "rw" | "never"
+export type LinkedFolder = { path: string; shown: string; name: string; access: Access; source: string; quote: string | null }
+export type ProjectSettings = { agent: AgentName; linked: LinkedFolder[] }
+export const getProjectSettings = (key: string) => api<ProjectSettings>(`${pk(key)}/settings`)
+export const setProjectAgent = (key: string, agent: AgentName) =>
+  api<{ agent: AgentName }>(`${pk(key)}/agent`, { method: "PUT", body: JSON.stringify({ agent }) })
+export const setLinkedFolder = (key: string, path: string, access: Access) =>
+  api<LinkedFolder>(`${pk(key)}/linked`, { method: "PUT", body: JSON.stringify({ path, access }) })
+
+// One record of a step's stored transcript: the agent's own events plus the prompt it was given.
+export type TranscriptRec = { ts: number; kind: string; text?: string; id?: string; name?: string; verb?: string; target?: string
+  input?: Record<string, unknown>; tool_use_id?: string; is_error?: boolean }
+export const getTranscript = (runId: number, step: string) => api<TranscriptRec[]>(`/api/runs/${runId}/steps/${encodeURIComponent(step)}/transcript`)

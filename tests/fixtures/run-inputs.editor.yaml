@@ -1,0 +1,42 @@
+# .claude/pipelines/run-inputs.yaml
+name: Run inputs
+default: false
+agent: claude-code   # project default; steps may override
+inputs:
+  - id: jira
+    label: Jira ticket
+    kind: text
+  - id: links
+    label: Links
+    kind: links
+  - id: docs
+    label: Documents
+    kind: files
+  - id: request
+    label: Request
+    kind: longtext
+    help: Describe it if there's no ticket
+steps:
+  - id: intake
+    name: Intake
+    type: agent
+    prompt: Read the inputs and summarise the request.
+  - id: review-depth
+    name: Review depth
+    type: input
+    fields:
+      - id: depth
+        label: Review depth
+        kind: choice
+        required: true
+        default: Medium
+        options:
+          - Medium
+          - label: Low
+            description: Fast, fewer findings
+          - High
+          - Skip
+  - id: review
+    name: Review
+    type: agent
+    prompt: Review the change at the chosen depth.

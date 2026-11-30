@@ -1,0 +1,154 @@
+// The run screen's state, rebuilt from the run's event log (replayed from seq 0, then live).
+// The snapshot only gives structure (stations, title, budget); statuses, totals, asks and the feed come from events,
+// so a replay never counts anything twice.
+import type { StationState } from "../lineMap/layout"
+
+export type RunStatus = "queued" | "running" | "waiting" | "paused" | "failed" | "stopped" | "done"
+export type RunRow = {
+  id: number; project_path: string; pipeline_file: string; title: string; slot_key: string; status: RunStatus
+  started_at: number; ended_at: number | null; cost_usd: number; tokens: number; budget_usd: number; branch: string | null
+}
+export type StepType = "agent" | "gate" | "check" | "action" | "input"
+export type SnapStep = {
+  id: string; no: string; name: string; type: StepType; agent: string | null; model?: string | null; status: string; secs: number; cost: number
+  parallel_group: number | null; on_send_back: string | null; prompt: string | null
+}
+export type AskKind = "permission" | "folder" | "gate" | "check_failed" | "budget" | "question" | "input"
+export type Ask = { ask_id: string; kind: AskKind; step_id: string; payload: Record<string, any>; at: number }
+export type Snapshot = { run: RunRow; steps: SnapStep[]; pending: unknown[]; queue_position: number }
+export type ServerEvent = {
+  seq: number; ts: number; actor: "you" | "workbench" | "agent"; kind: string; step_id: string | null
+  data: Record<string, any>
+}
+
+export type Step = Omit<SnapStep, "status" | "secs"> & {
+  status: StationState; tokens: number; start: number | null; end: number | null
+}
+export type FeedItem = {
+  id: number; kind: "tool" | "think" | "ms" | "me" | "reply"; step: string | null; text?: string
+  verb?: string; target?: string; meta?: string | null; diff?: [number, number] | null; ok?: boolean; to?: string
+}
+export type RunUI = {
+  run: RunRow; steps: Step[]; pending: Ask[]; feed: FeedItem[]; lastSeq: number; sentBack: number
+  reworking: string[] // gates whose send-back is being worked on (until their target finishes)
+  queuePosition: number
+}
+
+export const BUDGET_RAISE_USD = 5 // engine/steps.py BUDGET_RAISE_USD
+export const ENDED: RunStatus[] = ["done", "failed", "stopped"]
+
+const AGENTS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", "github-copilot": "GitHub Copilot" }
+export const agentName = (id: string | null) => (id && AGENTS[id]) || "The agent"
+
+export const fmtT = (secs: number) => {
+  const s = Math.max(0, Math.round(secs)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)
+  const x = String(s % 60).padStart(2, "0")
+  return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`
+}
+export const usd = (v: number) => "$" + v.toFixed(2)
+export const stepSecs = (s: Step, now: number) => (s.start === null ? 0 : (s.end ?? now) - s.start)
+
+export function fromSnapshot(snap: Snapshot): RunUI {
+  return {
+    run: { ...snap.run, cost_usd: 0, tokens: 0 },
+    steps: snap.steps.map(({ status: _, secs: __, ...s }) => ({ ...s, status: "wait", cost: 0, tokens: 0, start: null, end: null })),
+    pending: [], feed: [], lastSeq: 0, sentBack: 0, reworking: [], queuePosition: snap.queue_position,
+  }
+}
+
+const STATION: Record<string, StationState> = { run: "run", ask: "ask", done: "done", failed: "failed" } // R7: skipped is wait
+
+// The words the answer bubble says, as in the prototype ("Allowed once: …", "Sent back: …").
+const cmdWord = (p: Record<string, any>) => String(p.input?.command ?? p.tool ?? "").trim().split(/\s+/)[0]
+function answerText(a: Ask, decision: string, note?: string | null, values?: Record<string, unknown> | null): string {
+  const p = a.payload, withNote = (t: string) => t + (note ? `: ${note}` : "")
+  switch (`${a.kind}:${decision}`) {
+    case "permission:allow_once": return `Allowed once: ${p.input?.command ?? p.tool}`
+    case "permission:always": return `Allowed ${cmdWord(p)} for this project`
+    case "permission:deny": return `Don't run ${cmdWord(p)}`
+    case "folder:allow_once": return `Allowed once: ${p.path}`
+    case "folder:always": return `Always allow ${p.path}`
+    case "folder:deny": return `Don't allow ${p.path}`
+    case "gate:approve": return withNote("Approved")
+    case "gate:send_back": return withNote("Sent back")
+    case "question:answer": return `Answered: ${Object.values(values ?? {}).join("; ")}`
+    case "question:skip": return "Skipped the question"
+    case "input:submit": return "Submitted"
+    case "check_failed:retry": return "Retry the check"
+    case "budget:raise": return `Allowed ${usd(BUDGET_RAISE_USD)} more`
+    default: return "Stop the run"
+  }
+}
+
+export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
+  if (e.seq <= s.lastSeq) return s
+  const n: RunUI = { ...s, lastSeq: e.seq }
+  const d = e.data, step = s.steps.find(x => x.id === e.step_id)
+  const label = (st = step) => (st ? `${st.no} ${st.name}` : "")
+  const feed = (item: Omit<FeedItem, "id" | "step">) => { n.feed = [...s.feed, { id: e.seq, step: e.step_id, ...item }] }
+  const patch = (id: string | null | undefined, f: (x: Step) => Partial<Step>) => {
+    n.steps = s.steps.map(x => (x.id === id ? { ...x, ...f(x) } : x))
+  }
+
+  switch (e.kind) {
+    case "step_status": {
+      const st = STATION[d.status] ?? "wait"
+      patch(e.step_id, x => st === "wait" ? { status: st, start: null, end: null }
+        : st === "run" || st === "ask" ? { status: st, start: x.start === null || x.end !== null ? e.ts : x.start, end: null }
+        : { status: st, end: e.ts })
+      if (st === "done" || st === "failed")
+        n.reworking = s.reworking.filter(g => s.steps.find(x => x.id === g)?.on_send_back !== e.step_id)
+      if (step && step.type !== "gate" && (st === "done" || st === "failed"))
+        feed({ kind: "ms", text: `${step.name} ${st === "done" ? "finished" : "failed"}`, ok: st === "done" })
+      break
+    }
+    case "ask":
+      if (!s.pending.some(a => a.ask_id === d.ask_id))
+        n.pending = [...s.pending, { ask_id: d.ask_id, kind: d.kind, step_id: e.step_id!, payload: d.payload ?? {}, at: e.ts }]
+      break
+    case "answer": {
+      const a = s.pending.find(x => x.ask_id === d.ask_id)
+      n.pending = s.pending.filter(x => x.ask_id !== d.ask_id)
+      if (!a || e.actor !== "you") break // expired or ended by the run: the card just goes
+      if (a.kind === "budget" && d.decision === "raise")
+        n.run = { ...s.run, budget_usd: (a.payload.budget_usd ?? s.run.budget_usd) + BUDGET_RAISE_USD }
+      const back = d.decision === "send_back" ? s.steps.find(x => x.id === step?.on_send_back) : undefined
+      if (back) { n.sentBack = s.sentBack + 1; n.reworking = [...s.reworking.filter(g => g !== step!.id), step!.id] }
+      feed({ kind: "me", to: label(back ?? step), text: answerText(a, d.decision, d.note, d.values) })
+      break
+    }
+    case "tool":
+      feed({ kind: "tool", verb: d.verb, target: d.target, meta: d.meta, diff: d.diff })
+      break
+    case "thinking":
+      feed({ kind: "think", text: d.text })
+      break
+    case "text":
+      feed({ kind: "reply", text: d.text })
+      break
+    case "reply": { // a follow-up's summary repeats its last text; show it once
+      const last = [...s.feed].reverse().find(f => f.step === e.step_id)
+      if (!(last?.kind === "reply" && last.text === d.text)) feed({ kind: "reply", text: d.text })
+      break
+    }
+    case "message":
+      feed({ kind: "me", to: label(), text: d.text })
+      break
+    case "error":
+      feed({ kind: "ms", text: d.message, ok: false })
+      break
+    case "usage":
+      n.run = { ...s.run, cost_usd: s.run.cost_usd + d.usd, tokens: s.run.tokens + d.tokens }
+      patch(e.step_id, x => ({ cost: x.cost + d.usd, tokens: x.tokens + d.tokens }))
+      break
+    case "run_status": {
+      const ended = ENDED.includes(d.status)
+      n.run = { ...s.run, status: d.status, ended_at: ended ? e.ts : null }
+      if (ended) n.reworking = []
+      if (ended) n.steps = s.steps.map(x => (x.status === "run" || x.status === "ask" ? { ...x, status: "wait" } : x))
+      if (d.status !== "queued") n.queuePosition = 0
+      break
+    }
+  }
+  return n
+}

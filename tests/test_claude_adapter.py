@@ -1,0 +1,407 @@
+import pytest
+from types import SimpleNamespace as NS
+
+from workbench.linked import LinkedFolder
+from workbench.providers.base import FolderAsk, PermissionAsk, StepRequest
+from workbench.providers.claude import make_can_use_tool, result_to_step, to_events
+from claude_agent_sdk import AssistantMessage, ResultMessage, SystemMessage, TextBlock, ThinkingBlock, ToolUseBlock
+
+
+def assistant(*blocks):
+    return AssistantMessage(content=list(blocks), model="m")
+
+
+def tool_use(name, inp):
+    return ToolUseBlock(id="t1", name=name, input=inp)
+
+
+def result(**kw):
+    base = dict(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1,
+                session_id="s1", total_cost_usd=0.5, usage={"input_tokens": 10, "output_tokens": 5})
+    return ResultMessage(**{**base, **kw})
+
+
+def ctx():
+    return NS(signal=None, suggestions=[])
+
+
+def test_tool_use_maps_to_tool_event():
+    [e] = to_events(assistant(tool_use("Edit", {"file_path": "pricing/QuoteService.java", "old_string": "a\nb", "new_string": "a\nb\nc"})))
+    assert e.kind == "tool" and e.data["verb"] == "Edited"
+    assert e.data["target"] == "pricing/QuoteService.java" and e.data["diff"] == [1, 0]
+
+
+def test_tool_event_carries_trimmed_input():
+    [e] = to_events(assistant(tool_use("Write", {"file_path": "a", "content": "x" * 5000})))
+    assert e.data["input"]["file_path"] == "a" and len(e.data["input"]["content"]) == 4000
+
+
+def test_tool_verbs_and_targets():
+    cases = [("Read", {"file_path": "a"}, "Read", "a"), ("Write", {"file_path": "b"}, "Created", "b"),
+             ("Grep", {"pattern": "x"}, "Searched for", "x"), ("Bash", {"command": "ls"}, "Ran", "ls"),
+             ("WebFetch", {"url": "u"}, "WebFetch", "")]
+    for name, inp, verb, target in cases:
+        [e] = to_events(assistant(tool_use(name, inp)))
+        assert (e.data["verb"], e.data["target"]) == (verb, target)
+
+
+def test_text_and_thinking_map():
+    evs = to_events(assistant(TextBlock(text="hi"), ThinkingBlock(thinking="hmm", signature="s")))
+    assert [(e.kind, e.data) for e in evs] == [("text", {"text": "hi"}), ("thinking", {"text": "hmm"})]
+
+
+def test_init_system_message_maps_to_session():
+    [e] = to_events(SystemMessage(subtype="init", data={"session_id": "abc"}))
+    assert e.kind == "session" and e.data == {"session_id": "abc"}
+    assert to_events(SystemMessage(subtype="other", data={})) == []
+
+
+def test_result_message_maps_to_step_result():
+    r = result_to_step(result(), "last words")
+    assert (r.ok, r.session_id, r.cost_usd, r.tokens, r.summary, r.error) == (True, "s1", 0.5, 15, "last words", None)
+    r = result_to_step(result(is_error=True, subtype="error_max_turns", total_cost_usd=None, usage=None), "x" * 600)
+    assert not r.ok and r.cost_usd == 0 and r.tokens == 0 and len(r.summary) == 500 and r.error == "error_max_turns"
+
+
+BLOCKED = 'UserPromptSubmit operation blocked by hook:\n[node gov.mjs prompt]: Required plugins missing: x@y.'
+
+
+def test_prompt_blocked_by_a_hook_fails_the_step():
+    # live 2026-11-30: a UserPromptSubmit block ends the session as subtype "success" with no turns
+    r = result_to_step(result(num_turns=0, total_cost_usd=0, usage=None, result=BLOCKED), "")
+    assert not r.ok and r.error == BLOCKED
+
+
+def test_informational_system_message_shows_in_the_feed():
+    [e] = to_events(SystemMessage(subtype="informational", data={"content": BLOCKED}))
+    assert e.kind == "text" and e.data == {"text": BLOCKED}
+
+
+async def test_secret_path_denied_without_ask():
+    called = False
+
+    async def ask(a):
+        nonlocal called
+        called = True
+        return "allow_once"
+
+    cb = make_can_use_tool("impl", ask)
+    for tool, inp in [("Read", {"file_path": "config/.env"}), ("Grep", {"pattern": "*.pem"}),
+                      ("Bash", {"command": "cat .env"}), ("NotebookEdit", {"notebook_path": "id_rsa"})]:
+        r = await cb(tool, inp, ctx())
+        assert r.behavior == "deny" and r.message == "Secrets are off limits in Workbench."
+    assert not called
+
+
+async def test_ask_decisions_map_and_carry_rule():
+    seen: list[PermissionAsk] = []
+
+    def ask_with(decision):
+        async def ask(a):
+            seen.append(a)
+            return decision
+        return ask
+
+    inp = {"command": "mvn -q test"}
+    assert (await make_can_use_tool("tests", ask_with("always"))("Bash", inp, ctx())).behavior == "allow"
+    assert (await make_can_use_tool("tests", ask_with("allow_once"))("Bash", inp, ctx())).behavior == "allow"
+    d = await make_can_use_tool("tests", ask_with("deny"))("Bash", inp, ctx())
+    assert d.behavior == "deny" and "declined" in d.message
+    assert seen[0].rule == "Bash(mvn *)" and seen[0].step_id == "tests" and seen[0].tool == "Bash"
+
+
+def test_available_reports_missing_cli(monkeypatch):
+    from workbench.providers import claude
+    monkeypatch.setattr(claude, "_find_cli", lambda: (_ for _ in ()).throw(claude.CLINotFoundError("nope")))
+    ok, why = claude.ClaudeCodeProvider().available()
+    assert not ok and "nope" in why
+
+
+async def test_steer_keeps_step_streaming_and_cancel_reports_cancelled(monkeypatch):
+    from workbench.providers import claude
+    import asyncio
+
+    class Client:
+        def __init__(self, *a, **k):
+            self.turns, self.queries = [], []
+
+        async def connect(self): ...
+        async def disconnect(self): ...
+        async def query(self, p): self.queries.append(p)
+        async def interrupt(self): self.turns.append("int")
+
+        async def receive_response(self):
+            if "int" in self.turns and len(self.queries) > 1:  # post-steer turn
+                yield assistant(TextBlock(text="done after steer"))
+                yield result()
+            elif self.turns:  # interrupted turn ends with its own result
+                self.turns.append("seen")
+                yield result(is_error=True, subtype="error_during_execution")
+                self.turns.append("seen")
+            else:
+                await asyncio.sleep(0.05)
+                yield result(is_error=True, subtype="error_during_execution")
+
+    monkeypatch.setattr(claude, "ClaudeSDKClient", Client)
+    p, evs = claude.ClaudeCodeProvider(), []
+
+    async def on_event(e): evs.append(e)
+    async def ask(a): return "deny"
+
+    from pathlib import Path
+    from workbench.providers.base import StepRequest
+    t = asyncio.create_task(p.run_step(StepRequest(1, "s", "go", Path("."), [], None, None), on_event, ask))
+    await asyncio.sleep(0.01)
+    await p.steer(1, "s", "use tabs")
+    r = await t
+    assert r.ok and r.summary == "done after steer"
+
+
+def pre_tool(tool, inp):
+    return {"hook_event_name": "PreToolUse", "session_id": "s", "transcript_path": "t", "cwd": ".",
+            "tool_name": tool, "tool_input": inp, "tool_use_id": "t1"}
+
+
+async def test_secret_hook_denies_secret_paths_and_allows_others():
+    from workbench.providers.claude import SECRET_MSG, deny_secrets
+    for tool, inp in [("Read", {"file_path": "config/.env"}), ("Bash", {"command": "cat .env"}),
+                      ("Bash", {"command": 'cat "config/.env"'}), ("Grep", {"pattern": "x", "glob": "*.pem"})]:
+        out = await deny_secrets(pre_tool(tool, inp), "t1", {"signal": None})
+        assert out["hookSpecificOutput"] == {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                             "permissionDecisionReason": SECRET_MSG}, (tool, inp)
+    for tool, inp in [("Read", {"file_path": "src/app.py"}), ("Bash", {"command": "mvn -q test"}),
+                      ("Grep", {"pattern": "TODO", "glob": "*.java"})]:
+        assert await deny_secrets(pre_tool(tool, inp), "t1", {"signal": None}) == {}, (tool, inp)
+
+
+async def test_secret_hook_is_on_every_client(monkeypatch):
+    """run_step and follow_up both carry the PreToolUse hook; settings allow rules cannot shadow it."""
+    from pathlib import Path
+    from workbench.providers import claude
+    from workbench.providers.base import StepRequest
+    seen = []
+
+    class Client:
+        def __init__(self, options): seen.append(options)
+        async def connect(self): ...
+        async def disconnect(self): ...
+        async def query(self, p): ...
+        async def receive_response(self):
+            yield result()
+
+    monkeypatch.setattr(claude, "ClaudeSDKClient", Client)
+    p = claude.ClaudeCodeProvider()
+
+    async def on_event(e): ...
+    async def ask(a): return "deny"
+    await p.run_step(StepRequest(1, "s", "go", Path("."), [], None, None), on_event, ask)
+    await p.follow_up("sess", Path("."), "why?", on_event)
+    assert len(seen) == 2
+    for o in seen:
+        [m] = o.hooks["PreToolUse"]
+        assert m.on_failure == "block"
+    assert [m.hooks for [m] in (o.hooks["PreToolUse"] for o in seen)] == [
+        [claude.deny_secrets, claude.ask_questions], [claude.deny_secrets]]  # only a step can ask a question
+    assert seen[0].can_use_tool is not None
+
+
+def test_tool_meta_is_a_string_or_none():
+    [e] = to_events(assistant(tool_use("Read", {"file_path": "a"})))
+    assert e.data["meta"] is None
+
+
+@pytest.mark.parametrize("tool,inp", [
+    ("Grep", {"pattern": "x", "glob": ".env*"}), ("Glob", {"pattern": "**/*.p?m"}),
+    ("Bash", {"command": "cat .e*"}), ("Bash", {"command": "cat .en''v"}), ("Bash", {"command": 'cat "$(ls .env*)"'})])
+async def test_secret_globs_and_quotes_denied(tool, inp):
+    from workbench.providers.claude import deny_secrets
+    out = await deny_secrets(pre_tool(tool, inp), "t1", {"signal": None})
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+async def test_plain_globs_still_run():
+    from workbench.providers.claude import deny_secrets
+    for tool, inp in [("Bash", {"command": "ls *"}), ("Glob", {"pattern": "src/**/*.ts"})]:
+        assert await deny_secrets(pre_tool(tool, inp), "t1", {"signal": None}) == {}
+
+
+def guard(tmp_path, access):
+    from workbench.providers.claude import FolderGuard
+    proj, fe = tmp_path / "p", tmp_path / "fe"
+    proj.mkdir(exist_ok=True)
+    fe.mkdir(exist_ok=True)
+    return FolderGuard(proj, [LinkedFolder(fe.resolve(), "../fe", access, "Added by you")])
+
+
+def decision(out):
+    return out.get("hookSpecificOutput", {}).get("permissionDecision")
+
+
+READ_FE = ("Read", {"file_path": "../fe/a.ts"})
+EDIT_FE = ("Edit", {"file_path": "../fe/a.ts", "old_string": "a", "new_string": "b"})
+BASH_FE = ("Bash", {"command": "ls ../fe"})
+
+
+async def test_folder_hook_by_access_level(tmp_path):
+    cases = {"never": ["deny", "deny", "deny"], "read": [None, "deny", "ask"],
+             "rw": [None, None, None], "ask": ["ask", "ask", "ask"]}
+    for access, want in cases.items():
+        g = guard(tmp_path, access)
+        for (tool, inp), d in zip([READ_FE, EDIT_FE, BASH_FE], want):
+            assert decision(await g.hook(pre_tool(tool, inp), "t1", {"signal": None})) == d, (access, tool)
+        assert await g.hook(pre_tool("Read", {"file_path": "src/a.py"}), "t1", {"signal": None}) == {}
+    out = await guard(tmp_path, "read").hook(pre_tool(*EDIT_FE), "t1", {"signal": None})
+    assert out["hookSpecificOutput"]["permissionDecisionReason"] == "../fe is read only for this project."
+
+
+async def test_folder_ask_once_then_reads_pass_and_writes_ask_again(tmp_path):
+    g, asked = guard(tmp_path, "ask"), []
+
+    async def ask(a):
+        asked.append(a)
+        return "allow_once"
+
+    cb = make_can_use_tool("impl", ask, g)
+    r = await cb(*READ_FE, ctx())
+    assert r.behavior == "allow" and r.updated_permissions[0].type == "addDirectories"
+    assert r.updated_permissions[0].directories == [str((tmp_path / "fe").resolve())]
+    [a] = asked
+    assert isinstance(a, FolderAsk) and (a.step_id, a.folder.shown, a.write, a.tool) == ("impl", "../fe", False, "Read")
+    assert decision(await g.hook(pre_tool("Read", {"file_path": "../fe/b.ts"}), "t1", {})) is None
+    assert decision(await g.hook(pre_tool("Write", {"file_path": "../fe/b.ts", "content": "x"}), "t1", {})) == "ask"
+    r = await cb("Write", {"file_path": "../fe/b.ts", "content": "x"}, ctx())
+    assert r.behavior == "allow" and asked[-1].write is True and g.level[(tmp_path / "fe").resolve()] == "rw"
+
+
+async def test_folder_denied_and_bash_still_gets_command_card(tmp_path):
+    async def deny(a):
+        return "deny"
+
+    r = await make_can_use_tool("impl", deny, guard(tmp_path, "ask"))(*READ_FE, ctx())
+    assert r.behavior == "deny" and r.message == "The person running this pipeline did not allow ../fe."
+    asked = []
+
+    async def allow(a):
+        asked.append(a)
+        return "allow_once"
+
+    r = await make_can_use_tool("impl", allow, guard(tmp_path, "ask"))(*BASH_FE, ctx())
+    assert r.behavior == "allow" and [type(a).__name__ for a in asked] == ["FolderAsk", "PermissionAsk"]
+
+
+async def test_blocked_path_from_the_cli_counts(tmp_path):
+    g = guard(tmp_path, "never")
+    r = await make_can_use_tool("impl", None, g)(
+        "Bash", {"command": "cat x"}, NS(signal=None, suggestions=[], blocked_path=str(tmp_path / "fe" / "x")))
+    assert r.behavior == "deny" and r.message == "../fe is off limits for this project."
+
+
+async def test_run_step_adds_allowed_folders_and_the_folder_hook(monkeypatch, tmp_path):
+    from workbench.providers import claude
+    seen = []
+
+    class Client:
+        def __init__(self, options): seen.append(options)
+        async def connect(self): ...
+        async def disconnect(self): ...
+        async def query(self, p): ...
+        async def receive_response(self):
+            yield result()
+
+    monkeypatch.setattr(claude, "ClaudeSDKClient", Client)
+    fe, other = (tmp_path / "fe").resolve(), (tmp_path / "other").resolve()
+    fe.mkdir()
+    folders = [LinkedFolder(fe, "../fe", "read", "x"), LinkedFolder(other, "../other", "ask", "x"),
+               LinkedFolder((tmp_path / "gone").resolve(), "../gone", "rw", "x")]  # M7: missing, so not added
+
+    async def on_event(e): ...
+    async def ask(a): return "deny"
+    await claude.ClaudeCodeProvider().run_step(StepRequest(1, "s", "go", tmp_path, folders, None, None), on_event, ask)
+    [o] = seen
+    assert o.add_dirs == [fe]
+    [m] = o.hooks["PreToolUse"]
+    assert m.hooks[0] is claude.deny_secrets and len(m.hooks) == 3 and m.on_failure == "block"
+
+
+async def test_strictest_folder_wins_for_one_command(tmp_path):
+    """I2: a command touching an ask folder and a never folder is refused, not asked."""
+    from workbench.providers.claude import FolderGuard
+    proj, ak, nv = tmp_path / "p", tmp_path / "ak", tmp_path / "nv"
+    for d in (proj, ak, nv):
+        d.mkdir()
+    g = FolderGuard(proj, [LinkedFolder(ak.resolve(), "../ak", "ask", "x"), LinkedFolder(nv.resolve(), "../nv", "never", "x")])
+    cmd = ("Bash", {"command": "cp ../ak/x ../nv/"})
+    out = await g.hook(pre_tool(*cmd), "t1", {})
+    assert decision(out) == "deny" and out["hookSpecificOutput"]["permissionDecisionReason"] == "../nv is off limits for this project."
+
+    async def ask(a):
+        raise AssertionError("must not ask")
+    r = await make_can_use_tool("impl", ask, g)(*cmd, ctx())
+    assert r.behavior == "deny" and r.message == "../nv is off limits for this project."
+
+
+async def test_unnamed_folders_fenced_in_run_step_and_follow_up(monkeypatch, tmp_path):
+    """I1: never folders the step does not name are refused, in follow-ups too; they are not added as dirs."""
+    from workbench.providers import claude
+    seen = []
+
+    class Client:
+        def __init__(self, options): seen.append(options)
+        async def connect(self): ...
+        async def disconnect(self): ...
+        async def query(self, p): ...
+        async def receive_response(self):
+            yield result()
+
+    monkeypatch.setattr(claude, "ClaudeSDKClient", Client)
+    nv = (tmp_path / "nv").resolve()
+    fenced = [LinkedFolder(nv, "../nv", "never", "x")]
+
+    async def on_event(e): ...
+    async def ask(a): return "allow_once"
+    p = claude.ClaudeCodeProvider()
+    await p.run_step(StepRequest(1, "s", "go", tmp_path / "p", [], None, None, fenced), on_event, ask)
+    await p.follow_up("sess", tmp_path / "p", "why?", on_event, fenced)
+    for o in seen:
+        assert o.add_dirs == []
+        [m] = o.hooks["PreToolUse"]
+        out = await m.hooks[-1](pre_tool("Read", {"file_path": "../nv/a"}), "t1", {})
+        assert decision(out) == "deny"
+
+
+async def test_question_hook_asks_only_for_ask_user_question():
+    from workbench.providers.claude import ask_questions
+    out = await ask_questions(pre_tool("AskUserQuestion", {"questions": []}), "t1", {"signal": None})
+    assert out["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert await ask_questions(pre_tool("Bash", {"command": "ls"}), "t1", {"signal": None}) == {}
+
+
+async def test_question_answer_and_skip_map_to_sdk_results():
+    from workbench.providers import claude
+    from workbench.providers.base import QuestionAsk
+    seen = []
+
+    def ask_with(v):
+        async def ask(a):
+            seen.append(a)
+            return v
+        return ask
+
+    qs = [{"question": "Colour?", "header": "Colour", "options": [], "multiSelect": False}]
+    r = await make_can_use_tool("s", ask_with({"Colour?": "Blue"}))("AskUserQuestion", {"questions": qs}, ctx())
+    assert seen[0] == QuestionAsk("s", qs)
+    if claude.ANSWERS_VIA_INPUT:
+        assert r.behavior == "allow" and r.updated_input == {"questions": qs, "answers": {"Colour?": "Blue"}}
+    else:
+        assert r.behavior == "deny" and r.message == "The user answered: Colour?: Blue"
+    r = await make_can_use_tool("s", ask_with(None))("AskUserQuestion", {"questions": qs}, ctx())
+    assert r.behavior == "deny" and r.message == claude.SKIP_MSG
+
+
+
+def test_options_model_only_when_set():
+    from pathlib import Path
+    from workbench.providers import claude
+    p = claude.ClaudeCodeProvider()
+    assert p._options(Path(".")).model is None
+    assert p._options(Path("."), model="opus").model == "opus"

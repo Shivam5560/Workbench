@@ -1,0 +1,134 @@
+"""The StepRunner the graph calls: agent/action steps through a provider, checks as a command."""
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+from typing import TYPE_CHECKING
+
+from langgraph.types import interrupt
+
+from workbench.engine.state import RunState
+from workbench.inputs import inputs_dir, prompt_head
+from workbench.linked import LinkedFolder, fenced, linked_folders, set_access, step_folders
+from workbench.pipeline import Step, all_fields
+from workbench.procs import kill_tree
+from workbench.providers.base import FolderAsk, PermissionAsk, QuestionAsk, StepRequest
+from workbench.settings_local import add_allow
+
+if TYPE_CHECKING:
+    from workbench.engine.runner import Runner
+
+BUDGET_RAISE_USD = 5.0
+
+
+class StepFailed(Exception):
+    pass
+
+
+class Steps:
+    def __init__(self, runner: Runner):
+        self.runner = runner
+
+    async def agent(self, step: Step, state: RunState) -> dict:
+        R = self.runner
+        run = R._runs[state["run_id"]]
+        await run.may_run.wait()  # pause holds the next agent step here
+        row = R.store.get_run(run.id)
+        if row.cost_usd >= row.budget_usd:
+            # an interrupt, not a bare future, so a restart re-opens it from the checkpoint
+            if interrupt({"kind": "budget", "step": step.id}) != "raise":
+                raise StepFailed(f"{step.id}: budget not raised")
+            R.store.set_budget(run.id, row.budget_usd + BUDGET_RAISE_USD)
+            row = R.store.get_run(run.id)
+        stale = R.asks.find(run.id, "budget", step.id)  # e.g. a parallel sibling's raise already covered this step
+        if stale:
+            R._expire(run, stale[0])
+        R._step(run, step.id, "run")
+        # each step is a fresh session; the title and the run's values name the task
+        values = {**row.inputs, **(state.get("values") or {})}
+        prompt = prompt_head(row.title, all_fields(run.pipeline), values) + "\n\n" + (step.prompt or "")
+        if state["note"]:
+            prompt += f"\n\nNote from review: {state['note']}"
+        R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "prompt", "text": prompt})
+        every = linked_folders(R.store, run.project)
+        folders, missing = step_folders(every, step.linked_folders)  # D16: main folder
+        d = inputs_dir(R.store.home, run.id)
+        if d.exists():  # the run's copied files, read only
+            folders.append(LinkedFolder(d.resolve(), str(d.resolve()), "read", "Run inputs"))
+        for name in missing:  # a teammate's pipeline may name a folder this machine has not linked
+            R._emit(run.id, "text", step.id,
+                    {"text": f"Linked folder {name} is not set up in project settings, so this step runs without it."})
+        req = StepRequest(run.id, step.id, prompt, run.cwd, folders,
+                          run.resume.pop(step.id, None), row.budget_usd - row.cost_usd, fenced(every, folders), step.model)
+        run.running.add(step.id)
+        try:
+            res = await R._provider(run, step.id).run_step(req, R._mirror(run, step.id), self._asker(run, step.id))
+        finally:
+            run.running.discard(step.id)
+        R._usage(run, step.id, res.cost_usd, res.tokens)
+        if res.session_id:
+            R._session(run, step.id, res.session_id)
+        if not res.ok:
+            R._step(run, step.id, "failed")
+            raise StepFailed(f"{step.id}: {res.error or 'failed'}")
+        R._step(run, step.id, "done")
+        return {"sessions": {step.id: res.session_id}} if res.session_id else {}
+
+    def _asker(self, run, step_id: str):
+        R = self.runner
+
+        async def ask(pa: PermissionAsk | FolderAsk | QuestionAsk):
+            if isinstance(pa, QuestionAsk):
+                kind, payload = "question", {"questions": pa.questions}
+            elif isinstance(pa, FolderAsk):
+                f = pa.folder
+                kind, payload = "folder", {"path": f.shown, "name": f.name, "write": pa.write, "tool": pa.tool,
+                                           "source": f.source, "quote": f.quote}
+            else:
+                kind, payload = "permission", {"tool": pa.tool, "input": pa.input, "rule": pa.rule}
+            ask_id, fut = R._open_ask(run, kind, step_id, payload)
+            R._step(run, step_id, "ask")
+            R._refresh(run)
+            try:
+                decision, extra = await fut
+            finally:  # cancelled (stop): the card must not stay open
+                if R.asks.is_open(ask_id):
+                    R._expire(run, ask_id)
+            if isinstance(pa, QuestionAsk):
+                R._step(run, step_id, "run")
+                R._refresh(run)
+                return extra if decision == "answer" else None
+            if decision == "always" and isinstance(pa, FolderAsk):
+                set_access(R.store, run.project, run.project / pa.folder.path,  # this machine only
+                           "rw" if pa.write else "read")
+            elif decision == "always":
+                add_allow(run.project, pa.rule)  # the original project keeps the rule
+                if run.cwd != run.project:  # a worktree slot: Claude runs there and reads its own settings
+                    add_allow(run.cwd, pa.rule)
+            R._step(run, step_id, "run")
+            R._refresh(run)
+            return decision
+
+        return ask
+
+    async def check(self, step: Step, state: RunState) -> bool:
+        R = self.runner
+        run = R._runs[state["run_id"]]
+        R._step(run, step.id, "run")
+        # step.run is the pipeline author's own command line, run as written (not interpolated)
+        proc = await asyncio.create_subprocess_shell(
+            step.run, cwd=run.cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            start_new_session=os.name != "nt")
+        try:
+            out, _ = await proc.communicate()
+        except asyncio.CancelledError:
+            kill_tree(proc)
+            raise
+        code = proc.returncode
+        R.store.append_transcript(run.id, step.id, {"kind": "check", "run": step.run, "exit": code,
+                                                    "output": out.decode(errors="replace")[-20000:]})
+        R._emit(run.id, "tool", step.id, {"verb": "Ran", "target": step.run, "meta": f"exit {code}", "diff": None})
+        R._step(run, step.id, "done" if code == 0 else "failed")
+        return code == 0
+

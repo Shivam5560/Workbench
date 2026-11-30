@@ -1,0 +1,572 @@
+import hashlib
+import asyncio
+import json
+import os
+import re
+import secrets
+import stat
+import tempfile
+import threading
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
+from sse_starlette.sse import EventSourceResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from .audit import audit_lines
+from .linked import LinkedFolder, check_folder, linked_folders, saved, set_access
+from .engine.runner import Runner
+from .inputs import InputError
+from .pipeline import (AGENT_DIRS, AGENT_LABELS, AgentName, Parallel, PipelineError, Step, field_json, list_pipelines,
+                       parse_pipeline_text, slugify_filename, station_numbers)
+from .store import _ACTIVE, TRANSCRIPT_DAYS, Event, Store, retention_loop
+
+DEFAULT_STATIC = Path(__file__).parent / "static"
+# Browser EventSource cannot set headers, so this one route also accepts the token as ?t=
+_SSE_ROUTE = re.compile(r"/api/(?:runs/\d+/)?events")
+_GLOBAL_KINDS = ("ask", "answer", "run_status", "step_status", "run_started", "resumed")
+
+
+_REFUSED = (PipelineError, ValueError, RuntimeError, FileNotFoundError)
+
+
+@dataclass
+class Services:
+    store: Store | None = None
+    runner: Runner | None = None
+
+
+class OpenProject(BaseModel):
+    path: str
+
+
+def clean_path(raw: str) -> str:
+    """A pasted path without padding or the quotes Explorer's "Copy as path" adds."""
+    s = raw.strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'":
+        s = s[1:-1].strip()
+    return s
+
+
+def pick_folder() -> str | None:
+    """Show this machine's folder dialog (Workbench runs locally). None if cancelled; RuntimeError if there is none."""
+    try:
+        import tkinter
+        from tkinter import filedialog
+    except ImportError as e:
+        raise RuntimeError("tkinter is not available") from e
+    try:
+        root = tkinter.Tk()
+    except tkinter.TclError as e:
+        raise RuntimeError(str(e)) from e
+    try:
+        root.withdraw()
+        root.attributes("-topmost", True)  # above the browser window
+        root.update()
+        chosen = filedialog.askdirectory(parent=root, title="Open a folder in Workbench", mustexist=True)
+    finally:
+        root.destroy()
+    return str(Path(chosen)) if chosen else None
+
+
+def pick_files() -> list[str]:
+    """Show this machine's file dialog. [] if cancelled; RuntimeError if there is none."""
+    try:
+        import tkinter
+        from tkinter import filedialog
+    except ImportError as e:
+        raise RuntimeError("tkinter is not available") from e
+    try:
+        root = tkinter.Tk()
+    except tkinter.TclError as e:
+        raise RuntimeError(str(e)) from e
+    try:
+        root.withdraw()
+        root.attributes("-topmost", True)
+        root.update()
+        chosen = filedialog.askopenfilenames(parent=root, title="Pick files for this run")
+    finally:
+        root.destroy()
+    return [str(Path(c)) for c in chosen]
+
+
+_PICKING = threading.Lock()
+
+
+class StartRun(BaseModel):
+    pipeline_file: str
+    title: str
+    branch: str | None = None
+    budget_usd: float = Field(5.0, gt=0)
+    inputs: dict[str, Any] = {}
+
+
+class Answer(BaseModel):
+    ask_id: str
+    decision: str
+    note: str | None = None
+    values: dict[str, Any] | None = None
+
+
+class Text(BaseModel):
+    text: str
+
+
+class Settings(BaseModel):
+    transcript_days: int = Field(strict=True, ge=1, le=3650)
+
+
+class SavePipeline(BaseModel):
+    file: str | None
+    yaml: str
+    etag: str | None
+
+
+class AgentChoice(BaseModel):
+    agent: AgentName
+
+
+class FolderAccess(BaseModel):
+    path: str
+    access: Literal["ask", "read", "rw", "never"]
+
+
+def _folder_json(f: LinkedFolder) -> dict:
+    return {"path": str(f.path), "shown": f.shown, "name": f.name, "access": f.access, "source": f.source,
+            "quote": f.quote}
+
+
+def _step_json(s: Step) -> dict:
+    return {"id": s.id, "name": s.name, "type": s.type, "agent": s.agent, "model": s.model, "prompt": s.prompt, "run": s.run,
+            "on_send_back": s.on_send_back, "linked_folders": s.linked_folders,
+            "fields": [field_json(f) for f in s.fields]}
+
+
+def _err(status: int, message: str) -> JSONResponse:
+    return JSONResponse({"error": message}, status_code=status)
+
+
+def _sse(e: Event) -> dict:
+    body = {"run_id": e.run_id, "seq": e.seq, "ts": e.ts, "actor": e.actor, "kind": e.kind, "step_id": e.step_id, "data": e.data}
+    return {"id": str(e.seq), "event": "message", "data": json.dumps(body)}
+
+
+def _write_atomic(f: Path, data: bytes) -> None:
+    fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=f".{f.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as h:
+            h.write(data)
+        if f.exists():  # mkstemp makes the file 0600; keep the saved file's own mode
+            os.chmod(tmp, stat.S_IMODE(f.stat().st_mode))
+        os.replace(tmp, f)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _rel(project: Path, f: Path) -> str:
+    return f.relative_to(project).as_posix()
+
+
+def create_app(token: str, port: int, services: Services | None = None, static_dir: Path | None = None) -> FastAPI:
+    svc = services or Services()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if svc.runner:
+            await svc.runner.recover()
+        sweep = asyncio.create_task(retention_loop(svc.store)) if svc.store else None
+        try:
+            yield
+        finally:
+            if sweep:
+                sweep.cancel()
+            if svc.runner:
+                await svc.runner.close()
+
+    app = FastAPI(lifespan=lifespan)
+    app.state.services = svc
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    static = Path(static_dir or DEFAULT_STATIC)
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        if request.url.path.startswith("/api"):
+            if request.headers.get("host") not in hosts:
+                return _err(403, "bad host")
+            supplied = request.headers.get("x-workbench-token", "")
+            if not supplied and _SSE_ROUTE.fullmatch(request.url.path):
+                supplied = request.query_params.get("t", "")
+            if not secrets.compare_digest(supplied.encode(), token.encode()):
+                return _err(401, "bad token")
+        return await call_next(request)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(_: Request, e: StarletteHTTPException):
+        return _err(e.status_code, str(e.detail))
+
+    @app.exception_handler(RequestValidationError)
+    async def _bad_body(_: Request, e: RequestValidationError):
+        first = e.errors()[0]
+        return _err(422, f"{'.'.join(str(x) for x in first['loc'][1:])}: {first['msg']}")
+
+    def project_path(key: str) -> Path:
+        for p in svc.store.projects():
+            if p["key"] == key:
+                return Path(p["path"])
+        raise HTTPException(404, "unknown project")
+
+    save_locks: dict[str, threading.Lock] = {}  # one per project path; entries are never dropped
+
+    def pipeline_file(project: Path, rel: str) -> tuple[Path, str]:
+        """A direct child .yaml of <project>/<agent dir>/pipelines, and that agent's dir name; else 400."""
+        root = project.resolve()
+        f = (root / rel).resolve()
+        for d in AGENT_DIRS.values():
+            if f.parent == root / d / "pipelines" and f.suffix == ".yaml":
+                return f, d
+        raise HTTPException(400, f"not a pipeline file: {rel}")
+
+    def run_row(run_id: int):
+        try:
+            return svc.store.get_run(run_id)
+        except KeyError:
+            raise HTTPException(404, "unknown run") from None
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True}
+
+    # ---- projects ----
+
+    def project_json(p: dict) -> dict:
+        return {"key": p["key"], "path": p["path"], "name": Path(p["path"]).name, "line_index": p["line_index"]}
+
+    @app.get("/api/projects")
+    def projects():
+        return [project_json(p) for p in svc.store.projects()]
+
+    @app.post("/api/projects")
+    def open_project(body: OpenProject):
+        raw = clean_path(body.path)
+        path = Path(raw).expanduser()
+        if not raw or not path.is_dir():
+            raise HTTPException(404, f"folder not found: {raw}")
+        key, _ = svc.store.add_project(path)
+        return project_json(next(p for p in svc.store.projects() if p["key"] == key))
+
+    @app.post("/api/pick-folder")
+    async def pick():
+        if not _PICKING.acquire(blocking=False):
+            raise HTTPException(409, "A folder dialog is already open.")
+        try:
+            return {"path": await asyncio.to_thread(lambda: pick_folder())}
+        except RuntimeError:
+            raise HTTPException(501, "No folder dialog on this machine. Type or paste the folder path instead.") from None
+        finally:
+            _PICKING.release()
+
+    @app.post("/api/pick-files")
+    async def pick_many():
+        if not _PICKING.acquire(blocking=False):
+            raise HTTPException(409, "A file dialog is already open.")
+        try:
+            paths = await asyncio.to_thread(lambda: pick_files())
+        except RuntimeError:
+            raise HTTPException(501, "No file dialog on this machine.") from None
+        finally:
+            _PICKING.release()
+        svc.runner.picked.update(str(Path(x).resolve()) for x in paths)
+        return {"paths": paths}
+
+    @app.get("/api/projects/{key}/pipelines")
+    def pipelines(key: str):
+        project = project_path(key)
+        ok, bad = list_pipelines(project)
+        out = []
+        for f, p in ok:
+            nos = station_numbers(p)
+            steps = []
+            for gi, item in enumerate(p.steps):
+                par = isinstance(item, Parallel)
+                for s in item.parallel if par else [item]:
+                    steps.append({
+                        "id": s.id, "no": nos[s.id], "name": s.name, "type": s.type,
+                        "agent": (s.agent or p.agent) if s.type in ("agent", "action") else None,
+                        "parallel_group": gi if par else None, "on_send_back": s.on_send_back})
+            out.append({"file": _rel(project, f), "name": p.name, "default": p.default, "agent": p.agent,
+                        "inputs": [field_json(f) for f in p.inputs], "steps": steps})
+        errors = [{"file": _rel(project, e.path), "line": e.line, "message": e.message} for e in bad]
+        return {"pipelines": out, "errors": errors}
+
+    @app.get("/api/projects/{key}/pipelines/file")
+    def pipeline_file_get(key: str, path: str):
+        project = project_path(key)
+        f, _ = pipeline_file(project, path)
+        if not f.is_file():
+            raise HTTPException(404, f"no such pipeline: {path}")
+        raw = f.read_bytes()
+        try:
+            text = raw.decode("utf-8").replace("\r\n", "\n")
+        except UnicodeDecodeError as e:  # load_pipeline's message; opening it editable would lose the bytes
+            return JSONResponse({"error": f"cannot read file: {e}", "line": None, "yaml": None}, status_code=422)
+        try:
+            p = parse_pipeline_text(text, f)
+        except PipelineError as e:
+            return JSONResponse({"error": e.message, "line": e.line, "yaml": text}, status_code=422)
+        steps = [{"parallel": [_step_json(s) for s in i.parallel]} if isinstance(i, Parallel) else _step_json(i)
+                 for i in p.steps]
+        return {"file": _rel(project.resolve(), f), "yaml": text, "etag": hashlib.sha256(raw).hexdigest(),
+                "pipeline": {"name": p.name, "default": p.default, "agent": p.agent,
+                             "inputs": [field_json(f) for f in p.inputs], "steps": steps}}
+
+    @app.put("/api/projects/{key}/pipelines")
+    def pipeline_save(key: str, body: SavePipeline):
+        project = project_path(key)
+        root = project.resolve()
+        try:
+            p = parse_pipeline_text(body.yaml, Path(body.file or "pipeline.yaml"))
+        except PipelineError as e:
+            return JSONResponse({"error": e.message, "line": e.line}, status_code=422)
+        data = body.yaml.replace("\r\n", "\n").encode("utf-8")
+        with save_locks.setdefault(str(root), threading.Lock()):
+            if body.file is not None:
+                f, d = pipeline_file(project, body.file)
+                if not f.is_file():
+                    raise HTTPException(400, f"not a pipeline file: {body.file}")
+                if d != AGENT_DIRS[p.agent]:
+                    return _err(422, "agent does not match the folder")
+                if hashlib.sha256(f.read_bytes()).hexdigest() != body.etag:
+                    return _err(409, "This file changed on disk since you opened it.")
+                _write_atomic(f, data)
+            else:
+                f, _ = pipeline_file(project, f"{AGENT_DIRS[p.agent]}/pipelines/{slugify_filename(p.name)}")
+                f.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    with open(f, "xb") as h:  # a new file: nothing to lose if this is cut short
+                        h.write(data)
+                except FileExistsError:
+                    return _err(409, f"A pipeline named {f.name} already exists.")
+        return {"file": _rel(root, f), "etag": hashlib.sha256(data).hexdigest()}
+
+    @app.get("/api/agents")
+    def agents():
+        out = []
+        for name, label in AGENT_LABELS.items():
+            prov = svc.runner.providers.get(name)
+            ok, reason = prov.available() if prov else (False, "")
+            out.append({"name": name, "label": label, "available": ok, "reason": "" if ok else reason or "not set up yet"})
+        return out
+
+    def agent_of(key: str) -> str:
+        """The project's default agent (Decision 3): seeds new pipelines; shown on home and in the sidebar."""
+        return svc.store.get_setting(f"agent:{key}", "claude-code")
+
+    @app.get("/api/projects/{key}/settings")
+    def project_settings(key: str):
+        project = project_path(key)
+        return {"agent": agent_of(key), "linked": [_folder_json(f) for f in linked_folders(svc.store, project)]}
+
+    @app.put("/api/projects/{key}/agent")
+    def set_project_agent(key: str, body: AgentChoice):
+        project_path(key)
+        svc.store.set_setting(f"agent:{key}", body.agent)
+        return {"agent": body.agent}
+
+    @app.put("/api/projects/{key}/linked")
+    def set_linked(key: str, body: FolderAccess):
+        project = project_path(key)
+        try:  # a saved folder can be changed even after it is gone from disk (set to never, say)
+            have = {f.path for f in saved(svc.store, project)}
+            raw = clean_path(body.path)
+            path = (project / Path(raw).expanduser()).resolve()
+            path = path if path in have else check_folder(project, raw)
+        except (ValueError, OSError) as e:
+            raise HTTPException(400, str(e)) from e
+        return _folder_json(set_access(svc.store, project, path, body.access))
+
+    # ---- runs ----
+
+    @app.post("/api/projects/{key}/runs")
+    async def start_run(key: str, body: StartRun):
+        project = project_path(key)
+        f = (project / body.pipeline_file).resolve()
+        if not f.is_relative_to(project.resolve()) or f.suffix != ".yaml" or not f.is_file():
+            raise HTTPException(404, f"no such pipeline: {body.pipeline_file}")
+        try:
+            rid = await svc.runner.start(project, _rel(project.resolve(), f), body.title, body.branch,
+                                         body.budget_usd, body.inputs)
+        except InputError as e:
+            return JSONResponse({"error": str(e), "field": e.field}, 422)
+        except (PipelineError, ValueError) as e:
+            raise HTTPException(400, getattr(e, "message", None) or str(e)) from e
+        return {"run_id": rid, "queue_position": svc.runner.locks.position(rid)}
+
+    @app.get("/api/runs/{run_id}")
+    async def run(run_id: int):  # on the loop, not a worker thread: the runner's state is not thread-safe
+        run_row(run_id)
+        return svc.runner.snapshot(run_id)
+
+    @app.get("/api/runs/{run_id}/events")
+    async def events(run_id: int, request: Request, after: int = 0):
+        run_row(run_id)
+        last = request.headers.get("last-event-id", "")
+        seen = int(last) if last.isdigit() else after
+
+        async def stream():
+            nonlocal seen
+            sub = svc.runner.bus.subscribe(run_id)  # before the replay read: no gap, dedupe by seq
+            try:
+                for e in svc.store.events(run_id, seen):
+                    seen = e.seq
+                    yield _sse(e)
+                async for e in sub:
+                    if e.seq > seen:
+                        seen = e.seq
+                        yield _sse(e)
+            finally:
+                await sub.aclose()
+
+        return EventSourceResponse(stream())
+
+    async def ok(coro):
+        """Runner refusals (ValueError) and a pipeline or folder that can't be opened are state conflicts: 409."""
+        try:
+            await coro
+        except _REFUSED as e:
+            raise HTTPException(409, getattr(e, "message", None) or str(e)) from e
+        return {"ok": True}
+
+    @app.post("/api/runs/{run_id}/answer")
+    async def answer(run_id: int, body: Answer):
+        run_row(run_id)
+        try:
+            await svc.runner.answer(run_id, body.ask_id, body.decision, body.note, body.values)
+        except KeyError:
+            raise HTTPException(404, "unknown ask") from None
+        except InputError as e:
+            return JSONResponse({"error": str(e), "field": e.field}, 422)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"ok": True}
+
+    @app.post("/api/runs/{run_id}/steps/{step}/messages")
+    async def message(run_id: int, step: str, body: Text):
+        run_row(run_id)
+        return await ok(svc.runner.message(run_id, step, body.text))
+
+    @app.post("/api/runs/{run_id}/steps/{step}/follow-up")
+    async def follow_up(run_id: int, step: str, body: Text):
+        run_row(run_id)
+        return await ok(svc.runner.follow_up(run_id, step, body.text))
+
+    @app.post("/api/runs/{run_id}/resume-from")
+    async def resume_from(run_id: int):
+        run_row(run_id)
+        return await ok(svc.runner.resume_from(run_id))
+
+    @app.post("/api/runs/{run_id}/again")
+    async def again(run_id: int):
+        run_row(run_id)
+        try:
+            rid = await svc.runner.run_again(run_id)
+        except _REFUSED as e:
+            raise HTTPException(409, getattr(e, "message", None) or str(e)) from e
+        return {"run_id": rid, "queue_position": svc.runner.locks.position(rid)}
+
+    @app.post("/api/runs/{run_id}/{action}")
+    async def control(run_id: int, action: str):
+        if action not in ("pause", "resume", "stop"):
+            raise HTTPException(404, "Not Found")
+        run_row(run_id)
+        return await ok(getattr(svc.runner, action)(run_id))
+
+    @app.get("/api/runs/{run_id}/audit")
+    async def audit(run_id: int):
+        run_row(run_id)
+        return audit_lines(svc.store.events(run_id), svc.runner.snapshot(run_id)["steps"])
+
+    @app.get("/api/events")
+    async def all_events():
+        async def stream():
+            sub = svc.runner.bus.subscribe_all()
+            try:
+                async for e in sub:
+                    if e.kind in _GLOBAL_KINDS:
+                        yield _sse(e)
+            finally:
+                await sub.aclose()
+
+        return EventSourceResponse(stream(), ping=15)
+
+    @app.get("/api/settings")
+    def get_settings():
+        return {"transcript_days": svc.store.get_setting(TRANSCRIPT_DAYS, 30)}
+
+    @app.put("/api/settings")
+    def put_settings(body: Settings):
+        svc.store.set_setting(TRANSCRIPT_DAYS, body.transcript_days)
+        return {"transcript_days": body.transcript_days}
+
+    @app.get("/api/projects/{key}/runs")
+    async def project_runs(key: str):
+        project = project_path(key)
+        return {"runs": [svc.runner.summary(r.id) for r in svc.store.runs(project)[:100]],
+                "storage_bytes": svc.store.storage_bytes(project),
+                "transcript_days": svc.store.get_setting(TRANSCRIPT_DAYS, 30)}
+
+    @app.get("/api/home")
+    async def home():
+        projects = svc.store.projects()
+        names = {p["path"]: Path(p["path"]).name for p in projects}
+        git = {p["path"]: any((d / ".git").exists() for d in (Path(p["path"]), *Path(p["path"]).parents))
+               for p in projects}
+        lines = []
+        for p in projects:
+            path = Path(p["path"])
+            runs = svc.store.runs(path)  # newest first
+            pick = (next((r for r in runs if r.status == "waiting"), None)
+                    or next((r for r in runs if r.status in _ACTIVE), None) or (runs[0] if runs else None))
+            ok_, _ = list_pipelines(path)
+            lines.append({"key": p["key"], "name": names[p["path"]], "path": p["path"], "line_index": p["line_index"],
+                          "git": git[p["path"]], "agent": agent_of(p["key"]),
+                          "pipelines": [{"file": _rel(path, f), "name": pl.name, "default": pl.default,
+                                         "agent": pl.agent} for f, pl in ok_],
+                          "run": svc.runner.summary(pick.id) if pick else None})
+        recent = []
+        for r in svc.store.recent_runs(10):
+            recent += [{**x, "project": names.get(r.project_path)}
+                       for x in audit_lines(svc.store.events(r.id), svc.runner.snapshot(r.id)["steps"])]
+        for p in projects:
+            tail = "" if git[p["path"]] else " (no git repository, which is fine)"
+            recent.append({"ts": p["first_opened"], "cls": "sys", "who": "Workbench", "note": None,
+                           "text": f"Opened {names[p['path']]}{tail}", "project": names[p["path"]]})
+        return {"lines": lines, "recent": sorted(recent, key=lambda x: -x["ts"])[:8]}
+
+    @app.get("/api/runs/{run_id}/steps/{step}/transcript")
+    def transcript(run_id: int, step: str):
+        run_row(run_id)
+        try:
+            return svc.store.transcript(run_id, step)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    if static.is_dir():
+        root = static.resolve()
+
+        @app.get("/{path:path}")
+        def spa(path: str):
+            if path.startswith("api/") or path == "api":
+                raise HTTPException(404)
+            f = (root / path).resolve()
+            if f.is_file() and f.is_relative_to(root):
+                return FileResponse(f)
+            return FileResponse(root / "index.html")
+
+    return app

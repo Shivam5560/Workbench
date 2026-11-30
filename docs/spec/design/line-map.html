@@ -1,0 +1,1289 @@
+<title>Line Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Albert+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a short review page around one live, clickable prototype (run view, step drawer, pipeline editor, project settings), then the decisions behind it.
+   Palette: a metro network. Porcelain ground and enamel ink; each project is a line in its own colour; signal red only for "your turn". */
+:root{
+  --pg-bg:#eceef1; --pg-panel:#ffffff; --pg-ink:#141a24; --pg-ink2:#4a5363; --pg-rule:#dde1e6; --pg-accent:#0a7fb0;
+  --font:"Albert Sans",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--pg-bg:#090b0f;--pg-panel:#12161d;--pg-ink:#e7ebf1;--pg-ink2:#a3acb9;--pg-rule:#222934;--pg-accent:#3fb0e0;color-scheme:dark}}
+:root[data-theme="dark"]{--pg-bg:#090b0f;--pg-panel:#12161d;--pg-ink:#e7ebf1;--pg-ink2:#a3acb9;--pg-rule:#222934;--pg-accent:#3fb0e0;color-scheme:dark}
+body{background:var(--pg-bg);color:var(--pg-ink);font:16px/1.55 var(--font);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 72px}
+.wrap{max-width:1312px;margin:0 auto;display:grid;gap:24px}
+.intro{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px 32px}
+h1{font-size:34px;line-height:1.1;margin:0;letter-spacing:-.025em;font-weight:700;text-wrap:balance}
+.lede{margin:8px 0 0;color:var(--pg-ink2);max-width:70ch}
+.ctl{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.seg{display:flex;gap:2px;background:var(--pg-panel);border:1px solid var(--pg-rule);border-radius:12px;padding:3px}
+.seg button{font:inherit;font-size:14px;font-weight:500;border:0;background:transparent;color:var(--pg-ink2);padding:7px 14px;border-radius:9px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--pg-ink);color:var(--pg-bg)}
+.btn{font:inherit;font-size:14px;font-weight:500;border:1px solid var(--pg-rule);background:var(--pg-panel);color:var(--pg-ink);padding:8px 16px;border-radius:12px;cursor:pointer}
+.btn:hover{border-color:var(--pg-ink2)}
+button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--pg-accent);outline-offset:2px}
+.stage{container-type:inline-size;overflow-x:auto;border-radius:18px;background:var(--pg-panel);border:1px solid var(--pg-rule)}
+.note{font-size:14px;color:var(--pg-ink2);margin:-12px 0 0}
+.sheet{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.card{background:var(--pg-panel);border:1px solid var(--pg-rule);border-radius:16px;padding:22px 24px}
+.card h2{margin:0 0 10px;font-size:19px;letter-spacing:-.01em}
+.card p{margin:0}
+.card ul{margin:0;padding-left:18px;display:grid;gap:6px}
+.card .sub{color:var(--pg-ink2);font-size:14px;margin-top:10px}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.sw div{display:grid;gap:6px;font-size:13px;color:var(--pg-ink2)}
+.sw i{height:44px;border-radius:10px;border:1px solid var(--pg-rule);display:block}
+.sw b{color:var(--pg-ink);font-weight:600;font-size:14px}
+code{font-family:var(--mono);font-size:.88em}
+[hidden]{display:none!important}
+
+/* =================================== THE MOCK =================================== */
+.mock{
+  --chrome:#dfe2e7;--tabon:#eceef1;--ground:#eceef1;--panel:#ffffff;--sunk:#f5f6f8;--ink:#141a24;--ink2:#4a5363;--ink3:#5e6775;--rule:#e2e5ea;--rule2:#cfd4db;
+  --line:#0a85b8;--linetx:#076e99;--linetint:#e3f2f9;--green:#0b9a5c;--greentx:#087a49;--orange:#f39700;
+  --red:#e5383b;--redtx:#c42326;--redtint:#fdecec;--add:#0b8a52;--del:#c9302c;--addbg:#e7f6ee;--delbg:#fdeceb;
+  --k1:#7a3fb0;--k2:#0b7a6c;--k3:#9a5b00;--brown:#9c5e31;
+  --shadow:0 12px 32px -8px rgba(20,26,36,.22),0 2px 6px rgba(20,26,36,.08);--scrim:rgba(20,26,36,.22);
+  width:100%;max-width:1280px;height:880px;margin:0 auto;position:relative;overflow:hidden;
+  font:14.5px/1.45 var(--font);color:var(--ink);background:var(--ground);display:grid;grid-template-rows:38px 1fr}
+.stage[data-mt="dark"] .mock{
+  --chrome:#05070a;--tabon:#0c0f14;--ground:#0c0f14;--panel:#141922;--sunk:#10141b;--ink:#e7ebf1;--ink2:#a9b2bf;--ink3:#8690a0;--rule:#212833;--rule2:#2e3744;
+  --line:#2fa8da;--linetx:#5cc1ea;--linetint:#10293a;--green:#2fc483;--greentx:#4fd69a;--orange:#ffb23f;
+  --red:#ff5a5f;--redtx:#ff7d81;--redtint:#3a1719;--add:#3fcf8e;--del:#ff7570;--addbg:#10291d;--delbg:#331618;
+  --k1:#c79bf2;--k2:#5fd4c3;--k3:#f0b45e;--brown:#d39463;
+  --shadow:0 14px 36px -8px rgba(0,0,0,.6),0 2px 6px rgba(0,0,0,.4);--scrim:rgba(0,0,0,.45)}
+.mock *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--rule2) transparent}
+.mock ::selection{background:var(--linetint);color:var(--ink)}
+.mock textarea,.mock input{caret-color:var(--line)}
+.mock select{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%2712%27 viewBox=%270 0 12 12%27%3E%3Cpath d=%27M3 4.5l3 3 3-3%27 fill=%27none%27 stroke=%27%238690a0%27 stroke-width=%271.6%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:30px!important}
+.mock .num{font-variant-numeric:tabular-nums}
+.mock button,.mock textarea,.mock input,.mock select{font:inherit;color:inherit}
+.mock svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+@media (prefers-reduced-motion: reduce){.mock *,.mock *::before,.mock *::after{transition:none!important;animation:none!important}}
+
+/* browser tab strip */
+.chrome{background:var(--chrome);display:flex;align-items:flex-end;gap:2px;padding:0 12px}
+.ctab{height:31px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:9px 9px 0 0;font-size:12.5px;color:var(--ink2);max-width:260px;white-space:nowrap}
+.ctab.on{background:var(--tabon);color:var(--ink)}
+.fav{width:14px;height:14px;border-radius:50%;border:3.5px solid var(--line);flex:none;position:relative;transition:border-color .3s}
+.fav.alert{border-color:var(--red)}
+.fav.alert::after{content:"";position:absolute;right:-5px;top:-5px;width:7px;height:7px;border-radius:50%;background:var(--red);box-shadow:0 0 0 2px var(--tabon)}
+.ctab .g{width:14px;height:14px;border-radius:3px;background:var(--rule2);flex:none}
+
+.app{display:grid;grid-template-columns:248px 1fr;min-height:0;position:relative}
+
+/* sidebar */
+.side{padding:18px 14px 16px;display:flex;flex-direction:column;gap:2px;min-height:0}
+.brand{display:flex;align-items:center;gap:11px;padding:2px 8px 16px}
+.brand b{font-size:15.5px;font-weight:700;letter-spacing:-.01em;display:block}
+.brand small{font-size:12.5px;color:var(--ink3)}
+.search{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:10px;background:var(--panel);color:var(--ink3);font-size:13.5px;margin-bottom:14px;border:1px solid var(--rule)}
+.search span{flex:1}
+kbd{font-family:var(--font);font-size:11.5px;color:var(--ink3);border:1px solid var(--rule2);border-bottom-width:2px;border-radius:5px;padding:0 5px;line-height:17px}
+.grp{font-size:12.5px;color:var(--ink3);padding:10px 10px 6px;font-weight:500}
+.nav{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:10px;color:var(--ink2);font-weight:500;border:0;background:transparent;width:100%;text-align:left;cursor:pointer}
+.nav.on{background:var(--panel);color:var(--ink)}
+.nav:not(.on):hover{background:color-mix(in srgb,var(--panel) 55%,transparent)}
+.nav span{flex:1}
+.nav small{font-size:12.5px;color:var(--ink3);font-weight:400}
+.bullet{width:22px;height:22px;border-radius:50%;border:3px solid var(--c,var(--line));display:grid;place-items:center;font-size:11px;font-weight:700;font-style:normal;color:var(--ink);flex:none;background:var(--panel)}
+.pill{font-size:12px;font-weight:600;border-radius:99px;padding:1px 8px;transition:opacity .25s,transform .35s cubic-bezier(.16,1,.3,1)}
+.pill.red{background:var(--redtint);color:var(--redtx)}
+.pill.off{opacity:0;transform:translateX(6px)}
+.foot{margin-top:auto;display:grid;gap:8px;padding:12px 10px 0;border-top:1px solid var(--rule);font-size:12.5px;color:var(--ink3)}
+.foot div{display:flex;align-items:center;gap:8px}
+.foot i{width:7px;height:7px;border-radius:50%;background:var(--green)}
+
+/* main + views */
+.main{padding:18px 22px 20px 8px;min-width:0;min-height:0;position:relative;display:grid}
+.view{display:grid;grid-template-rows:auto auto 1fr;gap:14px;min-height:0}
+.view.ed,.view.st{grid-template-rows:auto 1fr}
+.head{display:grid;grid-template-columns:1fr auto;gap:6px 24px;padding:0 6px}
+.crumbs{font-size:13px;color:var(--ink3);display:flex;gap:7px;align-items:center}
+.crumbs b{color:var(--ink2);font-weight:500}
+.hact{grid-row:1/3;grid-column:2;display:flex;gap:8px;align-items:center}
+.gbtn{height:34px;display:inline-flex;align-items:center;gap:7px;padding:0 13px;border-radius:10px;border:1px solid var(--rule2);background:var(--panel);font-size:13.5px;font-weight:500;cursor:pointer;transition:background .15s,transform .12s}
+.gbtn:hover{background:var(--sunk)}
+.gbtn:active{transform:translateY(1px)}
+.gbtn.p{background:var(--ink);color:var(--panel);border-color:var(--ink);font-weight:600}
+.gbtn.p:hover{opacity:.9;background:var(--ink)}
+.title{display:flex;align-items:center;gap:12px;grid-column:1}
+.title h2{margin:0;font-size:27px;font-weight:700;letter-spacing:-.028em;line-height:1.15}
+.key{font-family:var(--mono);font-size:12.5px;color:var(--ink2);background:var(--panel);border:1px solid var(--rule);border-radius:7px;padding:2px 8px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--ink2);background:var(--panel);border:1px solid var(--rule);border-radius:99px;padding:2px 10px}
+.metaline{grid-column:1/3;display:flex;align-items:center;gap:16px;font-size:13.5px;color:var(--ink2);margin-top:4px}
+.metaline span{display:inline-flex;align-items:center;gap:6px}
+.metaline .i{color:var(--ink3)}
+.status{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 12px 0 10px;border-radius:99px;font-size:13.5px;font-weight:600;background:var(--linetint);color:var(--linetx);transition:background .35s,color .35s}
+.status .lamp{width:8px;height:8px;border-radius:50%;background:currentColor}
+.status.ask{background:var(--redtint);color:var(--redtx)}
+.status.done{background:color-mix(in srgb,var(--green) 14%,transparent);color:var(--greentx)}
+.status.paused{background:var(--sunk);color:var(--ink2)}
+.status.ask .lamp,.status.done .lamp,.status.paused .lamp{animation:none}
+@keyframes lamp{50%{opacity:.3}}
+
+/* map */
+.mapcard{background:var(--panel);border-radius:18px;padding:16px 22px 4px;position:relative}
+.maphead{display:flex;align-items:center;gap:22px}
+.maphead .ln{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14.5px}
+.maphead .ln small{font-weight:400;color:var(--ink3);font-size:13px}
+.legend{display:flex;gap:16px;font-size:12.5px;color:var(--ink3);margin-left:auto}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.lg{width:22px;height:8px;border-radius:4px}
+.lg.done{background:var(--line)}
+.lg.plan{border:2.5px solid var(--line);background:var(--panel)}
+.kpis{display:flex;gap:26px;padding-left:22px;border-left:1px solid var(--rule)}
+.kpis div{display:grid;line-height:1.25}
+.kpis span{font-size:12.5px;color:var(--ink3)}
+.kpis b{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.meter{display:block;height:5px;width:132px;border-radius:3px;background:var(--sunk);overflow:hidden;margin-top:5px}
+.meter i{display:block;height:100%;background:var(--line);border-radius:3px;transition:width .6s cubic-bezier(.16,1,.3,1)}
+svg.map{width:100%;height:auto;display:block;margin-top:18px;overflow:visible}
+.tk-o{fill:none;stroke:var(--line);stroke-width:11;stroke-linecap:round;stroke-linejoin:round}
+.tk-i{fill:none;stroke:var(--panel);stroke-width:5.5;stroke-linecap:round;stroke-linejoin:round;transition:opacity .2s}
+.tk-i.flow{stroke-dasharray:5 9;animation:flow 1s linear infinite}
+.tk-d{fill:none;stroke:var(--line);stroke-width:11;stroke-linecap:round;stroke-linejoin:round;transition:stroke-dashoffset .9s cubic-bezier(.65,0,.35,1)}
+@keyframes flow{to{stroke-dashoffset:-14}}
+.rw{fill:none;stroke:var(--rule2);stroke-width:3;stroke-dasharray:1 7;stroke-linecap:round;transition:stroke .3s}
+.rw.on{stroke:var(--orange);animation:flow 1s linear infinite reverse}
+.rwl{font-size:12.5px;fill:var(--ink3);transition:fill .3s}
+.rwl.on{fill:var(--ink);font-weight:600}
+.stn{cursor:pointer;outline:none}
+.stn .c{fill:var(--panel);stroke:var(--rule2);stroke-width:3.5;transition:fill .45s,stroke .45s}
+.stn .no{font-size:11.5px;font-weight:700;fill:var(--ink3);transition:fill .3s}
+.stn.done .c{fill:var(--line);stroke:var(--line)}
+.stn.done .no{fill:#fff}
+.stn.gate .c{stroke-width:4}
+.stn.gate.done .c{fill:var(--panel);stroke:var(--ink)}
+.stn.gate.done .no{fill:var(--ink)}
+.stn.gate.wait .c{stroke:var(--ink3)}
+.stn.run .c,.stn.edit .c{stroke:var(--line);stroke-width:4}
+.stn.run .no,.stn.edit .no{fill:var(--linetx)}
+.stn.ask .c{fill:var(--red);stroke:var(--red)}
+.stn.ask .no{fill:#fff}
+.stn .halo{fill:none;stroke:var(--ink);stroke-width:2;opacity:0;transition:opacity .2s}
+.stn.sel .halo,.stn:focus-visible .halo{opacity:.85}
+.stn:hover .c{stroke-width:5}
+.stn .ring{fill:none;stroke:var(--line);stroke-width:2;opacity:0;transform-box:fill-box;transform-origin:center}
+.stn.run .ring{animation:ping 2s cubic-bezier(.16,1,.3,1) infinite}
+.stn.ask .ring{stroke:var(--red);stroke-width:3;animation:ping 1.4s cubic-bezier(.16,1,.3,1) infinite}
+@keyframes ping{from{opacity:.7;transform:scale(1)}to{opacity:0;transform:scale(2.2)}}
+.stn .n{font-size:13.5px;font-weight:600;fill:var(--ink)}
+.stn .s{font-size:12px;fill:var(--ink3);font-variant-numeric:tabular-nums}
+.stn.wait .n{fill:var(--ink2);font-weight:500}
+.stn.ask .n,.stn.ask .s{fill:var(--redtx)}
+.stn.run .s{fill:var(--linetx)}
+.tip{position:absolute;z-index:5;width:244px;background:var(--panel);border-radius:12px;box-shadow:var(--shadow);padding:12px 14px;font-size:13px;pointer-events:none;opacity:0;transform:translateY(4px);transition:opacity .15s,transform .2s cubic-bezier(.16,1,.3,1)}
+.tip.on{opacity:1;transform:none}
+.tip h6{margin:0 0 2px;font-size:14px;display:flex;align-items:center;gap:8px}
+.tip p{margin:0 0 8px;color:var(--ink3)}
+.tip dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}
+.tip dt{color:var(--ink3)}.tip dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:500}
+.tip .hintl{margin:8px 0 0;font-size:12px;color:var(--linetx);font-weight:600}
+
+/* lower */
+.low{display:grid;grid-template-columns:1fr 372px;gap:14px;min-height:0}
+.panel{background:var(--panel);border-radius:18px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.phead{display:flex;align-items:center;gap:12px;padding:14px 18px 10px}
+.phead h3{margin:0;font-size:15.5px;font-weight:700;letter-spacing:-.01em}
+.phead .live{margin-left:auto;font-size:12.5px;color:var(--ink3);display:flex;align-items:center;gap:6px}
+.phead .live i{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.filters{display:flex;gap:4px;padding:0 14px 8px;border-bottom:1px solid var(--rule)}
+.filters button,.tabs button{border:0;background:transparent;height:28px;padding:0 10px;border-radius:8px;font-size:13px;font-weight:500;color:var(--ink3);cursor:pointer;display:inline-flex;gap:7px;align-items:center;transition:background .15s,color .15s}
+.filters button:hover,.tabs button:hover{color:var(--ink)}
+.filters button[aria-pressed="true"],.tabs button[aria-pressed="true"]{background:var(--sunk);color:var(--ink)}
+.dotb{width:18px;height:18px;border-radius:50%;border:2.5px solid var(--line);font-size:9.5px;font-weight:700;font-style:normal;display:grid;place-items:center;background:var(--panel);color:var(--ink)}
+.feed{list-style:none;margin:0;padding:10px 18px 8px;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;overflow:hidden;flex:1}
+.feed li{flex:none;display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;min-height:30px;font-size:13.5px;animation:rise .45s cubic-bezier(.16,1,.3,1)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+.feed .ic{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:var(--ink3);background:var(--sunk)}
+.feed .tx{color:var(--ink2);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.feed .tx b{color:var(--ink);font-weight:500}
+.feed .tx code{font-family:var(--mono);font-size:12.5px;color:var(--ink)}
+.feed .who{font-size:12px;color:var(--ink3);text-align:right;white-space:nowrap}
+.diff{font-family:var(--mono);font-size:12px;margin-left:8px}
+.diff .a{color:var(--add)}.diff .d{color:var(--del)}
+.feed li.think .tx{font-style:italic;color:var(--ink3);white-space:normal}
+.feed li.ms{margin:6px 0}
+.feed li.ms .ic{background:var(--line);color:#fff;border-radius:50%}
+.feed li.ms .tx{color:var(--ink);font-weight:600}
+.feed li.ms.okay .ic{background:var(--green)}
+.feed li.me{grid-template-columns:1fr;justify-items:end;margin:6px 0}
+.bub{max-width:76%;padding:9px 14px;border-radius:16px 16px 5px 16px;background:var(--ink);color:var(--panel);font-size:14px}
+.bub small{display:block;font-size:11.5px;opacity:.72;margin-bottom:1px}
+.feed li.reply{grid-template-columns:24px 1fr;align-items:start;margin:4px 0 6px}
+.feed li.reply .ic{background:var(--linetint);color:var(--linetx);font-size:11px;font-weight:700}
+.rb{padding:9px 14px;border-radius:5px 16px 16px 16px;background:var(--sunk);font-size:14px;justify-self:start;max-width:84%}
+.rb small{display:block;font-size:11.5px;color:var(--ink3)}
+.typing{display:inline-flex;gap:4px;padding:12px 14px;border-radius:5px 16px 16px 16px;background:var(--sunk);justify-self:start}
+.typing span{width:6px;height:6px;border-radius:50%;background:var(--ink3);animation:lamp 1s infinite}
+.typing span:nth-child(2){animation-delay:.15s}.typing span:nth-child(3){animation-delay:.3s}
+.feed li.hide{display:none}
+
+.composer{margin:4px 12px 12px;border:1px solid var(--rule2);border-radius:14px;background:var(--panel);transition:border-color .2s,box-shadow .2s}
+.composer:focus-within{border-color:var(--line);box-shadow:0 0 0 3px var(--linetint)}
+.composer textarea{display:block;width:100%;border:0;background:transparent;resize:none;height:46px;padding:11px 14px 2px;font-size:14.5px;line-height:1.4;outline:none}
+.composer textarea::placeholder{color:var(--ink3)}
+.cbar{display:flex;align-items:center;gap:8px;padding:6px 8px 8px 10px}
+.to{display:flex;align-items:center;gap:4px;font-size:12.5px;color:var(--ink3)}
+.to button{height:26px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule);background:var(--sunk);border-radius:99px;padding:0 10px 0 4px;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer;transition:all .15s}
+.to button .dotb{border-color:var(--rule2)}
+.to button[aria-pressed="true"]{border-color:var(--line);background:var(--linetint);color:var(--linetx)}
+.to button[aria-pressed="true"] .dotb{border-color:var(--line);color:var(--linetx)}
+.cbar .hint{margin-left:auto;font-size:12px;color:var(--ink3)}
+.mock .send{height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 14px;border-radius:10px;border:0;background:var(--ink);color:var(--panel);font-weight:600;font-size:13.5px;cursor:pointer;transition:transform .12s,opacity .2s}
+.mock .send:active{transform:scale(.96)}
+.mock .send:disabled{opacity:.3;cursor:default}
+.composer.off{background:var(--sunk)}
+
+/* your turn */
+.turn{padding:2px 18px 18px;flex:1;display:flex;flex-direction:column;min-height:0}
+.empty{margin:auto 0;text-align:center;color:var(--ink2);padding:8px 10px;font-size:14px}
+.empty svg{display:block;margin:0 auto 14px}
+.empty b{display:block;color:var(--ink);font-size:16.5px;margin-bottom:4px;letter-spacing:-.01em}
+.empty .opts{display:flex;justify-content:center;gap:14px;margin-top:14px;font-size:12.5px;color:var(--ink3)}
+.empty .opts span{display:inline-flex;gap:6px;align-items:center}
+.sw2{width:26px;height:15px;border-radius:99px;background:var(--line);position:relative;display:inline-block;flex:none}
+.sw2::after{content:"";position:absolute;right:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#fff}
+.sw2.offs{background:var(--rule2)}
+.sw2.offs::after{right:auto;left:2px}
+.ask{animation:card .55s cubic-bezier(.16,1,.3,1)}
+@keyframes card{from{opacity:0;transform:translateY(14px)}}
+.askhd{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink3);margin:-4px 0 12px}
+.askhd .bullet{--c:var(--red);width:24px;height:24px}
+.askhd b{color:var(--ink);font-weight:600}
+.ask h4{margin:0 0 8px;font-size:20px;line-height:1.2;letter-spacing:-.02em}
+.ask p{margin:0 0 12px;color:var(--ink2);font-size:13.5px}
+.cmd{display:flex;align-items:flex-start;gap:10px;background:var(--sunk);border:1px solid var(--rule);border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.cmd code{flex:1;font-family:var(--mono);font-size:12.5px;line-height:1.55;word-break:normal;overflow-wrap:normal;min-width:0}
+.cmd span{color:var(--ink3);font-family:var(--mono);font-size:12.5px}
+.cmd small{display:block;font-family:var(--font);color:var(--ink3);font-size:12px;margin-top:2px}
+.facts{display:grid;gap:10px;margin:4px 0 14px}
+.fact{display:grid;grid-template-columns:64px 1fr 92px;gap:12px;align-items:center;font-size:13.5px}
+.fact span{color:var(--ink3)}
+.fact b{font-weight:600;text-align:right}
+.bar{height:6px;border-radius:3px;background:var(--sunk);overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+.ask textarea{width:100%;height:58px;border:1px solid var(--rule2);border-radius:10px;background:var(--panel);padding:9px 12px;font-size:13.5px;resize:none;margin-bottom:12px}
+.acts{display:grid;gap:8px}
+.acts.two{grid-template-columns:1fr 1fr}
+.acts button{height:38px;border-radius:10px;border:1px solid var(--rule2);background:var(--panel);font-weight:600;font-size:13.5px;cursor:pointer;transition:background .15s,transform .12s}
+.acts button:hover{background:var(--sunk)}
+.acts button.p{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.acts button.p:hover{opacity:.9;background:var(--ink)}
+.acts button:active{transform:scale(.98)}
+.small{font-size:12px;color:var(--ink3);margin:10px 0 0}
+.small code{font-family:var(--mono);font-size:11.5px}
+
+
+/* narrow windows (a tab beside the IDE): rail sidebar, Your turn first */
+@container (max-width:1180px){
+  .mock{height:auto;min-height:880px}
+  .app{grid-template-columns:64px 1fr}
+  .side{padding:16px 10px;align-items:center}
+  .side .brand{padding:2px 0 16px}
+  .side .brand div,.side .search span,.side kbd,.side .grp,.side .nav span,.side .nav small,.side .foot div:last-child{display:none}
+  .side .search{width:40px;justify-content:center;padding:0}
+  .side .nav{width:40px;justify-content:center;padding:0;position:relative}
+  .side .nav .pill{position:absolute;right:-2px;top:2px;width:10px;height:10px;padding:0;font-size:0;background:var(--red)}
+  .side .foot{border-top:0;padding:0}
+  .side .foot span{display:none}
+  .metaline{flex-wrap:wrap;gap:8px 16px}
+  .maphead{flex-wrap:wrap;gap:10px 22px}
+  .legend{margin-left:0}
+  .kpis{border-left:0;padding-left:0}
+  .low{grid-template-columns:1fr;grid-template-rows:auto 440px}
+  .low > section[aria-label="Your turn"]{order:-1}
+  .edbody,.hbody{grid-template-columns:1fr}
+  .edleft{grid-template-rows:auto 320px}
+  .audit{max-height:460px}
+  .agents{grid-template-columns:1fr}
+  .lrow{grid-template-columns:1fr auto;gap:10px 16px}
+  .lrow .mid,.lrow .stt{grid-column:1/-1}
+  .mapcard{overflow-x:auto;overflow-y:hidden;padding-top:20px}
+  svg.map{min-width:840px}
+}
+@container (max-width:760px){
+  .mapcard{overflow-x:auto;overflow-y:hidden}
+  svg.map{min-width:760px}
+  .title h2{font-size:22px}
+  .hact{grid-row:auto;grid-column:1/-1}
+  .head{grid-template-columns:1fr}
+  .runs table{min-width:560px}
+}
+
+/* toast */
+.toast{position:absolute;right:22px;top:14px;z-index:6;width:340px;background:var(--panel);border-radius:14px;box-shadow:var(--shadow);padding:12px 14px;display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;
+  transform:translateY(-130%);opacity:0;transition:transform .55s cubic-bezier(.16,1,.3,1),opacity .3s}
+.toast.on{transform:none;opacity:1}
+.toast .bullet{--c:var(--red);width:28px;height:28px}
+.toast b{display:block;font-size:13.5px}
+.toast span{font-size:12.5px;color:var(--ink3)}
+.toast button{height:30px;padding:0 12px;border-radius:9px;border:0;background:var(--red);color:#fff;font-weight:600;font-size:13px;cursor:pointer}
+
+/* step drawer */
+.drawer{position:absolute;inset:0;background:var(--panel);z-index:4;display:flex;flex-direction:column;border-radius:18px;
+  opacity:0;transform:translateY(12px);pointer-events:none;transition:opacity .25s,transform .45s cubic-bezier(.16,1,.3,1)}
+.drawer.on{opacity:1;transform:none;pointer-events:auto}
+.low > section{position:relative}
+.dhead{padding:14px 18px 8px;display:grid;grid-template-columns:auto 1fr auto;gap:4px 14px;align-items:center}
+.dhead .bullet{width:40px;height:40px;font-size:14px;border-width:4px;grid-row:1/3;grid-column:1}
+.dhead h3{grid-column:2;grid-row:1}
+.dhead .sub{grid-column:2;grid-row:2}
+.dhead h3{margin:0;font-size:21px;letter-spacing:-.02em;line-height:1.2}
+.dhead .sub{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink3);flex-wrap:wrap}
+.xbtn{grid-row:1/3;grid-column:3;width:34px;height:34px;border-radius:10px;border:1px solid var(--rule2);background:var(--panel);cursor:pointer;display:grid;place-items:center}
+.xbtn:hover{background:var(--sunk)}
+.dstats{display:flex;gap:24px;padding:2px 18px 8px;border-bottom:1px solid var(--rule)}
+.dstats div{display:grid;line-height:1.25}
+.dstats span{font-size:12.5px;color:var(--ink3)}
+.dstats b{font-size:16px;font-weight:600}
+.tabs{display:flex;gap:4px;padding:10px 16px;border-bottom:1px solid var(--rule);align-items:center}
+.tabs .rp{margin-left:auto}
+.dbody{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+.dbody .feed{justify-content:flex-start;overflow:visible;flex:none;padding-top:12px}
+.files{list-style:none;margin:0;padding:12px 22px;display:grid;gap:6px}
+.files li{display:flex;align-items:center;gap:10px;font-size:13.5px;padding:8px 10px;border-radius:10px;background:var(--sunk)}
+.files code{font-family:var(--mono);font-size:12.5px;flex:1}
+.dpre{margin:4px 22px 18px;border:1px solid var(--rule);border-radius:12px;overflow:hidden;font-family:var(--mono);font-size:12.5px;line-height:1.7}
+.dpre div{padding:0 14px;white-space:pre}
+.dpre .h{background:var(--sunk);color:var(--ink3);padding:6px 14px}
+.dpre .a{background:var(--addbg);color:var(--add)}
+.dpre .d{background:var(--delbg);color:var(--del)}
+.prompt{margin:14px 22px;padding:14px 16px;border-radius:12px;background:var(--sunk);font-size:14px;line-height:1.6}
+.prompt h5{margin:0 0 6px;font-size:12.5px;color:var(--ink3);font-weight:600}
+.gaterec{padding:18px 22px;display:grid;gap:12px}
+.gaterec div{display:grid;grid-template-columns:120px 1fr;gap:12px;font-size:14px}
+.gaterec span{color:var(--ink3)}
+
+/* pipeline editor */
+.edbody{display:grid;grid-template-columns:1fr 344px;gap:14px;min-height:0}
+.edleft{display:grid;grid-template-rows:auto 1fr;grid-template-columns:minmax(0,1fr);gap:14px;min-height:0;min-width:0}
+.edleft > *{min-width:0}
+.edbody{grid-template-columns:minmax(0,1fr) 344px}
+.toolrow{display:flex;align-items:center;gap:8px;padding:0 0 4px}
+.toolrow > span{font-size:12.5px;color:var(--ink3);margin-right:4px;white-space:nowrap}
+.add{height:30px;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;padding:0 11px;border-radius:9px;border:1px dashed var(--rule2);background:var(--panel);font-size:13px;font-weight:500;cursor:pointer;transition:border-color .15s,background .15s}
+.add:hover{border-color:var(--line);background:var(--linetint)}
+.add i{width:10px;height:10px;border-radius:50%;border:2.5px solid var(--line)}
+.add i.g{border-radius:5px;width:14px}
+.add i.c{border-color:var(--green)}
+.add i.a{border-color:var(--orange)}
+.toolrow .r{margin-left:auto;font-size:12.5px;color:var(--ink3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plus{cursor:pointer}
+.plus circle{fill:var(--panel);stroke:var(--rule2);stroke-width:1.5;transition:stroke .15s,fill .15s}
+.plus path{stroke:var(--ink3);stroke-width:1.6;stroke-linecap:round}
+.plus:hover circle{stroke:var(--line);fill:var(--linetint)}
+.plus:hover path{stroke:var(--linetx)}
+.yamlcard{display:flex;flex-direction:column;min-height:0}
+.yamlcard .phead small{color:var(--ink3);font-size:12.5px;font-family:var(--mono)}
+.yaml{flex:1;min-height:0;overflow:auto;margin:0;padding:6px 0 14px;font-family:var(--mono);font-size:12.5px;line-height:1.65;counter-reset:ln}
+.yaml .l{display:block;padding:0 18px 0 52px;position:relative;white-space:pre;transition:background .25s}
+.yaml .l::before{counter-increment:ln;content:counter(ln);position:absolute;left:0;width:36px;text-align:right;color:var(--ink3);opacity:.7}
+.yaml .l.hl{background:var(--linetint)}
+.yaml .k{color:var(--k1)}.yaml .v{color:var(--k2)}.yaml .c{color:var(--ink3);font-style:italic}.yaml .t{color:var(--k3)}
+.yaml .l.flash{animation:flash 1s ease-out}
+@keyframes flash{from{background:color-mix(in srgb,var(--line) 30%,transparent)}}
+.insp{overflow:auto}
+.insp .bd{padding:4px 18px 18px;display:grid;gap:14px}
+.fld{display:grid;gap:6px}
+.fld label,.fld .lb{font-size:12.5px;color:var(--ink3);font-weight:500}
+.fld input,.fld select,.fld textarea{height:36px;border:1px solid var(--rule2);border-radius:10px;background:var(--panel);padding:0 11px;font-size:14px;width:100%}
+.fld textarea{height:84px;padding:8px 11px;resize:none;line-height:1.45}
+.fld .mono{font-family:var(--mono);font-size:12.5px}
+.segs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--sunk);border-radius:10px;padding:3px}
+.segs button{height:30px;border:0;border-radius:8px;background:transparent;font-size:13px;font-weight:500;color:var(--ink2);cursor:pointer}
+.segs button[aria-pressed="true"]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(20,26,36,.12)}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;cursor:pointer}
+.check input{width:16px;height:16px;margin:2px 0 0;accent-color:var(--line)}
+.check small{display:block;color:var(--ink3);font-size:12.5px}
+.danger{justify-self:start;height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--rule2);background:var(--panel);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer}
+.insp .emptyi{padding:30px 18px;color:var(--ink3);text-align:center;font-size:14px}
+
+/* home: all lines */
+.view.home,.view.hist{grid-template-rows:auto 1fr}
+.sumline{grid-column:1/3;display:flex;gap:18px;font-size:13.5px;color:var(--ink2);margin-top:2px}
+.sumline b{color:var(--ink);font-weight:600}
+.sumline .r b{color:var(--redtx)}
+.lines{display:grid;gap:10px;align-content:start;overflow:auto;min-height:0}
+.lrow{display:grid;grid-template-columns:250px 1fr 290px 34px;gap:22px;align-items:center;background:var(--panel);border-radius:18px;padding:16px 18px 16px 20px;cursor:pointer;
+  border:1.5px solid transparent;transition:border-color .2s,transform .2s cubic-bezier(.16,1,.3,1)}
+.lrow:hover{border-color:var(--rule2)}
+.lrow.need{border-color:color-mix(in srgb,var(--red) 45%,transparent)}
+.lrow .who{display:flex;gap:12px;align-items:center;min-width:0}
+.lrow .who .bullet{width:34px;height:34px;font-size:14px;border-width:4px}
+.lrow .who b{display:block;font-size:16px;letter-spacing:-.01em}
+.lrow .who small{display:block;color:var(--ink3);font-size:12.5px;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lrow .mid{display:grid;gap:6px;min-width:0}
+.lrow .mid .t{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lrow .mid .t span{color:var(--ink3);font-weight:400}
+.lrow .tags{display:flex;gap:6px;flex-wrap:wrap}
+.lrow .chip{font-weight:500;font-size:12px;padding:1px 8px}
+.lrow .stt{font-size:13.5px;display:grid;gap:2px}
+.lrow .stt b{font-weight:600}
+.lrow .stt small{color:var(--ink3);font-size:12.5px}
+.lrow .stt.red b{color:var(--redtx)}
+.lrow .stt.blue b{color:var(--linetx)}
+.lrow .stt.ok b{color:var(--greentx)}
+.lrow .go{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--ink3);background:var(--sunk)}
+.lrow .sbtn{height:30px;padding:0 12px;border-radius:9px;border:1px solid var(--rule2);background:var(--panel);font-size:13px;font-weight:600;cursor:pointer;justify-self:start}
+.mini{display:block;overflow:visible}
+.mini .tk{stroke:var(--lc);stroke-width:5;stroke-linecap:round;fill:none}
+.mini .tki{stroke:var(--panel);stroke-width:2;stroke-linecap:round;fill:none}
+.mini circle{fill:var(--panel);stroke:var(--lc);stroke-width:2.2}
+.mini circle.d{fill:var(--lc)}
+.mini circle.a{fill:var(--red);stroke:var(--red)}
+.mini circle.f{fill:var(--ink);stroke:var(--ink);stroke-width:2.6}
+.mini circle.w{stroke:var(--rule2)}
+.mini circle.p{fill:none;stroke:var(--lc);stroke-width:1.5;transform-box:fill-box;transform-origin:center;animation:ping 2s cubic-bezier(.16,1,.3,1) infinite}
+.mini circle.pa{fill:none;stroke:var(--red);stroke-width:1.5;transform-box:fill-box;transform-origin:center;animation:ping 1.4s cubic-bezier(.16,1,.3,1) infinite}
+
+/* history and audit */
+.hbody{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;min-height:0}
+.runs{display:flex;flex-direction:column;min-height:0}
+.runs table{width:100%;border-collapse:collapse;font:inherit;font-size:13.5px;color:inherit}
+.mock .seg{background:var(--panel);border-color:var(--rule)}
+.mock .seg button{color:var(--ink2)}
+.mock .seg button[aria-pressed="true"]{background:var(--ink);color:var(--panel)}
+.runs th{font-size:12.5px;font-weight:500;color:var(--ink3);text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule)}
+.runs th.n,.runs td.n{text-align:right;font-variant-numeric:tabular-nums}
+.runs td:first-child{min-width:170px}
+.runs table{table-layout:auto}
+.runs td{padding:11px 10px;border-bottom:1px solid var(--rule);vertical-align:middle}
+.runs tr.r{cursor:pointer;transition:background .15s}
+.runs tr.r:hover{background:var(--sunk)}
+.runs tr.r.sel{background:var(--linetint)}
+.runs td b{font-weight:600;display:block}
+.runs td small{color:var(--ink3);font-size:12.5px}
+.runs tfoot td{color:var(--ink3);font-size:12.5px;border-bottom:0;padding-top:12px}
+.oc{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;border-radius:99px;padding:2px 9px;white-space:nowrap}
+.oc i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.oc.ok{background:color-mix(in srgb,var(--green) 13%,transparent);color:var(--greentx)}
+.oc.ask{background:var(--redtint);color:var(--redtx)}
+.oc.fail{background:var(--sunk);color:var(--ink);box-shadow:inset 0 0 0 1px var(--rule2)}
+.oc.fail i{border-radius:1px;transform:rotate(45deg);width:7px;height:7px;background:none;border:2px solid currentColor;border-width:0 2px 0 0}
+.oc.run{background:var(--linetint);color:var(--linetx)}
+.oc.stop{background:var(--sunk);color:var(--ink2)}
+.tblwrap{overflow:auto;padding:0 8px;flex:1;min-height:0}
+.audit{display:flex;flex-direction:column;min-height:0}
+.ahead{padding:16px 18px 10px;display:grid;gap:4px}
+.ahead h3{margin:0;font-size:16px;letter-spacing:-.01em}
+.ahead small{color:var(--ink3);font-size:12.5px}
+.ahead .acts{grid-template-columns:auto auto;justify-content:start;margin-top:8px}
+.ahead .acts button{height:34px;padding:0 14px}
+.tl{list-style:none;margin:0;padding:6px 18px 16px;overflow:auto;flex:1;min-height:0}
+.tl li{display:grid;grid-template-columns:62px 18px 1fr;gap:10px;position:relative;padding:0 0 14px;font-size:13.5px;animation:rise .4s cubic-bezier(.16,1,.3,1)}
+.tl li::before{content:"";position:absolute;left:77px;top:14px;bottom:-2px;width:2px;background:var(--rule)}
+.tl li:last-child::before{display:none}
+.tl time{font-size:12.5px;color:var(--ink3);font-variant-numeric:tabular-nums;padding-top:1px}
+.tl .dot{width:12px;height:12px;border-radius:50%;border:2.5px solid var(--ink3);background:var(--panel);margin-top:4px;position:relative;z-index:1}
+.tl .t-you .dot{border-color:var(--ink);background:var(--ink)}
+.tl .t-agent .dot{border-color:var(--line)}
+.tl .t-bad .dot{border-color:var(--ink);background:var(--panel);border-width:3.5px}
+.tl .who{display:block;font-size:12px;color:var(--ink3)}
+.tl q{display:block;color:var(--ink2);font-size:13px;margin-top:2px;quotes:"\201C" "\201D"}
+.store{border-top:1px solid var(--rule);padding:12px 18px;font-size:12.5px;color:var(--ink3);display:flex;justify-content:space-between}
+
+/* settings */
+.stbody{overflow:auto;display:grid;gap:14px;align-content:start;min-height:0;padding-right:2px}
+.scard{background:var(--panel);border-radius:18px;padding:18px 20px}
+.scard h3{margin:0 0 4px;font-size:16px;letter-spacing:-.01em}
+.scard > p{margin:0 0 14px;color:var(--ink2);font-size:13.5px;max-width:80ch}
+.agents{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.agent{position:relative;text-align:left;border:1.5px solid var(--rule2);border-radius:14px;background:var(--panel);padding:14px 16px;cursor:pointer;display:grid;gap:4px;transition:border-color .2s,background .2s}
+.agent:hover{border-color:var(--ink3)}
+.agent[aria-pressed="true"]{border-color:var(--line);background:var(--linetint)}
+.agent b{font-size:15px}
+.agent .det{font-size:12.5px;color:var(--ink3)}
+.agent .ok{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--greentx);font-weight:600}
+.agent .ok i{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.agent .no{color:var(--ink3)}
+.agent .no i{background:var(--rule2)}
+.agent .radio{position:absolute;right:14px;top:14px;width:18px;height:18px;border-radius:50%;border:2px solid var(--rule2)}
+.agent[aria-pressed="true"] .radio{border:5px solid var(--line)}
+.links{display:grid;gap:8px}
+.link{display:grid;grid-template-columns:28px 1fr 210px;gap:14px;align-items:center;padding:12px 14px;border-radius:12px;background:var(--sunk)}
+.link .ic{width:28px;height:28px;border-radius:8px;background:var(--panel);display:grid;place-items:center;color:var(--ink3)}
+.link b{font-family:var(--mono);font-size:13px;font-weight:500}
+.link small{display:block;color:var(--ink3);font-size:12.5px}
+.link select{height:34px;border:1px solid var(--rule2);border-radius:9px;background:var(--panel);padding:0 10px;font-size:13.5px}
+.srow{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;padding:8px 0}
+.srow small{display:block;color:var(--ink3);font-size:12.5px}
+</style>
+
+<div class="wrap">
+  <div class="intro">
+    <div>
+      <h1>Line Map</h1>
+      <p class="lede">A clickable prototype of the pipeline workbench. In the run, click any station to open that step: watch it live, replay it, or ask it a follow-up. Use the sidebar to open the pipeline editor, which writes the YAML as you build, or project settings, where you pick the agent and linked folders. All data is sample data.</p>
+    </div>
+    <div class="ctl">
+      <div class="seg" aria-label="Mock theme"><button data-mt="light" aria-pressed="true">Light</button><button data-mt="dark" aria-pressed="false">Dark</button></div>
+      <button class="btn" id="replay">Replay run</button>
+    </div>
+  </div>
+
+  <div class="stage" id="stage" data-mt="light">
+    <div class="mock">
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="i-read" viewBox="0 0 16 16"><path d="M4 1.8h5l3 3v9.4H4z"/><path d="M9 1.8v3h3M6 8h4M6 10.5h4"/></symbol>
+        <symbol id="i-edit" viewBox="0 0 16 16"><path d="M10.5 2.5l3 3-8 8H2.5v-3z"/><path d="M9 4l3 3"/></symbol>
+        <symbol id="i-add" viewBox="0 0 16 16"><path d="M4 1.8h5l3 3v9.4H4z"/><path d="M8 7.5v4M6 9.5h4"/></symbol>
+        <symbol id="i-find" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3.5 3.5"/></symbol>
+        <symbol id="i-run" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M4.5 6.5l2 1.5-2 1.5M8 10h3.5"/></symbol>
+        <symbol id="i-think" viewBox="0 0 16 16"><path d="M3 7.5a5 4.5 0 1 1 3 4.1L3 13.5l.8-2.8A4.4 4.4 0 0 1 3 7.5z"/></symbol>
+        <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></symbol>
+        <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></symbol>
+        <symbol id="i-pause" viewBox="0 0 16 16"><path d="M5.5 3v10M10.5 3v10"/></symbol>
+        <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3l8 5-8 5z"/></symbol>
+        <symbol id="i-stop" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></symbol>
+        <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.7"/><circle cx="4.5" cy="12.5" r="1.7"/><circle cx="11.5" cy="5.5" r="1.7"/><path d="M4.5 5.2v5.6M11.5 7.2c0 2.5-2.5 3-7 3.6"/></symbol>
+        <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.5"/></symbol>
+        <symbol id="i-send" viewBox="0 0 16 16"><path d="M2.5 8h10M9 4.5L12.5 8 9 11.5"/></symbol>
+        <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5V3.8C3 3.3 3.3 3 3.8 3h6.7"/></symbol>
+        <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+        <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.8 4.2c0-.6.4-1 1-1h3.4l1.5 1.6h5.5c.6 0 1 .4 1 1v6.9c0 .6-.4 1-1 1H2.8c-.6 0-1-.4-1-1z"/></symbol>
+        <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3"/></symbol>
+        <symbol id="i-map" viewBox="0 0 16 16"><path d="M1.8 11h4l4.4-6h4"/><path d="M1.8 5h3"/><circle cx="8" cy="8" r="1.9"/></symbol>
+        <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 3.5L10.5 8 6 12.5"/></symbol>
+        <symbol id="i-replay" viewBox="0 0 16 16"><path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8"/><path d="M2.6 2.2v3h3"/></symbol>
+      </svg>
+
+      <div class="chrome" aria-hidden="true">
+        <div class="ctab on"><i class="fav" data-f="fav"></i><span data-f="tabtitle">Run 27 · Workbench</span></div>
+        <div class="ctab"><i class="g"></i><span>BRK-1482 · Jira</span></div>
+        <div class="ctab"><i class="g"></i><span>Merge requests · GitLab</span></div>
+      </div>
+
+      <div class="app">
+        <aside class="side">
+          <div class="brand">
+            <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M3 20 H10 L18 10 H27" fill="none" stroke="var(--line)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 10 H10" fill="none" stroke="var(--orange)" stroke-width="5" stroke-linecap="round"/><circle cx="14" cy="15" r="5.2" fill="var(--panel)" stroke="var(--ink)" stroke-width="2.6"/></svg>
+            <div><b>Workbench</b><small>Local · this machine</small></div>
+          </div>
+          <div class="search"><svg class="i"><use href="#i-search"/></svg><span>Search</span><kbd>Ctrl</kbd><kbd>K</kbd></div>
+          <button class="nav" data-view="home" type="button"><svg class="i"><use href="#i-map"/></svg><span>All lines</span><b class="pill red off" data-f="homepill">1</b></button>
+          <div class="grp">Lines</div>
+          <button class="nav" data-view="run" data-line="b" type="button"><i class="bullet" style="--c:var(--line)">B</i><span>broker-buddy</span><b class="pill red off" data-f="navpill">Your turn</b></button>
+          <div class="nav" style="cursor:default"><i class="bullet" style="--c:var(--green)">A</i><span>ai-service</span><small>Running</small></div>
+          <div class="nav" style="cursor:default"><i class="bullet" style="--c:var(--orange)">D</i><span>docs-site</span><small>Quiet</small></div>
+          <div class="nav" style="cursor:default"><i class="bullet" style="--c:var(--brown)">P</i><span>payments-batch</span><small>New</small></div>
+          <div class="grp" style="margin-top:8px">broker-buddy</div>
+          <button class="nav" data-view="run" type="button"><svg class="i"><use href="#i-run"/></svg><span>Current run</span><small>27</small></button>
+          <button class="nav" data-view="hist" type="button"><svg class="i"><use href="#i-clock"/></svg><span>History and audit</span></button>
+          <button class="nav" data-view="ed" type="button"><svg class="i"><use href="#i-branch"/></svg><span>Pipelines</span><small>3</small></button>
+          <button class="nav" data-view="st" type="button"><svg class="i"><use href="#i-gear"/></svg><span>Project settings</span></button>
+          <div class="foot">
+            <div><i></i><span data-f="agentconn">Claude Code connected</span></div>
+            <div data-f="agentdir">Project settings from .claude/</div>
+          </div>
+        </aside>
+
+        <div class="main">
+          <div class="toast" data-f="toast" role="status"><i class="bullet">07</i><div><b></b><span></span></div><button type="button" data-f="toastbtn">Review</button></div>
+
+          <!-- ================= RUN VIEW ================= -->
+          <div class="view" data-v="run">
+            <header class="head">
+              <div class="crumbs">broker-buddy <span>/</span> Runs <span>/</span> <b>Run 27</b></div>
+              <div class="hact">
+                <button class="gbtn" data-act="pause" type="button"><svg class="i"><use data-f="pauseicon" href="#i-pause"/></svg><span data-f="pauselbl">Pause</span></button>
+                <button class="gbtn" type="button"><svg class="i"><use href="#i-stop"/></svg>Stop</button>
+              </div>
+              <div class="title"><h2>Fee cap before FX conversion</h2><span class="key">BRK-1482</span></div>
+              <div class="metaline">
+                <span class="status" data-f="status"><i class="lamp"></i><span></span></span>
+                <span><svg class="i"><use href="#i-run"/></svg><span data-f="agentname">Claude Code</span></span>
+                <span><svg class="i"><use href="#i-branch"/></svg>feature/BRK-1482-fee-cap</span>
+                <span><svg class="i"><use href="#i-clock"/></svg>Started 10:08 · <b class="num" data-f="elapsed" style="font-weight:500;color:var(--ink)"></b></span>
+              </div>
+            </header>
+
+            <section class="mapcard" aria-label="Pipeline map">
+              <div class="maphead">
+                <div class="ln"><i class="bullet" style="--c:var(--line)">B</i>Jira to MR <small>default pipeline · 11 stations</small></div>
+                <div class="legend"><span><i class="lg done"></i>Done</span><span><i class="lg plan"></i>Ahead</span></div>
+                <div class="kpis">
+                  <div><span>Cost of $5.00 budget</span><b class="num" data-f="cost"></b><span class="meter" title="The run pauses and asks you before it goes over $5.00"><i data-f="meter"></i></span></div>
+                  <div><span>Tokens</span><b class="num" data-f="tokens"></b></div>
+                  <div><span>Sent back</span><b class="num" data-f="rwn">0</b></div>
+                </div>
+              </div>
+              <svg class="map" viewBox="0 0 1000 206" role="img" aria-label="Stations of the pipeline and where the run is now">
+                <g data-f="tracks"></g>
+                <path class="rw" data-f="rw" d="M880 82 V40 Q880 16 856 16 H664 Q648 16 638 26 L606 58"/>
+                <text class="rwl" data-f="rwl" x="760" y="9" text-anchor="middle">Send back loop</text>
+                <g data-f="stns"></g>
+              </svg>
+              <div class="tip" data-f="tip"></div>
+            </section>
+
+            <div class="low">
+              <section class="panel" aria-label="What the agents are doing">
+                <div class="phead"><h3>What the agents are doing</h3><span class="live" data-f="live"><i></i><span>Live</span></span></div>
+                <div class="filters" data-f="filters"></div>
+                <ol class="feed" data-f="feed"></ol>
+                <form class="composer" data-f="composer" autocomplete="off">
+                  <textarea id="msg" rows="2" aria-label="Message to the agent"></textarea>
+                  <div class="cbar"><div class="to" data-f="to"></div><span class="hint" data-f="hint">Enter to send</span><button class="send" type="submit" data-f="send">Send <svg class="i" style="width:14px;height:14px"><use href="#i-send"/></svg></button></div>
+                </form>
+              </section>
+              <section class="panel" aria-label="Your turn">
+                <div class="phead"><h3>Your turn</h3><span class="live" data-f="turnsub">Nothing waiting</span></div>
+                <div class="turn" data-f="turn"></div>
+              </section>
+            </div>
+          </div>
+
+          <!-- ================= PIPELINE EDITOR ================= -->
+          <div class="view ed" data-v="ed" hidden>
+            <header class="head">
+              <div class="crumbs">broker-buddy <span>/</span> Pipelines <span>/</span> <b>jira-to-mr.yaml</b></div>
+              <div class="hact">
+                <span class="chip" data-f="savedstate">Saved</span>
+                <button class="gbtn" type="button" data-ed="discard">Discard changes</button>
+                <button class="gbtn p" type="button" data-ed="save">Save pipeline</button>
+              </div>
+              <div class="title"><h2>Jira to MR</h2><span class="chip">Default pipeline</span></div>
+            </header>
+            <div class="edbody">
+              <div class="edleft">
+                <section class="mapcard" aria-label="Pipeline editor map">
+                  <div class="toolrow">
+                    <span>Add a station</span>
+                    <button class="add" type="button" data-addk="agent"><i></i>Agent step</button>
+                    <button class="add" type="button" data-addk="gate"><i class="g"></i>Gate</button>
+                    <button class="add" type="button" data-addk="check"><i class="c"></i>Check</button>
+                    <button class="add" type="button" data-addk="action"><i class="a"></i>Action</button>
+                    <span class="r">Click a station to edit it · + inserts one</span>
+                  </div>
+                  <svg class="map" viewBox="0 0 1000 206" role="img" aria-label="Pipeline being edited" data-f="edmap" style="margin-top:8px"></svg>
+                </section>
+                <section class="panel yamlcard" aria-label="Generated YAML">
+                  <div class="phead"><h3>YAML</h3><small data-f="yamlpath"></small><span class="live" style="gap:10px"><span>Written as you edit</span><svg class="i"><use href="#i-copy"/></svg></span></div>
+                  <pre class="yaml" data-f="yaml"></pre>
+                </section>
+              </div>
+              <section class="panel insp" aria-label="Station settings" data-f="insp"></section>
+            </div>
+          </div>
+
+          <!-- ================= HOME: ALL LINES ================= -->
+          <div class="view home" data-v="home" hidden>
+            <header class="head">
+              
+              <div class="hact"><button class="gbtn" type="button"><svg class="i"><use href="#i-folder"/></svg>Open a folder…</button></div>
+              <div class="title"><h2>All lines</h2></div>
+              <div class="sumline" data-f="sumline"></div>
+            </header>
+            <div class="lines" data-f="lines"></div>
+          </div>
+
+          <!-- ================= HISTORY AND AUDIT ================= -->
+          <div class="view hist" data-v="hist" hidden>
+            <header class="head">
+              <div class="crumbs">broker-buddy <span>/</span> <b>History and audit</b></div>
+              <div class="hact"><div class="seg" style="padding:3px" data-f="hfilt"></div></div>
+              <div class="title"><h2>History and audit</h2></div>
+            </header>
+            <div class="hbody">
+              <section class="panel runs" aria-label="Runs">
+                <div class="tblwrap"><table><thead><tr><th>Run</th><th>Progress</th><th>Started</th><th class="n">Cost</th><th>Outcome</th></tr></thead>
+                  <tbody data-f="runrows"></tbody><tfoot><tr><td colspan="5" data-f="runfoot"></td></tr></tfoot></table></div>
+              </section>
+              <section class="panel audit" aria-label="Audit log">
+                <div class="ahead" data-f="ahead"></div>
+                <ol class="tl" data-f="tl"></ol>
+                <div class="store"><span>Storage for this project: 38 MB</span><span>Transcripts kept 30 days</span></div>
+              </section>
+            </div>
+          </div>
+
+          <!-- ================= SETTINGS ================= -->
+          <div class="view st" data-v="st" hidden>
+            <header class="head">
+              <div class="crumbs">broker-buddy <span>/</span> <b>Project settings</b></div>
+              <div class="title"><h2>Project settings</h2><span class="key">C:\code\broker-buddy</span></div>
+            </header>
+            <div class="stbody">
+              <section class="scard">
+                <h3>Agent</h3>
+                <p>The agent that runs this project's steps by default. A single step can use a different one in the pipeline editor. Pipelines are saved in the default agent's folder.</p>
+                <div class="agents" data-f="agents"></div>
+              </section>
+              <section class="scard">
+                <h3>Linked folders</h3>
+                <p>Other repos the agents may look at, such as the frontend for this backend. Found in this project's CLAUDE.md, or added by you. Each folder is asked about the first time an agent needs it, unless you allow it here.</p>
+                <div class="links" data-f="links"></div>
+                <p class="small" style="margin-top:12px">Allowed folders are passed to Claude Code as extra working directories (<code>--add-dir</code>). "Always allow" is saved in <code>.claude/settings.local.json</code>, which stays on this machine.</p>
+              </section>
+              <section class="scard">
+                <h3>When a run needs you</h3>
+                <div class="srow"><div>Change the tab title and icon<small>Shows "(1) Your turn" in the browser tab</small></div><i class="sw2"></i></div>
+                <div class="srow"><div>Play a sound<small>A short chime, once per request</small></div><i class="sw2 offs"></i></div>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <!-- step drawer -->
+        <div class="scrim" data-f="scrim"></div>
+        <aside class="drawer" data-f="drawer" aria-label="Step details" aria-hidden="true">
+          <div class="dhead">
+            <i class="bullet" data-f="dbul">06</i>
+            <h3 data-f="dtitle">Implement</h3>
+            <button class="xbtn" type="button" data-f="dclose" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+            <div class="sub" data-f="dsub"></div>
+          </div>
+          <div class="dstats" data-f="dstats"></div>
+          <div class="tabs" data-f="dtabs"></div>
+          <div class="dbody" data-f="dbody"></div>
+          <form class="composer" data-f="dcomp" autocomplete="off">
+            <textarea id="dmsg" rows="2" aria-label="Message to this step"></textarea>
+            <div class="cbar"><span class="hint" style="margin-left:0" data-f="dhint"></span><span style="flex:1"></span><button class="send" type="submit" data-f="dsend">Send <svg class="i" style="width:14px;height:14px"><use href="#i-send"/></svg></button></div>
+          </form>
+        </aside>
+      </div>
+    </div>
+  </div>
+  <p class="note">Drawn at 1280 × 880, a browser tab beside an IDE on a laptop. Try: click a station, answer the folder and command requests, change a step's agent in the editor, switch the project's agent in settings. Narrower windows collapse the sidebar to a rail and put Your turn above the transcript.</p>
+
+  <section class="sheet">
+    <div class="card">
+      <h2>Revisit any step</h2>
+      <ul>
+        <li>Click a station to open its drawer. A running step streams live; a finished one shows its transcript, files changed and prompt, and can be replayed.</li>
+        <li>Ask a finished step a follow-up: its agent session is resumed, and the run itself does not change.</li>
+        <li>Gates show who decided, when and with what note.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>Build pipelines on the map</h2>
+      <ul>
+        <li>Add agent steps, gates, checks and actions; insert between stations with +; run two steps side by side; pick where a gate sends work back.</li>
+        <li>The YAML is written as you edit, with the selected station's lines highlighted. Save writes it to the project.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>Any agent, per project</h2>
+      <ul>
+        <li>Each project picks Claude Code, Codex or GitHub Copilot, with a check that it is installed.</li>
+        <li>Any step can override it; in the sample, Code review runs on Codex.</li>
+        <li>Pipelines live in the default agent's folder: <code>.claude/</code>, <code>.codex/</code> or <code>.github/pipelines/</code>.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>Linked folders</h2>
+      <ul>
+        <li>Folders named in CLAUDE.md (such as <code>../broker-frontend</code>) are suggested automatically.</li>
+        <li>The first time an agent reaches into one, the run asks you: allow once, always allow, or don't allow. Read-only unless you choose read and write.</li>
+      </ul>
+    </div>
+    <div class="card" style="grid-column:1/-1">
+      <h2>Palette</h2>
+      <div class="sw">
+        <div><i style="background:#eceef1"></i><b>Porcelain</b>#ECEEF1 · ground</div>
+        <div><i style="background:#141a24"></i><b>Enamel ink</b>#141A24 · text</div>
+        <div><i style="background:#0a85b8"></i><b>Line sky</b>#0A85B8 · broker-buddy</div>
+        <div><i style="background:#0b9a5c"></i><b>Line green</b>#0B9A5C · ai-service, passed</div>
+        <div><i style="background:#f39700"></i><b>Line orange</b>#F39700 · docs-site</div>
+        <div><i style="background:#e5383b"></i><b>Signal red</b>#E5383B · your turn only</div>
+        <div><i style="background:#0c0f14"></i><b>Night</b>#0C0F14 · dark ground</div>
+        <div><i style="background:#141922"></i><b>Night panel</b>#141922 · dark surfaces</div>
+      </div>
+      <p class="sub">Albert Sans for everything, with tabular figures; JetBrains Mono only for commands, paths and YAML. Surfaces separate by tone; only floating things (the toast, the station card, the step drawer) cast a shadow.</p>
+    </div>
+  </section>
+</div>
+
+<script>
+(()=>{
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const AG={claude:{name:'Claude Code',dir:'.claude',det:'Reads CLAUDE.md, skills, hooks and MCP servers',ok:true},
+  codex:{name:'Codex',dir:'.codex',det:'Reads AGENTS.md and the Codex config',ok:true},
+  copilot:{name:'GitHub Copilot',dir:'.github',det:'Reads the Copilot instructions file',ok:false}};
+const BASE=[
+ {id:'fetch',no:'01',name:'Fetch ticket',kind:'agent',secs:42,cost:.06,tok:18200,st:'done',out:'Ticket and 2 attachments'},
+ {id:'docrev',no:'02',name:'Doc review',kind:'gate',secs:0,cost:0,tok:0,st:'done',out:'Approved by you at 10:12'},
+ {id:'spec',no:'03',name:'Write spec',kind:'agent',secs:318,cost:.41,tok:141000,st:'done',out:'spec.md with 3 scenarios'},
+ {id:'impact',no:'04',name:'Impact scan',kind:'agent',secs:96,cost:.12,tok:37000,st:'done',out:'4 modules touched'},
+ {id:'specrev',no:'05',name:'Spec review',kind:'gate',secs:0,cost:0,tok:0,st:'done',out:'Approved by you at 10:27'},
+ {id:'impl',no:'06',name:'Implement',kind:'agent',secs:204,cost:.38,tok:122000,st:'run',verb:'implementing',out:''},
+ {id:'tests',no:'07',name:'Write tests',kind:'agent',secs:188,cost:.29,tok:94000,st:'run',verb:'writing tests',out:''},
+ {id:'junit',no:'08',name:'Run tests',kind:'check',secs:0,cost:0,tok:0,st:'wait',verb:'running the tests',out:''},
+ {id:'review',no:'09',name:'Code review',kind:'agent',secs:0,cost:0,tok:0,st:'wait',verb:'reviewing the code',out:''},
+ {id:'signoff',no:'10',name:'Sign-off',kind:'gate',secs:0,cost:0,tok:0,st:'wait',out:''},
+ {id:'mr',no:'11',name:'Open MR',kind:'action',secs:0,cost:0,tok:0,st:'wait',verb:'opening the merge request',out:''},
+];
+const T=(ic,verb,file,extra)=>({k:'tool',ic,verb,file,...extra});
+const POOL={
+ impl:[T('read','Read','pricing/QuoteService.java'),T('read','Read','specs/fee-cap-before-fx/spec.md'),T('find','Searched for','applyFx(',{meta:'3 matches'}),
+   {k:'think',text:'The cap applies in the quote currency, before conversion (spec §2.3).'},T('add','Created','pricing/FeeCapPolicy.java',{diff:[42,0]}),
+   T('edit','Edited','pricing/QuoteService.java',{diff:[18,4]}),T('edit','Edited','fx/FxConverter.java',{diff:[6,2]})],
+ tests:[T('read','Read','QuoteServiceTest.java'),{k:'think',text:'Cover the cap boundary at exactly 250.00 EUR, and just above it.'},
+   T('add','Created','FeeCapPolicyTest.java',{diff:[88,0]}),T('edit','Edited','QuoteServiceTest.java',{diff:[31,0]})],
+ review:[T('read','Read the change','6 files',{diff:[214,37]}),{k:'think',text:'FeeCapPolicy could be package-private.'},{k:'think',text:'A test for a zero fee would make the boundary clear.'},T('check','Finished the review','',{meta:'no blocking issues'})],
+};
+const HIST={
+ fetch:[T('run','Called','jira_read BRK-1482',{meta:'Jira MCP server'}),T('add','Saved','work/BRK-1482/ticket.md',{diff:[61,0]}),T('add','Downloaded','fee-schedule.xlsx',{meta:'attachment'}),T('add','Downloaded','fx-flow.png',{meta:'attachment'}),{k:'ms',text:'Fetch ticket finished: ticket and 2 attachments',ok:1}],
+ spec:[T('read','Read','work/BRK-1482/ticket.md'),T('run','Ran','/openspec-propose fee-cap-before-fx'),{k:'think',text:'The fee schedule is in quote currency, so the cap has to apply before conversion.'},T('add','Created','specs/fee-cap-before-fx/spec.md',{diff:[96,0]}),T('add','Created','specs/fee-cap-before-fx/proposal.md',{diff:[24,0]}),{k:'ms',text:'Write spec finished: spec.md with 3 scenarios',ok:1}],
+ impact:[T('find','Searched for','applyFx(',{meta:'3 matches'}),T('read','Read','pricing/','',{meta:'12 files'}),{k:'think',text:'FxConverter, QuoteService, FeeTable and the quote screen in the frontend are affected.'},T('add','Created','work/BRK-1482/impact.md',{diff:[38,0]}),{k:'ms',text:'Impact scan finished: 4 modules touched',ok:1}],
+};
+const FILES={fetch:[['work/BRK-1482/ticket.md',61,0]],spec:[['specs/fee-cap-before-fx/spec.md',96,0],['specs/fee-cap-before-fx/proposal.md',24,0]],impact:[['work/BRK-1482/impact.md',38,0]],
+ impl:[['pricing/FeeCapPolicy.java',42,0],['pricing/QuoteService.java',18,4],['fx/FxConverter.java',6,2]],tests:[['FeeCapPolicyTest.java',88,0],['QuoteServiceTest.java',31,0]]};
+const DIFF={impl:['@@ pricing/QuoteService.java','  BigDecimal rawFee = feeTable.lookup(quote);','- BigDecimal fee = fx.convert(rawFee, quote.currency());','+ BigDecimal capped = feeCap.apply(rawFee, quote.baseCurrency());','+ BigDecimal fee = fx.convert(capped, quote.currency());','  return quote.withFee(fee);'],
+ spec:['@@ specs/fee-cap-before-fx/spec.md','+ ### Scenario: fee above the cap','+ GIVEN a quote whose fee is 310.00 EUR','+ WHEN the cap is 250.00 EUR','+ THEN the fee is capped at 250.00 EUR before conversion'],
+ tests:['@@ FeeCapPolicyTest.java','+ @Test void capsAtExactlyTheLimit() {','+   assertThat(policy.apply(eur("250.00"))).isEqualTo(eur("250.00"));','+ }']};
+// editor model (also the source of each step's agent and prompt)
+let EM=[
+ {id:'fetch',name:'Fetch ticket',kind:'agent',agent:'',prompt:'Fetch the Jira ticket and its attachments with the Jira MCP server.'},
+ {id:'docrev',name:'Doc review',kind:'gate',back:'fetch'},
+ {id:'spec',name:'Write spec',kind:'agent',agent:'',prompt:'/openspec-propose'},
+ {id:'impact',name:'Impact scan',kind:'agent',agent:'',prompt:'List the modules this change touches, including linked folders.',links:true},
+ {id:'specrev',name:'Spec review',kind:'gate',back:'spec'},
+ {id:'impl',name:'Implement',kind:'agent',agent:'',prompt:'Implement the spec. Keep changes inside the modules from the impact scan.',links:true},
+ {id:'tests',name:'Write tests',kind:'agent',agent:'',prompt:'Write unit tests for every scenario in the spec.',par:true},
+ {id:'junit',name:'Run tests',kind:'check',cmd:'mvn -q test'},
+ {id:'review',name:'Code review',kind:'agent',agent:'codex',prompt:'/code-review'},
+ {id:'signoff',name:'Sign-off',kind:'gate',back:'impl'},
+ {id:'mr',name:'Open MR',kind:'action',prompt:'Open a GitLab merge request to develop.'},
+];
+const EM0=JSON.stringify(EM);
+const BUDGET=5;
+let S,timers=[],PROJ={agent:'claude',links:{fe:'ask',ct:'read'}},ESel='impl',D=null,lastFill='';
+const by=id=>S.steps.find(s=>s.id===id);
+const emOf=id=>EM.find(n=>n.id===id)||{};
+const agentKey=id=>emOf(id).agent||PROJ.agent;
+const agentName=id=>AG[agentKey(id)].name;
+const later=(ms,fn)=>timers.push(setTimeout(()=>{if(S.paused){later(400,fn);return}fn()},ms));
+const fmtT=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const costOf=()=>S.steps.reduce((a,s)=>a+Math.round(s.cost*100)/100,0);
+const chatty=()=>S.steps.filter(s=>(s.st==='run'||s.st==='ask')&&s.kind==='agent');
+const ico=n=>`<svg class="i"><use href="#i-${n}"/></svg>`;
+
+function push(e){e.t=S.elapsed;e.id=++S.seq;S.feed.push(e);if(S.feed.length>80)S.feed.shift();render()}
+function ms(step,text,ok){push({k:'ms',step,text,ok})}
+function setSt(id,st){by(id).st=st;render()}
+function toast(no,title,sub){if(!$('[data-v=run]').hidden)return;const t=$('[data-f=toast]');$('.bullet',t).textContent=no;$('b',t).textContent=title;$('div span',t).textContent=sub;
+  t.classList.add('on');clearTimeout(S.tt);S.tt=setTimeout(()=>t.classList.remove('on'),4200)}
+
+// ---------------- run scenario ----------------
+function start(){
+  timers.forEach(clearTimeout);timers=[];
+  S={aud:[],steps:BASE.map(s=>({...s})),elapsed:1384,needs:null,feed:[],seq:0,ix:{},rr:0,paused:false,done:false,rw:false,rwn:0,target:'impl',filter:'all'};
+  $('[data-f=feed]').innerHTML='';$('[data-f=toast]').classList.remove('on');
+  [['impl',0],['tests',0],['impl',1],['impl',2],['tests',1],['impl',3]].forEach(([id,i])=>{S.feed.push({id:++S.seq,step:id,...POOL[id][i]});S.ix[id]=Math.max(S.ix[id]||0,i+1)});
+  lastFill='';render();drawTracks(true);if(D)drawDrawer(true);
+  if(PROJ.links.fe==='ask')later(4200,folderAsk);
+  else{later(3000,()=>push({step:'impl',...T('read','Read','../broker-frontend/src/quote/FeeRow.tsx',{meta:'linked folder'})}));later(7000,mvnAsk)}
+}
+function folderAsk(){S.aud.push({t:S.elapsed,text:'06 Implement asked to read ../broker-frontend'});setSt('impl','ask');S.needs={type:'folder',step:'impl',at:S.elapsed};toast('06','Implement needs you','Wants to read a linked folder');render()}
+function mvnAsk(){S.aud.push({t:S.elapsed,text:'07 Write tests asked to run mvn -q -pl pricing test'});setSt('tests','ask');S.needs={type:'perm',step:'tests',at:S.elapsed};toast('07','Write tests needs you','Asking to run a command');render()}
+function afterParallel(){
+  setSt('junit','run');
+  later(3600,()=>{const j=by('junit');j.secs=31;j.out='38 passed, 0 failed';setSt('junit','done');ms('junit','Run tests finished: 38 passed, 0 failed',1);
+    setSt('review','run');S.target='review';
+    later(6000,()=>{const r=by('review');r.secs=74;r.cost=.21;r.tok=52000;r.out='2 suggestions, nothing blocking';setSt('review','done');ms('review','Code review finished: 2 suggestions, nothing blocking');
+      S.aud.push({t:S.elapsed,text:'10 Sign-off is waiting for you'});setSt('signoff','ask');S.needs={type:'gate',step:'signoff',at:S.elapsed};toast('10','Ready for your sign-off','Tests pass and the review is done');render()})});
+}
+function finishParallel(){
+  later(3800,()=>{const i=by('impl');i.out='6 files changed, +214 −37';setSt('impl','done');ms('impl','Implement finished: 6 files changed');
+    later(2600,()=>{const t=by('tests');if(t.st!=='done'){t.out='2 test classes';setSt('tests','done');ms('tests','Write tests finished: 2 test classes')}afterParallel()})});
+}
+function act(a){
+  if(a==='pause'){S.paused=!S.paused;render();return}
+  const n=S.needs;if(!n)return;S.needs=null;$('[data-f=toast]').classList.remove('on');
+  if(n.type==='folder'){
+    setSt('impl','run');
+    if(a==='always')PROJ.links.fe='read';
+    push({k:'me',to:'06 Implement',text:a==='deny'?'Don\'t read ../broker-frontend':a==='always'?'Always allow reading ../broker-frontend':'Allowed once: read ../broker-frontend'});
+    if(a!=='deny')later(1200,()=>push({step:'impl',...T('read','Read','../broker-frontend/src/quote/FeeRow.tsx',{meta:'linked folder'})}));
+    else later(1200,()=>push({step:'impl',k:'think',text:'Without the frontend I\'ll keep the API response shape unchanged.'}));
+    later(3800,mvnAsk);renderSettings();
+  }else if(n.type==='perm'){
+    setSt('tests','run');
+    push({k:'me',to:'07 Write tests',text:a==='deny'?'Don\'t run mvn':a==='always'?'Allowed mvn for this project':'Allowed once: mvn -q -pl pricing test'});
+    if(a!=='deny')later(1700,()=>push({step:'tests',...T('run','Ran','mvn -q -pl pricing test',{meta:'9 tests passed'})}));
+    finishParallel();
+  }else if(a==='approve'){
+    const s=by('signoff');s.out='Approved by you just now';setSt('signoff','done');push({k:'me',to:'10 Sign-off',text:'Approved. Open the merge request.'});setSt('mr','run');
+    later(2800,()=>{const m=by('mr');m.secs=4;m.out='!418 opened';setSt('mr','done');S.done=true;ms('mr','Merge request !418 is open',1)});
+  }else{
+    const nt=$('#note'),note=nt?nt.value.trim():'';S.rw=true;S.rwn++;
+    push({k:'me',to:'06 Implement',text:'Sent back'+(note?': '+note:'')});
+    by('signoff').out='Sent back '+S.rwn+'×';
+    ['signoff','junit','review'].forEach(id=>by(id).st='wait');setSt('impl','run');S.target='impl';
+    later(1400,()=>push({k:'reply',step:'impl',text:note?'Got it. I\'ll make that change and send it round again.':'Got it. I\'ll work through the review notes and try again.'}));
+    later(5600,()=>{setSt('impl','done');S.rw=false;ms('impl','Implement finished again');afterParallel()});
+  }
+  render();
+}
+function send(id,text){
+  const s=by(id);if(!s)return;
+  push({k:'me',to:s.no+' '+s.name,text});push({k:'typing',step:s.id});const tid=S.seq;
+  later(1500,()=>{S.feed=S.feed.filter(e=>e.id!==tid);$$(`[data-id="${tid}"]`).forEach(x=>x.remove());
+    const r=s.st==='ask'?'Noted. I\'ll do that as soon as you answer my request.'
+      :s.st==='done'&&s.id==='spec'?'The fee schedule is set in the quote currency, so capping after conversion would let the cap drift with the exchange rate. That\'s why the spec caps first (§2.3).'
+      :s.st==='done'?`Here's what I did: ${s.out||'see the transcript above'}. Ask me about any part of it.`
+      :/zero/i.test(text)?'Good idea. I\'ll add a test for a zero fee before I finish.'
+      :'Got it. I\'ll fold that in before I finish this step.';
+    push({k:'reply',step:s.id,text:r})});
+}
+
+// ---------------- run map ----------------
+const P={fetch:[50,96],docrev:[140,96],spec:[230,96],impact:[320,96],specrev:[410,96],impl:[560,56],tests:[560,136],junit:[710,96],review:[800,96],signoff:[880,96],mr:[960,96]};
+const SEG=[['fetch','docrev','M50 96 H140'],['docrev','spec','M140 96 H230'],['spec','impact','M230 96 H320'],['impact','specrev','M320 96 H410'],
+ ['specrev','impl','M410 96 H448 Q458 96 465 89 L491 63 Q498 56 508 56 H560'],['specrev','tests','M410 96 H448 Q458 96 465 103 L491 129 Q498 136 508 136 H560'],
+ ['impl','junit','M560 56 H612 Q622 56 629 63 L655 89 Q662 96 672 96 H710'],['tests','junit','M560 136 H612 Q622 136 629 129 L655 103 Q662 96 672 96 H710'],
+ ['junit','review','M710 96 H800'],['review','signoff','M800 96 H880'],['signoff','mr','M880 96 H960']];
+function stnSVG(no,name,kind,x,y,ly,extra){const g=kind==='gate';
+  const shape=g?`<rect class="c" x="${x-19}" y="${y-14}" width="38" height="28" rx="14"/>`:`<circle class="c" cx="${x}" cy="${y}" r="14"/>`;
+  const halo=g?`<rect class="halo" x="${x-24}" y="${y-19}" width="48" height="38" rx="19"/>`:`<circle class="halo" cx="${x}" cy="${y}" r="19"/>`;
+  const ring=g?`<rect class="ring" x="${x-19}" y="${y-14}" width="38" height="28" rx="14"/>`:`<circle class="ring" cx="${x}" cy="${y}" r="14"/>`;
+  return `<g class="stn${g?' gate':''}" ${extra} tabindex="0" role="button" aria-label="${no} ${esc(name)}">${ring}${halo}${shape}
+   <text class="no" x="${x}" y="${y+4}" text-anchor="middle">${no}</text>
+   <text class="n" x="${x}" y="${ly}" text-anchor="middle">${esc(name)}</text><text class="s" x="${x}" y="${ly+16}" text-anchor="middle"></text></g>`}
+$('[data-v=run] [data-f=tracks]').innerHTML=SEG.map(([a,b,d])=>`<path class="tk-o" d="${d}"/><path class="tk-i" data-a="${a}" data-b="${b}" d="${d}"/><path class="tk-d" data-a="${a}" d="${d}"/>`).join('');
+$('[data-v=run] [data-f=stns]').innerHTML=BASE.map(s=>{const [x,y]=P[s.id];return stnSVG(s.no,s.name,s.kind,x,y,s.id==='impl'?y-40:y+40,`data-step="${s.id}"`)}).join('');
+function drawTracks(instant){$$('[data-v=run] .tk-d').forEach(p=>{const L=p.getTotalLength();p.style.strokeDasharray=L;
+  const full=by(p.dataset.a).st==='done';if(instant){p.style.transition='none';p.style.strokeDashoffset=full?0:L;p.getBoundingClientRect();p.style.transition=''}
+  else p.style.strokeDashoffset=full?0:L})}
+
+const tip=$('[data-f=tip]');
+function showTip(g){const s=by(g.dataset.step),card=$('[data-v=run] .mapcard').getBoundingClientRect(),r=g.querySelector('.c').getBoundingClientRect();
+  const z=parseFloat(getComputedStyle(document.body).zoom)||1;
+  const stL={done:'Done',run:'Working',ask:'Waiting for you',wait:'Not started'}[s.st];
+  tip.innerHTML=`<h6><i class="bullet" style="--c:${s.st==='ask'?'var(--red)':'var(--line)'}">${s.no}</i>${esc(s.name)}</h6><p>${stL}${s.out?' · '+esc(s.out):''}</p>
+   <dl>${s.kind==='agent'?`<dt>Agent</dt><dd>${agentName(s.id)}</dd>`:''}<dt>Time</dt><dd>${s.secs?fmtT(s.secs):'–'}</dd><dt>Cost</dt><dd>${s.cost?'$'+s.cost.toFixed(2):'–'}</dd><dt>Tokens</dt><dd>${s.tok?(s.tok/1000).toFixed(1)+'k':'–'}</dd></dl>
+   <p class="hintl">Click to open this step</p>`;
+  let left=(r.left-card.left)/z+r.width/z/2-122;left=Math.max(8,Math.min(left,card.width/z-252));
+  tip.style.left=left+'px';tip.style.top=((r.bottom-card.top)/z+12)+'px';tip.classList.add('on')}
+$$('[data-v=run] .stn').forEach(g=>{g.addEventListener('mouseenter',()=>showTip(g));g.addEventListener('mouseleave',()=>tip.classList.remove('on'));
+  g.addEventListener('focus',()=>showTip(g));g.addEventListener('blur',()=>tip.classList.remove('on'));
+  const open=()=>{tip.classList.remove('on');openDrawer(g.dataset.step)};
+  g.addEventListener('click',open);g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}})});
+
+// ---------------- feed items ----------------
+function item(e,inDrawer){
+  const s=e.step?by(e.step):null,who=s&&!inDrawer?`<span class="who">${s.no} ${esc(s.name)}</span>`:'';
+  const d=`data-id="${e.id}" data-step="${e.step||''}"`;
+  if(e.k==='me')return `<li class="me" ${d}><div class="bub"><small>You → ${esc(e.to)}</small>${esc(e.text)}</div></li>`;
+  if(e.k==='typing')return `<li class="reply" ${d}><span class="ic">${s.no}</span><span class="typing" aria-label="The agent is typing"><span></span><span></span><span></span></span></li>`;
+  if(e.k==='reply')return `<li class="reply" ${d}><span class="ic">${s.no}</span><div class="rb"><small>${agentName(s.id)} · ${esc(s.name)}</small>${esc(e.text)}</div></li>`;
+  if(e.k==='ms')return `<li class="ms${e.ok?' okay':''}" ${d}><span class="ic">${ico('check')}</span><span class="tx">${esc(e.text)}</span>${who}</li>`;
+  if(e.k==='think')return `<li class="think" ${d}><span class="ic">${ico('think')}</span><span class="tx">${esc(e.text)}</span>${who}</li>`;
+  const diff=e.diff?`<span class="diff"><span class="a">+${e.diff[0]}</span> <span class="d">−${e.diff[1]}</span></span>`:'';
+  return `<li ${d}><span class="ic">${ico(e.ic)}</span><span class="tx"><b>${esc(e.verb)}</b> ${e.file?`<code>${esc(e.file)}</code>`:''}${diff}${e.meta?` · ${esc(e.meta)}`:''}</span>${who}</li>`;
+}
+function syncList(ol,entries,inDrawer,cap){const have=new Set($$('li',ol).map(li=>li.dataset.id));
+  entries.forEach(e=>{if(!have.has(String(e.id)))ol.insertAdjacentHTML('beforeend',item(e,inDrawer))});
+  const keep=new Set(entries.map(e=>String(e.id)));$$('li',ol).forEach(li=>{if(!keep.has(li.dataset.id))li.remove()});
+  if(cap){const all=$$('li',ol);all.slice(0,Math.max(0,all.length-cap)).forEach(li=>li.remove())}}
+
+// ---------------- render: run ----------------
+function render(){
+  const ask=S.needs,cost=costOf();
+  $('[data-f=elapsed]').textContent=fmtT(S.elapsed);
+  $('[data-f=cost]').textContent='$'+cost.toFixed(2);
+  $('[data-f=meter]').style.width=Math.min(100,cost/BUDGET*100)+'%';
+  $('[data-f=tokens]').textContent=(S.steps.reduce((a,s)=>a+s.tok,0)/1000).toFixed(1)+'k';
+  $('[data-f=rwn]').textContent=S.rwn;
+  $('[data-f=agentname]').textContent=AG[PROJ.agent].name+(EM.some(n=>n.agent&&n.agent!==PROJ.agent)?' + '+[...new Set(EM.filter(n=>n.agent&&n.agent!==PROJ.agent).map(n=>AG[n.agent].name))].join(', '):'');
+  $('[data-f=pauselbl]').textContent=S.paused?'Resume':'Pause';$('[data-f=pauseicon]').setAttribute('href',S.paused?'#i-play':'#i-pause');
+  const runners=S.steps.filter(s=>s.st==='run'&&s.verb).map(s=>s.verb);
+  const askTxt={folder:'Your turn · an agent wants to read a linked folder',perm:'Your turn · an agent is asking to run a command',gate:'Your turn · ready for sign-off'};
+  const [cls,txt]=S.paused?['paused','Paused']:S.done?['done','Done · merge request opened']:ask?['ask',askTxt[ask.type]]:['','Agents are '+(runners.join(' and ')||'working')];
+  const st=$('[data-f=status]');st.className='status '+cls;$('span',st).textContent=txt;
+  $('[data-f=tabtitle]').textContent=ask?'(1) Your turn · Workbench':S.done?'Done · Run 27 · Workbench':'Run 27 · Workbench';
+  $('[data-f=fav]').classList.toggle('alert',!!ask);
+  $('[data-f=navpill]').classList.toggle('off',!ask);
+  const fill=S.steps.map(s=>s.st).join();if(fill!==lastFill){lastFill=fill;drawTracks(false)}
+  $$('[data-v=run] .tk-i').forEach(p=>{const a=by(p.dataset.a).st,b=by(p.dataset.b).st,fl=a==='done'&&(b==='run'||b==='ask');
+    p.classList.toggle('flow',fl);p.style.opacity=a==='done'&&!fl?0:1});
+  $('[data-f=rw]').classList.toggle('on',S.rw);$('[data-f=rwl]').classList.toggle('on',S.rw);
+  S.steps.forEach(s=>{const g=$(`[data-v=run] .stn[data-step=${s.id}]`);g.classList.remove('done','run','ask','wait','sel');g.classList.add(s.st);if(D&&D.id===s.id)g.classList.add('sel');
+    $('.s',g).textContent=s.st==='ask'?'Your turn':s.st==='run'?'Working · '+fmtT(s.secs):s.st==='done'?(s.kind==='gate'?'Approved':fmtT(s.secs)):''});
+  const live=S.steps.filter(s=>s.st==='run'||s.st==='ask');
+  const fs=['all',...new Set([...live.map(s=>s.id),...(S.filter!=='all'?[S.filter]:[])])];
+  const fkey=fs.join()+S.filter,fe=$('[data-f=filters]');
+  if(fe.dataset.v!==fkey){fe.dataset.v=fkey;fe.innerHTML=fs.map(id=>id==='all'?`<button type="button" data-filter="all" aria-pressed="${S.filter==='all'}">All steps</button>`
+    :`<button type="button" data-filter="${id}" aria-pressed="${S.filter===id}"><i class="dotb">${by(id).no}</i>${esc(by(id).name)}</button>`).join('')}
+  $('[data-f=live] span').textContent=S.paused?'Paused':S.done?'Finished':live.length?'Live':'Idle';
+  const ol=$('[data-f=feed]');syncList(ol,S.feed,false,40);
+  $$('li',ol).forEach(li=>li.classList.toggle('hide',S.filter!=='all'&&li.dataset.step!==S.filter));
+  const cs=chatty();if(!cs.find(s=>s.id===S.target)&&cs.length)S.target=cs[0].id;
+  const on=cs.length>0&&!S.paused,tgt=by(S.target);
+  const tkey=cs.map(s=>s.id).join()+S.target+on+PROJ.agent+EM.map(n=>n.agent).join(),to=$('[data-f=to]');
+  if(to.dataset.v!==tkey){to.dataset.v=tkey;to.innerHTML=on?'To '+cs.map(s=>`<button type="button" data-to="${s.id}" aria-pressed="${s.id===S.target}"><i class="dotb">${s.no}</i>${esc(s.name)}</button>`).join(''):''}
+  $('[data-f=composer]').classList.toggle('off',!on);
+  const ta=$('#msg');ta.disabled=!on;
+  ta.placeholder=on?`Message ${agentName(tgt.id)} in ${tgt.name}. For example: also cover a zero fee`:S.done?'The run is finished. Open a station to ask it about its work.':S.paused?'Resume the run to message the agents.':ask?'The run is waiting for your answer on the right.':'Nothing is running right now.';
+  $('[data-f=hint]').textContent=on?'Enter to send':'';
+  $('[data-f=send]').disabled=!on||!ta.value.trim();
+  const ts=$('[data-f=turnsub]');ts.textContent=ask?'Waiting '+fmtT(S.elapsed-ask.at):'Nothing waiting';ts.style.color=ask?'var(--redtx)':'';
+  const turn=$('[data-f=turn]'),want=ask?ask.type+PROJ.agent:S.done?'done':'none';
+  if(turn.dataset.v!==want){turn.dataset.v=want;turn.innerHTML=
+    ask&&ask.type==='folder'?`<div class="ask"><h4>Wants to read another repo</h4>
+      <div class="askhd"><i class="bullet">06</i><b>Implement</b>· linked folder</div>
+      <div class="cmd" style="align-items:center">${ico('folder')}<code>../broker-frontend<small>Named in CLAUDE.md, line 14: "The frontend lives in ../broker-frontend"</small></code></div>
+      <p>To check how the quote screen shows the capped fee. Read only: nothing in that repo will be changed.</p>
+      <div class="acts"><button type="button" class="p" data-act="once">Allow once</button><div class="acts two"><button type="button" data-act="always">Always allow</button><button type="button" data-act="deny">Don't allow</button></div></div>
+      <p class="small">"Always allow" saves it in project settings, under Linked folders.</p></div>`
+    :ask&&ask.type==='perm'?`<div class="ask"><h4>${agentName('tests')} wants to run the new tests</h4>
+      <div class="askhd"><i class="bullet">07</i><b>Write tests</b>· permission</div>
+      <div class="cmd"><span>$</span><code>mvn -q -pl pricing test -Dtest=FeeCapPolicyTest</code>${ico('copy')}</div>
+      <p>This project doesn't allow <code>mvn</code> automatically yet, so the agent stopped to ask.</p>
+      <div class="acts"><button type="button" class="p" data-act="once">Allow once</button><div class="acts two"><button type="button" data-act="always">Always allow mvn</button><button type="button" data-act="deny">Don't allow</button></div></div>
+      <p class="small">"Always allow" adds <code>Bash(mvn *)</code> to <code>.claude/settings.local.json</code>.</p></div>`
+    :ask?`<div class="ask"><h4>Happy with the code?</h4>
+      <div class="askhd"><i class="bullet">10</i><b>Sign-off</b>· gate</div>
+      <div class="facts">
+        <div class="fact"><span>Tests</span><div class="bar"><i style="width:100%;background:var(--green)"></i></div><b>38 of 38</b></div>
+        <div class="fact"><span>Changes</span><div class="bar"><i style="width:85%;background:var(--add)"></i><i style="width:15%;background:var(--del)"></i></div><b class="num">+214 −37</b></div>
+        <div class="fact"><span>Review</span><div class="bar"></div><b>2 suggestions</b></div>
+      </div>
+      <textarea id="note" aria-label="Note for the agent if you send it back" placeholder="Sending it back? Say what to change (optional)"></textarea>
+      <div class="acts two"><button type="button" class="p" data-act="approve">Approve and open MR</button><button type="button" data-act="sendback">Send back</button></div></div>`
+    :S.done?`<div class="empty"><svg width="120" height="44" viewBox="0 0 120 44" aria-hidden="true"><path d="M6 22 H114" stroke="var(--line)" stroke-width="8" stroke-linecap="round"/><circle cx="60" cy="22" r="15" fill="var(--green)"/><path d="M53 22 l5 5 l9 -10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><b>End of the line</b>Merge request !418 is open. Nothing else needs you.</div>`
+    :`<div class="empty"><svg width="120" height="44" viewBox="0 0 120 44" aria-hidden="true"><path d="M6 22 H114" stroke="var(--line)" stroke-width="8" stroke-linecap="round"/><path d="M60 22 H114" stroke="var(--panel)" stroke-width="3.5" stroke-linecap="round"/><circle cx="60" cy="22" r="11" fill="var(--panel)" stroke="var(--line)" stroke-width="4"/></svg><b>Nothing needs you right now</b>Carry on in your IDE. When an agent needs a decision, this tab's title changes and a card appears here.<div class="opts"><span><i class="sw2"></i>Tab title</span><span><i class="sw2 offs"></i>Sound</span></div></div>`}
+  if(D)drawDrawer(false);
+  renderHome();renderHist();
+}
+
+// ---------------- step drawer ----------------
+function openDrawer(id){D={id,tab:'log',rep:null};$('[data-f=drawer]').classList.add('on');$('[data-f=drawer]').setAttribute('aria-hidden','false');
+  $('[data-f=dbody]').innerHTML='';drawDrawer(true);render();setTimeout(()=>$('[data-f=dclose]').focus({preventScroll:true}),60)}
+function closeDrawer(){D=null;$('[data-f=drawer]').classList.remove('on');$('[data-f=drawer]').setAttribute('aria-hidden','true');render()}
+function stepEntries(id){const h=(HIST[id]||[]).map((e,i)=>({...e,id:'h'+id+i,step:id}));
+  const live=S.feed.filter(e=>e.step===id||(e.k==='me'&&e.to&&e.to.startsWith(by(id).no+' ')));
+  let all=[...h,...live];if(D&&D.rep!==null)all=all.slice(0,D.rep);return all}
+function drawDrawer(full){
+  const s=by(D.id),em=emOf(D.id),gate=s.kind==='gate';
+  const stL={done:'Done',run:'Live',ask:'Waiting for you',wait:'Not started'}[s.st];
+  const head=`${s.no}|${s.st}|${D.tab}|${PROJ.agent}|${em.agent}`;
+  const dr=$('[data-f=drawer]');
+  if(full||dr.dataset.h!==head){dr.dataset.h=head;
+    const b=$('[data-f=dbul]');b.textContent=s.no;b.style.setProperty('--c',s.st==='ask'?'var(--red)':'var(--line)');
+    $('[data-f=dtitle]').textContent=s.name;
+    $('[data-f=dsub]').innerHTML=`<span class="status ${s.st==='ask'?'ask':s.st==='done'?'done':s.st==='wait'?'paused':''}" style="height:24px;font-size:12.5px"><i class="lamp"></i><span>${stL}</span></span>
+      <span>${{agent:'Agent step',gate:'Gate',check:'Check',action:'Action'}[s.kind]}</span>${s.kind==='agent'?`<span>· ${agentName(s.id)}</span>`:''}${s.kind==='check'?`<span>· <code>${esc(em.cmd||'')}</code></span>`:''}`;
+    const nf=(FILES[s.id]||[]).length;
+    $('[data-f=dtabs]').innerHTML=gate?'':['log:'+(s.st==='run'||s.st==='ask'?'Live transcript':'Transcript'),'files:Files changed'+(nf?' ('+nf+')':''),'prompt:Instructions'].map(x=>{const [k,l]=x.split(':');return `<button type="button" data-dtab="${k}" aria-pressed="${D.tab===k}">${l}</button>`}).join('')
+      +(!gate&&s.st==='done'&&D.tab==='log'?`<button type="button" class="rp" data-dtab="replay">${ico('replay')}Replay</button>`:'');
+    $('[data-f=dbody]').innerHTML='';
+  }
+  $('[data-f=dstats]').innerHTML=gate?'':`<div><span>Time</span><b class="num">${s.secs?fmtT(s.secs):'–'}</b></div><div><span>Cost</span><b class="num">${s.cost?'$'+s.cost.toFixed(2):'–'}</b></div><div><span>Tokens</span><b class="num">${s.tok?(s.tok/1000).toFixed(1)+'k':'–'}</b></div><div><span>Files changed</span><b class="num">${(FILES[s.id]||[]).length||'–'}</b></div>`;
+  const body=$('[data-f=dbody]');
+  if(gate){body.innerHTML=`<div class="gaterec"><div><span>Decision</span><b>${s.st==='done'?esc(s.out):s.st==='ask'?'Waiting for you':'Not reached yet'}</b></div><div><span>Who decides</span>You (the person who started the run)</div><div><span>If sent back</span>Goes to ${esc((EM.find(n=>n.id===em.back)||{}).name||'–')}</div><div><span>Audit</span>Every decision and note is kept in the run's audit log.</div></div>`}
+  else if(D.tab==='log'){let ol=$('ol',body);if(!ol){body.innerHTML='<ol class="feed"></ol>';ol=$('ol',body)}
+    const es=stepEntries(s.id);if(!es.length&&!ol.children.length)ol.innerHTML=`<li style="display:block;color:var(--ink3);animation:none">This step hasn't started yet.</li>`;
+    else{if(ol.firstElementChild&&!ol.firstElementChild.dataset.id)ol.innerHTML='';syncList(ol,es,true,0)}
+    if(s.st==='run'||s.st==='ask')body.scrollTop=body.scrollHeight}
+  else if(D.tab==='files'){if(!body.children.length){const f=FILES[s.id]||[];
+    body.innerHTML=f.length?`<ul class="files">${f.map(([p,a,d])=>`<li>${ico('read')}<code>${esc(p)}</code><span class="diff"><span class="a">+${a}</span> <span class="d">−${d}</span></span></li>`).join('')}</ul>`
+      +(DIFF[s.id]?`<div class="dpre">${DIFF[s.id].map((l,i)=>`<div class="${i===0?'h':l[0]==='+'?'a':l[0]==='-'?'d':''}">${esc(l)}</div>`).join('')}</div>`:''):'<p style="padding:20px 22px;color:var(--ink3);margin:0">No files changed yet.</p>'}}
+  else if(D.tab==='prompt'){if(!body.children.length)body.innerHTML=`<div class="prompt"><h5>Instructions from jira-to-mr.yaml</h5>${esc(em.prompt||em.cmd||'')}</div><div class="prompt"><h5>Context the agent gets</h5>${AG[agentKey(s.id)].det}.${em.links?' Allowed linked folders: ../broker-frontend.':''}</div>`}
+  // composer
+  const c=$('[data-f=dcomp]'),ta=$('#dmsg');const can=s.kind==='agent'&&s.st!=='wait'&&!S.paused;
+  c.hidden=gate;c.classList.toggle('off',!can);ta.disabled=!can;
+  ta.placeholder=!can?(s.st==='wait'?'This step hasn\'t started yet.':'Resume the run to send messages.'):s.st==='done'?`Ask ${s.name} a follow-up. Its session is resumed; the run doesn't change.`:`Message ${agentName(s.id)} in ${s.name}`;
+  $('[data-f=dhint]').textContent=can?(s.st==='done'?'Follow-ups are kept in the audit log':'Enter to send'):'';
+  $('[data-f=dsend]').disabled=!can||!ta.value.trim();
+}
+function replay(){D.rep=0;$('[data-f=dbody]').innerHTML='';const n=stepEntries(D.id).length,save=D.rep;D.rep=0;
+  const tot=(HIST[D.id]||[]).length+S.feed.filter(e=>e.step===D.id).length;
+  const tick=()=>{if(!D||D.rep===null)return;D.rep++;drawDrawer(false);if(D.rep<tot)setTimeout(tick,380);else{D.rep=null;drawDrawer(false)}};tick()}
+
+// ---------------- pipeline editor ----------------
+function stages(){const out=[];EM.forEach(n=>{const last=out[out.length-1];if(n.par&&last&&last.length===1&&EM.indexOf(n)>0)last.push(n);else out.push([n])});return out}
+function layoutEM(){const st=stages(),N=st.length,pos={};st.forEach((g,i)=>{const x=N>1?50+i*(910/(N-1)):500;
+  if(g.length===2){pos[g[0].id]=[x,56];pos[g[1].id]=[x,136]}else pos[g[0].id]=[x,96]});return {st,pos}}
+function drawEditor(){
+  const {st,pos}=layoutEM();let segs='',plus='',stn='',loops='';
+  for(let i=0;i<st.length-1;i++)st[i].forEach(a=>st[i+1].forEach(b=>{const [x1,y1]=pos[a.id],[x2,y2]=pos[b.id],mx=(x1+x2)/2;
+    const d=y1===y2?`M${x1} ${y1} H${x2}`:`M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;segs+=`<path class="tk-o" d="${d}"/>`}));
+  for(let i=0;i<st.length-1;i++){const x=(pos[st[i][0].id][0]+pos[st[i+1][0].id][0])/2;plus+=`<g class="plus" data-ins="${i}" role="button" aria-label="Insert a station"><circle cx="${x}" cy="186" r="10"/><path d="M${x-4} 186 H${x+4} M${x} 182 V190"/></g>`}
+  EM.filter(n=>n.kind==='gate'&&n.back&&pos[n.back]).forEach(n=>{const [gx,gy]=pos[n.id],[tx,ty]=pos[n.back];
+    if(tx<gx)loops+=`<path class="rw" d="M${gx} ${gy-16} V22 Q${gx} 12 ${gx-10} 12 H${tx+10} Q${tx} 12 ${tx} 22 V${ty-16}" style="stroke:var(--ink3);opacity:.7"/>`});
+  let num=0;const alt=st.length>9;EM.forEach(n=>{num++;const [x,y]=pos[n.id];const si=st.findIndex(g=>g.includes(n));const up=y===56||(alt&&y===96&&si%2===1);n._no=String(num).padStart(2,'0');
+    stn+=stnSVG(n._no,n.name||'Untitled',n.kind,x,y,up?y-40:y+40,`data-en="${n.id}"`).replace('class="stn','class="stn edit'+(n.id===ESel?' sel':''))});
+  const svg=$('[data-f=edmap]');svg.innerHTML=loops+segs+stn+plus;
+  $$('.stn',svg).forEach(g=>{const n=EM.find(x=>x.id===g.dataset.en);$('.s',g).textContent=n.kind==='agent'?(n.agent?AG[n.agent].name:''):n.kind==='check'?'Check':n.kind==='action'?'Action':'Gate';
+    g.addEventListener('click',()=>{ESel=n.id;drawEditor();drawInsp()});g.addEventListener('keydown',e=>{if(e.key==='Enter'){ESel=n.id;drawEditor();drawInsp()}})});
+  $$('.plus',svg).forEach(p=>p.addEventListener('click',()=>{const st2=stages(),g=st2[+p.dataset.ins],last=g[g.length-1];insertAfter(last.id,'agent')}));
+  drawYAML();
+  const dirty=JSON.stringify(EM.map(({_no,...n})=>n))!==EM0;$('[data-f=savedstate]').textContent=dirty?'Unsaved changes':'Saved';$('[data-f=savedstate]').style.color=dirty?'var(--redtx)':'';
+}
+let nid=1;
+function insertAfter(id,kind){const i=EM.findIndex(n=>n.id===id);const n={id:'new'+(nid++),name:{agent:'New agent step',gate:'New gate',check:'New check',action:'New action'}[kind],kind,agent:'',prompt:'',cmd:kind==='check'?'npm test':'' ,back:kind==='gate'?EM[Math.max(0,i)].id:''};
+  EM.splice(i+1,0,n);ESel=n.id;drawEditor();drawInsp();flashSel()}
+function yid(n){return n.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||n.id}
+function drawYAML(){
+  const L=[];const add=(t,id)=>L.push([t,id]);
+  const k=s=>`<span class="k">${s}</span>`,v=s=>`<span class="v">${esc(s)}</span>`,c=s=>`<span class="c">${esc(s)}</span>`,t=s=>`<span class="t">${s}</span>`;
+  add(c('# '+AG[PROJ.agent].dir+'/pipelines/jira-to-mr.yaml'));
+  add(k('name')+': '+v('Jira to MR'));add(k('default')+': '+t('true'));
+  add(k('agent')+': '+v(PROJ.agent==='claude'?'claude-code':PROJ.agent==='copilot'?'github-copilot':'codex')+'   '+c('# project default; steps may override'));
+  add(k('steps')+':');
+  const st=stages(),ag=a=>a==='claude'?'claude-code':a==='copilot'?'github-copilot':'codex';
+  const step=(n,ind)=>{const p=' '.repeat(ind);add(p+'- '+k('id')+': '+v(yid(n)),n.id);add(p+'  '+k('name')+': '+v(n.name),n.id);add(p+'  '+k('type')+': '+t(n.kind),n.id);
+    if(n.kind==='agent'&&n.agent)add(p+'  '+k('agent')+': '+v(ag(n.agent)),n.id);
+    if((n.kind==='agent'||n.kind==='action')&&n.prompt)add(p+'  '+k('prompt')+': '+v(n.prompt),n.id);
+    if(n.kind==='agent'&&n.links)add(p+'  '+k('linked_folders')+': ['+v('broker-frontend')+']',n.id);
+    if(n.kind==='check')add(p+'  '+k('run')+': '+v(n.cmd||''),n.id);
+    if(n.kind==='gate'){add(p+'  '+k('approver')+': '+v('run-owner'),n.id);const b=EM.find(x=>x.id===n.back);if(b)add(p+'  '+k('on_send_back')+': '+v(yid(b)),n.id)}};
+  st.forEach(g=>{if(g.length===2){add('  - '+k('parallel')+':',g[0].id);g.forEach(n=>step(n,6))}else step(g[0],2)});
+  $('[data-f=yaml]').innerHTML=L.map(([h,id])=>`<span class="l${id&&id===ESel?' hl':''}" data-yid="${id||''}">${h}</span>`).join('');
+  $('[data-f=yamlpath]').textContent=AG[PROJ.agent].dir+'/pipelines/jira-to-mr.yaml';
+}
+function flashSel(){const ls=$$(`[data-yid="${ESel}"]`);ls.forEach(l=>{l.classList.remove('flash');void l.offsetWidth;l.classList.add('flash')});const y=$('[data-f=yaml]');if(ls[0])y.scrollTop=Math.max(0,ls[0].offsetTop-60)}
+function drawInsp(){
+  const n=EM.find(x=>x.id===ESel),el=$('[data-f=insp]');
+  if(!n){el.innerHTML='<div class="phead"><h3>Station</h3></div><div class="emptyi">Select a station on the map to edit it.</div>';return}
+  const i=EM.indexOf(n),others=EM.filter(x=>x!==n&&EM.indexOf(x)<i);
+  const kinds=[['agent','Agent'],['gate','Gate'],['check','Check'],['action','Action']];
+  el.innerHTML=`<div class="phead"><h3>Station ${n._no}</h3><span class="live">${esc({agent:'Agent step',gate:'Gate',check:'Check',action:'Action'}[n.kind])}</span></div><div class="bd">
+   <div class="fld"><label for="f-name">Name</label><input id="f-name" data-k="name" value="${esc(n.name)}"></div>
+   <div class="fld"><span class="lb">Type</span><div class="segs">${kinds.map(([k2,l])=>`<button type="button" data-kind="${k2}" aria-pressed="${n.kind===k2}">${l}</button>`).join('')}</div></div>
+   ${n.kind==='agent'?`<div class="fld"><label for="f-agent">Agent</label><select id="f-agent" data-k="agent">
+      <option value="">Project default (${AG[PROJ.agent].name})</option>${Object.entries(AG).map(([k2,a])=>`<option value="${k2}" ${n.agent===k2?'selected':''}>${a.name}${a.ok?'':' (not installed)'}</option>`).join('')}</select></div>`:''}
+   ${n.kind==='agent'||n.kind==='action'?`<div class="fld"><label for="f-prompt">Instructions</label><textarea id="f-prompt" data-k="prompt" placeholder="What should the agent do? A slash command like /code-review works too.">${esc(n.prompt||'')}</textarea></div>`:''}
+   ${n.kind==='check'?`<div class="fld"><label for="f-cmd">Command</label><input id="f-cmd" class="mono" data-k="cmd" value="${esc(n.cmd||'')}"><span class="lb">Passes when the command exits with 0.</span></div>`:''}
+   ${n.kind==='gate'?`<div class="fld"><label for="f-back">If you send it back, go to</label><select id="f-back" data-k="back"><option value="">Nowhere (reject ends the run)</option>${others.map(o=>`<option value="${o.id}" ${n.back===o.id?'selected':''}>${o._no} ${esc(o.name)}</option>`).join('')}</select></div>`:''}
+   ${n.kind==='agent'?`<label class="check"><input type="checkbox" data-k="links" ${n.links?'checked':''}><span>May read linked folders<small>../broker-frontend, read only. Still asks the first time unless allowed in settings.</small></span></label>`:''}
+   ${i>0?`<label class="check"><input type="checkbox" data-k="par" ${n.par?'checked':''}><span>Run at the same time as the station before<small>Both must finish before the line continues.</small></span></label>`:''}
+   <button type="button" class="danger" data-ed="del">Remove station</button></div>`;
+}
+$('[data-f=insp]').addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;const n=EM.find(x=>x.id===ESel);
+  n[k]=e.target.type==='checkbox'?e.target.checked:e.target.value;drawEditor();flashSel();if(k==='agent'||k==='par')drawInsp();render()});
+$('[data-f=insp]').addEventListener('click',e=>{const kb=e.target.closest('[data-kind]');if(kb){const n=EM.find(x=>x.id===ESel);n.kind=kb.dataset.kind;if(n.kind==='gate'&&!n.back){const i=EM.indexOf(n);n.back=i>0?EM[i-1].id:''}drawEditor();drawInsp();flashSel();return}
+  if(e.target.closest('[data-ed=del]')){const i=EM.findIndex(x=>x.id===ESel);EM.splice(i,1);EM.forEach(x=>{if(x.back===ESel)x.back=''});ESel=(EM[i]||EM[i-1]||{}).id;drawEditor();drawInsp()}});
+
+// ---------------- settings ----------------
+function renderSettings(){
+  $('[data-f=agents]').innerHTML=Object.entries(AG).map(([k,a])=>`<button type="button" class="agent" data-agent="${k}" aria-pressed="${PROJ.agent===k}"><i class="radio"></i><b>${a.name}</b><span class="det">${a.det}</span>
+    <span class="ok ${a.ok?'':'no'}"><i></i>${a.ok?'Found on this machine':'Not found on PATH'}</span></button>`).join('');
+  const L=[['fe','../broker-frontend','From CLAUDE.md, line 14: "The frontend lives in ../broker-frontend"'],['ct','../broker-contracts','Added by you · shared API contracts']];
+  $('[data-f=links]').innerHTML=L.map(([k,p,src])=>`<div class="link"><span class="ic">${ico('folder')}</span><div><b>${p}</b><small>${esc(src)}</small></div>
+    <select data-link="${k}" aria-label="Access for ${p}">${[['ask','Ask each time'],['read','Always allow, read only'],['rw','Always allow, read and write'],['no','Never allow']].map(([v,l])=>`<option value="${v}" ${PROJ.links[k]===v?'selected':''}>${l}</option>`).join('')}</select></div>`).join('')
+    +`<button type="button" class="add" style="justify-self:start;margin-top:4px">${ico('folder')}Add a folder…</button>`;
+  $('[data-f=agentconn]').textContent=AG[PROJ.agent].name+(AG[PROJ.agent].ok?' connected':' not installed');
+  $('[data-f=agentdir]').textContent='Project settings from '+AG[PROJ.agent].dir+'/';
+  $('.foot i').style.background=AG[PROJ.agent].ok?'':'var(--red)';
+}
+$('[data-f=agents]').addEventListener('click',e=>{const b=e.target.closest('[data-agent]');if(!b)return;PROJ.agent=b.dataset.agent;renderSettings();drawEditor();drawInsp();render()});
+$('[data-f=links]').addEventListener('change',e=>{const s=e.target.dataset.link;if(s){PROJ.links[s]=e.target.value}});
+
+
+// ---------------- home: all lines ----------------
+const clockS=t=>{const s=10*3600+8*60+t;return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(x=>String(x).padStart(2,'0')).join(':')};
+function mini(states,lc,W){const n=states.length,gap=(W-12)/(n-1);let tk='',c='';
+  for(let i=0;i<n-1;i++){const x1=6+i*gap,x2=x1+gap,solid=states[i]==='d'&&(states[i+1]==='d'||states[i+1]==='r'||states[i+1]==='a');
+    tk+=`<path class="tk" d="M${x1} 9 H${x2}"/>`+(solid?'':`<path class="tki" d="M${x1+4} 9 H${x2-4}"/>`)}
+  states.split('').forEach((s,i)=>{const x=6+i*gap;c+=`<circle class="${s}" cx="${x}" cy="9" r="4.2"/>`;if(s==='r')c+=`<circle class="p" cx="${x}" cy="9" r="4.2"/>`;if(s==='a')c+=`<circle class="pa" cx="${x}" cy="9" r="4.2"/>`});
+  return `<svg class="mini" width="${W}" height="18" viewBox="0 0 ${W} 18" style="--lc:${lc}" aria-hidden="true">${tk}${c}</svg>`}
+const liveStates=()=>S.steps.map(s=>({done:'d',run:'r',ask:'a',wait:'w'}[s.st])).join('');
+function linesData(){const ask=S.needs,b=S.steps.find(s=>s.st==='run');
+  const askT={folder:'wants to read a linked folder',perm:'is asking to run a command',gate:'is ready for your sign-off'};
+  return [
+   {k:'b',bul:'B',c:'var(--line)',name:'broker-buddy',path:'C:\\code\\broker-buddy',tags:[AG[PROJ.agent].name,'git','jira-to-mr'],title:'Run 27 · Fee cap before FX conversion',states:liveStates(),
+    cls:ask?'red':S.done?'ok':'blue',st:ask?'Your turn':S.done?'Finished':'Running',sub:ask?`${by(ask.step).no} ${by(ask.step).name} ${askT[ask.type]}`:S.done?'MR !418 opened':`${b?b.no+' '+b.name+' · ':''}${fmtT(S.elapsed)} so far`,need:!!ask,ord:ask?0:1,open:'run'},
+   {k:'a',bul:'A',c:'var(--green)',name:'ai-service',path:'C:\\code\\ai-service',tags:['Claude Code','git','pr-summary'],title:'Run 112 · Summarise merged PRs for the release note',states:'ddrww',cls:'blue',st:'Running',sub:'03 Draft summary · 4:12 so far',ord:1},
+   {k:'d',bul:'D',c:'var(--orange)',name:'docs-site',path:'C:\\code\\docs-site',tags:['Claude Code','git','docs-update'],title:'Run 9 · Changelog for 3.4',states:'dddd',cls:'ok',st:'Finished 2 h ago',sub:'MR !77 opened · $0.94',ord:2},
+   {k:'p',bul:'P',c:'var(--brown)',name:'payments-batch',path:'D:\\batch\\payments',tags:['Codex','no git','no pipeline yet'],title:'No runs yet',states:'',cls:'',st:'Ready',sub:'Add a pipeline to start a run',ord:3,start:true}
+  ].sort((x,y)=>x.ord-y.ord)}
+function renderHome(){if(!S)return;const L=linesData(),need=L.filter(l=>l.need).length,run=L.filter(l=>l.st==='Running').length;
+  $('[data-f=homepill]').classList.toggle('off',!need);
+  if($('[data-v=home]').hidden)return;
+  $('[data-f=sumline]').innerHTML=`${need?`<span class="r"><b>${need}</b> needs you</span>`:''}<span><b>${run}</b> running</span><span><b>${L.length}</b> lines open</span>`;
+  const key=JSON.stringify(L.map(l=>[l.k,l.states,l.st,l.sub.replace(/[\d:]+ so far/,''),l.tags[0]])),box=$('[data-f=lines]');
+  if(box.dataset.v!==key){box.dataset.v=key;box.innerHTML=L.map(l=>`<div class="lrow${l.need?' need':''}" ${l.open?`data-open="${l.open}" role="button" tabindex="0"`:'style="cursor:default"'}>
+    <div class="who"><i class="bullet" style="--c:${l.c}">${l.bul}</i><div style="min-width:0"><b>${l.name}</b><small>${esc(l.path)}</small></div></div>
+    <div class="mid"><div class="t">${esc(l.title)}</div>${l.states?mini(l.states,l.c,Math.min(330,l.states.length*30)):''}<div class="tags">${l.tags.map(t=>`<span class="chip">${esc(t)}</span>`).join('')}</div></div>
+    <div class="stt ${l.cls}"><b>${l.st}</b><small data-sub="${l.k}">${esc(l.sub)}</small>${l.start?`<button class="sbtn" type="button" data-view="ed">Create a pipeline</button>`:''}</div>
+    ${l.open?`<span class="go">${ico('chev')}</span>`:'<span></span>'}</div>`).join('')
+    +`<section class="panel" style="padding-bottom:6px"><div class="phead"><h3>Recent across all lines</h3><span class="live">Today</span></div><ol class="tl" style="overflow:visible">
+      ${[['10:27','you','You · broker-buddy','Approved 05 Spec review on run 27'],['10:19','agent','Claude Code · ai-service','03 Draft summary started on run 112'],['09:58','agent','Claude Code · ai-service','02 Collect merged PRs finished: 14 merge requests'],['08:46','agent','Claude Code · docs-site','Run 9 finished: MR !77 opened'],['08:31','sys','Workbench','Opened payments-batch (no git repository, which is fine)']]
+        .map(([t,c,w,x])=>`<li class="t-${c}" style="animation:none"><time>${t}</time><i class="dot"></i><div><span class="who">${w}</span>${x}</div></li>`).join('')}</ol></section>`}
+  else L.forEach(l=>{const e=$(`[data-sub="${l.k}"]`,box);if(e)e.textContent=l.sub})}
+
+// ---------------- history and audit ----------------
+const RUNS=[
+ {n:26,t:'Retry on 503 from pricing API',st:'dddddddfwww',when:'Yesterday 16:40',dur:'41:12',cost:2.07,oc:['fail','Failed at 08'],pl:'jira-to-mr.yaml',
+  aud:[['16:40:02','sys','Workbench','Run started from jira-to-mr.yaml'],['16:44:30','you','You','Approved 02 Doc review'],['16:58:12','you','You','Approved 05 Spec review','Retry only on 503, not on 504.'],['17:12:40','agent','Claude Code','06 Implement finished: 3 files changed'],['17:13:05','you','You','Allowed mvn for this project (07 Write tests)'],['17:20:51','bad','Workbench','08 Run tests failed: 2 of 31 tests failed in SettlementRetryTest'],['17:21:14','sys','Workbench','Run paused. Resume from 08 or stop it.']]},
+ {n:25,t:'Rounding for JPY quotes',st:'ddddddddddd',when:'Yesterday 11:05',dur:'36:50',cost:1.64,oc:['ok','MR !409'],pl:'jira-to-mr.yaml',
+  aud:[['11:05:10','sys','Workbench','Run started from jira-to-mr.yaml'],['11:09:02','you','You','Approved 02 Doc review'],['11:22:47','you','You','Approved 05 Spec review'],['11:39:30','agent','Codex','09 Code review finished: 1 suggestion'],['11:41:12','you','You','Approved 10 Sign-off'],['11:42:00','agent','Claude Code','11 Open MR finished: MR !409 opened']]},
+ {n:24,t:'Holiday calendar for settlement',st:'ddddddddddd',when:'Mon 14:20',dur:'58:03',cost:3.12,oc:['ok','MR !403'],pl:'jira-to-mr.yaml',
+  aud:[['14:20:31','sys','Workbench','Run started from jira-to-mr.yaml'],['14:51:09','you','You','Sent 10 Sign-off back to 06 Implement','Use the exchange calendar, not the bank calendar.'],['15:09:40','you','You','Approved 10 Sign-off'],['15:18:34','agent','Claude Code','11 Open MR finished: MR !403 opened']]},
+ {n:23,t:'Quote expiry banner',st:'ddwwwwwwwww',when:'Mon 09:47',dur:'6:10',cost:.38,oc:['stop','Stopped'],pl:'jira-to-mr.yaml',
+  aud:[['09:47:03','sys','Workbench','Run started from jira-to-mr.yaml'],['09:53:13','you','You','Stopped the run at 03 Write spec','Wrong ticket; this belongs to the frontend.']]},
+ {n:22,t:'FX rate cache TTL',st:'ddddddddddd',when:'Fri 15:02',dur:'29:44',cost:1.21,oc:['ok','MR !398'],pl:'jira-to-mr.yaml',
+  aud:[['15:02:44','sys','Workbench','Run started from jira-to-mr.yaml'],['15:30:01','you','You','Approved 10 Sign-off'],['15:32:28','agent','Claude Code','11 Open MR finished: MR !398 opened']]},
+];
+const AUD27=[['10:08:00','sys','Workbench','Run started from jira-to-mr.yaml'],['10:08:42','agent','Claude Code','01 Fetch ticket finished: ticket and 2 attachments'],['10:12:04','you','You','Approved 02 Doc review'],
+ ['10:17:22','agent','Claude Code','03 Write spec finished: spec.md with 3 scenarios'],['10:18:58','agent','Claude Code','04 Impact scan finished: 4 modules touched'],['10:27:38','you','You','Approved 05 Spec review','Keep FxConverter\'s public API unchanged.'],['10:27:40','sys','Workbench','Started 06 Implement and 07 Write tests in parallel']];
+let H={sel:27,filt:'all'};
+function live27(){const ask=S.needs;return {n:27,t:'Fee cap before FX conversion',st:liveStates(),when:'Today 10:08',dur:fmtT(S.elapsed),cost:costOf(),pl:'jira-to-mr.yaml',
+  oc:ask?['ask','Your turn']:S.done?['ok','MR !418']:S.paused?['stop','Paused']:['run','Running']}}
+function audit27(){const ev=[...AUD27.map(a=>({t:-1,a})),...S.aud.map(x=>({t:x.t,a:[clockS(x.t),'sys','Workbench',x.text]})),
+  ...S.feed.filter(e=>e.k==='me'||e.k==='ms').map(e=>({t:e.t,a:e.k==='me'?[clockS(e.t),'you','You',e.text+' ('+e.to+')']:[clockS(e.t),'agent',agentName(e.step),e.text]}))];
+  return ev.sort((x,y)=>x.t-y.t).map(x=>x.a)}
+function renderHist(){if(!S||$("[data-v=hist]").hidden)return;
+  const all=[live27(),...RUNS],fin=r=>r.oc[0]==='ok'||r.oc[0]==='stop';
+  const rows=all.filter(r=>H.filt==='all'||(H.filt==='fin'?fin(r):!fin(r)));
+  $('[data-f=hfilt]').innerHTML=[['all','All'],['open','Not finished'],['fin','Finished']].map(([k,l])=>`<button type="button" data-hf="${k}" aria-pressed="${H.filt===k}">${l}</button>`).join('');
+  $('[data-f=runrows]').innerHTML=rows.map(r=>`<tr class="r${H.sel===r.n?' sel':''}" data-run="${r.n}"><td><b>Run ${r.n} · ${esc(r.t)}</b></td><td>${mini(r.st,'var(--line)',92)}</td><td style="white-space:nowrap">${r.when}<br><small>${r.dur} long</small></td><td class="n">$${r.cost.toFixed(2)}</td><td><span class="oc ${r.oc[0]}"><i></i>${esc(r.oc[1])}</span></td></tr>`).join('');
+  const tot=all.reduce((a,r)=>a+Math.round(r.cost*100)/100,0);
+  $('[data-f=runfoot]').textContent=`${all.length} runs since Friday · $${tot.toFixed(2)} in total`;
+  const r=all.find(x=>x.n===H.sel)||all[0],aud=r.n===27?audit27():r.aud;
+  const acts=r.n===27?`<button type="button" class="p" data-view="run">Open run</button>`:r.oc[0]==='fail'?`<button type="button" class="p" data-resume="${r.n}">Resume from 08 Run tests</button><button type="button">Open run</button>`:r.oc[0]==='run'?`<button type="button" class="p">Open run</button>`:`<button type="button" class="p">Open run</button><button type="button">Run again</button>`;
+  const hk=r.n+'|'+r.oc[1],ah=$('[data-f=ahead]');
+  if(ah.dataset.v!==hk){ah.dataset.v=hk;ah.innerHTML=`<h3>Run ${r.n} · ${esc(r.t)}</h3><small>${r.pl} · started ${r.when} by you</small><div class="acts">${acts}</div>`}
+  const tl=$('[data-f=tl]'),tk=r.n+'|'+aud.length;
+  if(tl.dataset.v!==tk){const grow=tl.dataset.v&&tl.dataset.v.split('|')[0]===String(r.n);tl.dataset.v=tk;
+    tl.innerHTML=aud.map(([t,c,w,x,q],i)=>`<li class="t-${c}" style="${grow&&i<aud.length-1?'animation:none':''}"><time>${t==='now'?'now':t.slice(0,5)}</time><i class="dot"></i><div><span class="who">${esc(w)}</span>${esc(x)}${q?`<q>${esc(q)}</q>`:''}</div></li>`).join('');
+    tl.scrollTop=tl.scrollHeight}}
+
+// ---------------- views ----------------
+function setView(v){$$('.view').forEach(x=>x.hidden=x.dataset.v!==v);$$('.side [data-view]').forEach(b=>b.classList.toggle('on',b.dataset.view===v));if(v!=='run'&&D)closeDrawer();$('[data-f=lines]').dataset.v='';$('[data-f=tl]').dataset.v='';$('[data-f=ahead]').dataset.v='';renderHome();renderHist()}
+
+// ---------------- clocks ----------------
+setInterval(()=>{if(!S||S.paused||S.done)return;S.elapsed++;
+  S.steps.forEach(s=>{if(s.st==='run'){s.secs++;if(s.kind==='agent'){s.cost+=.0023;s.tok+=610}}});render()},1000);
+setInterval(()=>{if(!S||S.paused)return;const run=S.steps.filter(s=>s.st==='run'&&POOL[s.id]&&(S.ix[s.id]||0)<POOL[s.id].length);if(!run.length)return;
+  const s=run[S.rr++%run.length],i=(S.ix[s.id]=(S.ix[s.id]||0)+1)-1;push({step:s.id,...POOL[s.id][i]})},1900);
+
+// ---------------- events ----------------
+document.addEventListener('click',e=>{
+  const a=e.target.closest('[data-act]');if(a){act(a.dataset.act==='once'?'allow':a.dataset.act);return}
+  const t=e.target.closest('[data-to]');if(t){S.target=t.dataset.to;render();$('#msg').focus();return}
+  const f=e.target.closest('[data-filter]');if(f){S.filter=f.dataset.filter;render();return}
+  const v=e.target.closest('[data-view]');if(v){setView(v.dataset.view);return}
+  const o=e.target.closest('[data-open]');if(o){setView(o.dataset.open);return}
+  const hr=e.target.closest('[data-run]');if(hr){H.sel=+hr.dataset.run;renderHist();return}
+  const hf=e.target.closest('[data-hf]');if(hf){H.filt=hf.dataset.hf;renderHist();return}
+  const rs=e.target.closest('[data-resume]');if(rs){const r=RUNS.find(x=>x.n==rs.dataset.resume);r.oc=['run','Running from 08'];r.st='dddddddrwww';r.aud.push(['now','you','You','Resumed the run from 08 Run tests']);renderHist();return}
+  const dt=e.target.closest('[data-dtab]');if(dt){if(dt.dataset.dtab==='replay')replay();else{D.tab=dt.dataset.dtab;D.rep=null;drawDrawer(true)}return}
+  const ak=e.target.closest('[data-addk]');if(ak){insertAfter(ESel||EM[EM.length-1].id,ak.dataset.addk);return}
+  const ed=e.target.closest('[data-ed]');if(ed&&ed.dataset.ed==='discard'){EM=JSON.parse(EM0);ESel='impl';drawEditor();drawInsp();render();return}
+  if(ed&&ed.dataset.ed==='save'){$('[data-f=savedstate]').textContent='Saved to '+AG[PROJ.agent].dir+'/pipelines/';$('[data-f=savedstate]').style.color='var(--greentx)';return}
+  if(e.target.closest('[data-f=dclose]')){closeDrawer();return}
+  if(e.target.closest('[data-f=toastbtn]')){$('[data-f=toast]').classList.remove('on');setView('run')}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&D)closeDrawer()});
+$('[data-f=composer]').addEventListener('submit',e=>{e.preventDefault();const ta=$('#msg'),v=ta.value.trim();if(!v)return;ta.value='';send(S.target,v)});
+$('[data-f=dcomp]').addEventListener('submit',e=>{e.preventDefault();const ta=$('#dmsg'),v=ta.value.trim();if(!v||!D)return;ta.value='';D.tab='log';send(D.id,v);drawDrawer(true)});
+$('#msg').addEventListener('input',()=>{$('[data-f=send]').disabled=!$('#msg').value.trim()});
+$('#dmsg').addEventListener('input',()=>{$('[data-f=dsend]').disabled=!$('#dmsg').value.trim()});
+[['#msg','[data-f=composer]'],['#dmsg','[data-f=dcomp]']].forEach(([ta,f])=>$(ta).addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$(f).requestSubmit()}}));
+$('#replay').addEventListener('click',start);
+function setMT(v){$('#stage').dataset.mt=v;$$('button[data-mt]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.mt===v))}
+$$('button[data-mt]').forEach(b=>b.addEventListener('click',()=>setMT(b.dataset.mt)));
+const rt=document.documentElement.dataset.theme;setMT(rt||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+$('[data-v=run] .low > section').appendChild($('[data-f=drawer]'));$('[data-f=scrim]').remove();
+setView('run');renderSettings();start();drawEditor();drawInsp();
+})();
+</script>

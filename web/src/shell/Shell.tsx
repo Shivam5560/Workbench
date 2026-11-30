@@ -1,0 +1,120 @@
+import type { ReactNode } from "react"
+import type { AgentInfo } from "../editor/Inspector"
+import type { Conn } from "../home/useHome"
+import { useState } from "react"
+import { AGENT_LABEL, type AgentName } from "../editor/model"
+import { alertsOn, askNotifyPermission, setAlertsOn } from "./alerts"
+import { nextTheme, savedTheme, setTheme, THEME_LABEL, type Theme } from "./theme"
+import "./shell.css"
+
+const THEME_ICON: Record<Theme, ReactNode> = {
+  system: <><rect x="1.8" y="2.6" width="12.4" height="8.6" rx="1.4" /><path d="M5.5 13.6h5M8 11.2v2.4" /></>,
+  light: <><circle cx="8" cy="8" r="2.8" /><path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M3.5 12.5l1.1-1.1M11.4 4.6l1.1-1.1" /></>,
+  dark: <path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z" />,
+}
+
+export const LINE_NAMES = ["sky", "green", "orange", "brown"] as const
+export type LineName = (typeof LINE_NAMES)[number]
+export const lineName = (lineIndex: number): LineName => LINE_NAMES[lineIndex % LINE_NAMES.length]
+
+export type Line = { key: string; name: string; lineIndex: number; yourTurn?: boolean }
+export type View = "home" | "run" | "hist" | "ed" | "st"
+export type Place = { view: View; key?: string; run?: number } // `run`: open that run, not the line's current one
+
+const ICONS: Record<string, ReactNode> = {
+  search: <><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5l3 3" /></>,
+  map: <><path d="M1.8 11h4l4.4-6h4" /><path d="M1.8 5h3" /><circle cx="8" cy="8" r="1.9" /></>,
+  run: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M4.5 6.5l2 1.5-2 1.5M8 10h3.5" /></>,
+  clock: <><circle cx="8" cy="8" r="6" /><path d="M8 4.8V8l2.2 1.5" /></>,
+  branch: <><circle cx="4.5" cy="3.5" r="1.7" /><circle cx="4.5" cy="12.5" r="1.7" /><circle cx="11.5" cy="5.5" r="1.7" /><path d="M4.5 5.2v5.6M11.5 7.2c0 2.5-2.5 3-7 3.6" /></>,
+  gear: <><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3" /></>,
+}
+export const Icon = ({ name }: { name: keyof typeof ICONS }) => (
+  <svg className="i" viewBox="0 0 16 16" aria-hidden="true">{ICONS[name]}</svg>
+)
+
+const PROJECT_NAV: { view: View; icon: string; label: string }[] = [
+  { view: "run", icon: "run", label: "Current run" },
+  { view: "hist", icon: "clock", label: "History and audit" },
+  { view: "ed", icon: "branch", label: "Pipelines" },
+  { view: "st", icon: "gear", label: "Project settings" },
+]
+
+// The sidebar's connection line: Workbench itself first, then Claude Code. In the rail only the dot shows.
+export function ShellFoot({ conn, agents, agent = "claude-code" }: { conn: Conn; agents: AgentInfo[] | null; agent?: AgentName }) {
+  const a = agents?.find(x => x.name === agent)
+  const text = conn === "reconnecting" ? "Reconnecting…"
+    : conn === "offline" ? "Can't reach Workbench. Is it still running in your terminal?"
+    : conn === "stale" ? "Workbench restarted. Use the new tab or the link in your terminal."
+    : !agents ? null : a?.available ? `${a.label} connected` : `${a?.label ?? AGENT_LABEL[agent]} not found`
+  const [on, setOn] = useState(alertsOn)
+  const toggle = () => {
+    if (on && askNotifyPermission()) return // alerts start on; the first click grants the browser permission instead of muting
+    setAlertsOn(!on); setOn(!on)
+  }
+  const mute = on ? "Alerts on" : "Alerts muted"
+  const [theme, setThemeState] = useState(savedTheme)
+  const themeLabel = `Theme: ${THEME_LABEL[theme]}`
+  const cycle = () => { const t = nextTheme(theme); setTheme(t); setThemeState(t) }
+  return <>
+    {text && <div role="status" aria-label={text} title={text}><i className={conn === "live" && a?.available ? "" : "off"} aria-hidden="true" /><span>{text}</span></div>}
+    <button type="button" aria-pressed={on} aria-label={mute} title={mute} onClick={toggle}><i className={on ? "" : "off"} aria-hidden="true" /><span>{mute}</span></button>
+    <button type="button" className="theme" aria-label={themeLabel} title={`${themeLabel}. Click to change.`} onClick={cycle}>
+      <svg className="i" viewBox="0 0 16 16" aria-hidden="true">{THEME_ICON[theme]}</svg><span>{themeLabel}</span>
+    </button>
+  </>
+}
+
+type Props = { lines: Line[]; current: Place; onNavigate: (to: Place) => void; foot?: ReactNode; children?: ReactNode }
+
+export function Shell({ lines, current, onNavigate, foot, children }: Props) {
+  const project = lines.find(l => l.key === current.key)
+  const needYou = lines.filter(l => l.yourTurn).length
+  return (
+    <div className="wb" data-line={project ? lineName(project.lineIndex) : undefined}>
+      <div className="app">
+        <aside className="side">
+          <div className="brand">
+            <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+              <path d="M3 20 H10 L18 10 H27" fill="none" stroke="var(--line)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M3 10 H10" fill="none" stroke="var(--line-orange)" strokeWidth="5" strokeLinecap="round" />
+              <circle cx="14" cy="15" r="5.2" fill="var(--panel)" stroke="var(--ink)" strokeWidth="2.6" />
+            </svg>
+            <div><b>Workbench</b><small>Local · this machine</small></div>
+          </div>
+          <div className="search"><Icon name="search" /><span>Search</span><kbd>Ctrl</kbd><kbd>K</kbd></div>
+          <button className={"nav" + (current.view === "home" ? " on" : "")} type="button" onClick={() => onNavigate({ view: "home" })}
+            aria-current={current.view === "home" ? "page" : undefined} title="All lines">
+            <Icon name="map" /><span>All lines</span>
+            <b className={"pill red" + (needYou ? "" : " off")} aria-hidden={!needYou}>{needYou}</b>
+          </button>
+          {lines.length > 0 && <div className="grp">Lines</div>}
+          {lines.map(l => {
+            const on = l.key === current.key && current.view === "run"
+            return (
+              <button key={l.key} className={"nav" + (on ? " on" : "")} type="button" data-line={lineName(l.lineIndex)}
+                onClick={() => onNavigate({ view: "run", key: l.key })} title={l.name}>
+                <i className="bullet">{l.name.charAt(0).toUpperCase()}</i><span>{l.name}</span>
+                <b className={"pill red" + (l.yourTurn ? "" : " off")} aria-hidden={!l.yourTurn}>Your turn</b>
+              </button>
+            )
+          })}
+          {project && <>
+            <div className="grp" style={{ marginTop: 8 }}>{project.name}</div>
+            {PROJECT_NAV.map(n => {
+              const on = current.view === n.view
+              return (
+                <button key={n.view} className={"nav" + (on ? " on" : "")} type="button" title={n.label}
+                  aria-current={on ? "page" : undefined} onClick={() => onNavigate({ view: n.view, key: project.key })}>
+                  <Icon name={n.icon} /><span>{n.label}</span>
+                </button>
+              )
+            })}
+          </>}
+          <div className="foot">{foot}</div>
+        </aside>
+        <main className="main">{children}</main>
+      </div>
+    </div>
+  )
+}

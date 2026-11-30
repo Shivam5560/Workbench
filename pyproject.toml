@@ -1,0 +1,37 @@
+[project]
+name = "workbench"
+version = "0.2.0"
+description = "Local workbench for running agent pipelines"
+requires-python = ">=3.12"
+dependencies = [
+    "claude-agent-sdk>=0.2.189",
+    "fastapi>=0.115",
+    "langgraph>=1.2.24",
+    "langgraph-checkpoint-sqlite>=3.1.3",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+    "sse-starlette>=3.7.1",
+    "uvicorn>=0.30",
+]
+
+[project.scripts]
+workbench = "workbench.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+artifacts = ["src/workbench/static/**"]  # built by `npm run build`, gitignored
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/workbench"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "httpx>=0.27"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore:Using `httpx` with"]
+testpaths = ["tests"]

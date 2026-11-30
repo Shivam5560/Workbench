@@ -1,0 +1,148 @@
+{
+  "name": "Jira to MR",
+  "default": true,
+  "agent": "claude-code",
+  "inputs": [],
+  "steps": [
+    {
+      "id": "fetch-ticket",
+      "name": "Fetch ticket",
+      "type": "agent",
+      "agent": null,
+      "model": null,
+      "prompt": "Fetch the Jira ticket and its attachments with the Jira MCP server.",
+      "run": null,
+      "on_send_back": null,
+      "linked_folders": [],
+      "fields": []
+    },
+    {
+      "id": "doc-review",
+      "name": "Doc review",
+      "type": "gate",
+      "agent": null,
+      "model": null,
+      "prompt": null,
+      "run": null,
+      "on_send_back": "fetch-ticket",
+      "linked_folders": [],
+      "fields": []
+    },
+    {
+      "id": "write-spec",
+      "name": "Write spec",
+      "type": "agent",
+      "agent": null,
+      "model": null,
+      "prompt": "/openspec-propose",
+      "run": null,
+      "on_send_back": null,
+      "linked_folders": [],
+      "fields": []
+    },
+    {
+      "id": "impact-scan",
+      "name": "Impact scan",
+      "type": "agent",
+      "agent": null,
+      "model": null,
+      "prompt": "List the modules this change touches, including linked folders.",
+      "run": null,
+      "on_send_back": null,
+      "linked_folders": [
+        "broker-frontend"
+      ],
+      "fields": []
+    },
+    {
+      "id": "spec-review",
+      "name": "Spec review",
+      "type": "gate",
+      "agent": null,
+      "model": null,
+      "prompt": null,
+      "run": null,
+      "on_send_back": "write-spec",
+      "linked_folders": [],
+      "fields": []
+    },
+    {
+      "parallel": [
+        {
+          "id": "implement",
+          "name": "Implement",
+          "type": "agent",
+          "agent": null,
+          "model": null,
+          "prompt": "Implement the spec. Keep changes inside the modules from the impact scan.",
+          "run": null,
+          "on_send_back": null,
+          "linked_folders": [
+            "broker-frontend"
+          ],
+          "fields": []
+        },
+        {
+          "id": "write-tests",
+          "name": "Write tests",
+          "type": "agent",
+          "agent": null,
+          "model": null,
+          "prompt": "Write unit tests for every scenario in the spec.",
+          "run": null,
+          "on_send_back": null,
+          "linked_folders": [],
+          "fields": []
+        }
+      ]
+    },
+    {
+      "id": "run-tests",
+      "name": "Run tests",
+      "type": "check",
+      "agent": null,
+      "model": null,
+      "prompt": null,
+      "run": "mvn -q test",
+      "on_send_back": null,
+      "linked_folders": [],
+      "fields": []
+    },
+    {
+      "id": "code-review",
+      "name": "Code review",
+      "type": "agent",
+      "agent": "codex",
+      "model": null,
+      "prompt": "/code-review",
+      "run": null,
+      "on_send_back": null,
+      "linked_folders": [],
+      "fields": []
+    },
+    {
+      "id": "sign-off",
+      "name": "Sign-off",
+      "type": "gate",
+      "agent": null,
+      "model": null,
+      "prompt": null,
+      "run": null,
+      "on_send_back": "implement",
+      "linked_folders": [],
+      "fields": []
+    },
+    {
+      "id": "open-mr",
+      "name": "Open MR",
+      "type": "action",
+      "agent": null,
+      "model": null,
+      "prompt": "Open a GitLab merge request to develop.",
+      "run": null,
+      "on_send_back": null,
+      "linked_folders": [],
+      "fields": []
+    }
+  ]
+}
