@@ -1123,3 +1123,24 @@ async def test_a_snapshot_reads_each_event_once(runner, project, fake, monkeypat
     assert asked and min(asked) > 0  # only what is newer than last time
     assert [(s["status"], s["cost"]) for s in again["steps"]] == [(s["status"], s["cost"]) for s in first["steps"]]
     assert [(s["id"], s["status"]) for s in again["steps"]] == [("a", "done"), ("g", "ask")]
+
+
+async def test_runs_are_never_traced_to_langsmith(runner, project, fake, monkeypatch):
+    """A developer's LANGSMITH_TRACING must not upload run state (which holds their input values)."""
+    from langsmith import utils
+    monkeypatch.setenv("LANGSMITH_ENDPOINT", "http://127.0.0.1:9")  # never a real server, even if this fails
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    utils.get_env_var.cache_clear()
+    seen = []
+    real = fake.run_step
+
+    async def run_step(req, on_event, ask):
+        seen.append(bool(utils.tracing_is_enabled()))
+        return await real(req, on_event, ask)
+
+    monkeypatch.setattr(fake, "run_step", run_step)
+    assert utils.tracing_is_enabled()  # outside a run, the setting is the developer's own
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: ask_of(runner, rid, "gate"))
+    assert seen == [False]
+    utils.get_env_var.cache_clear()

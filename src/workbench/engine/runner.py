@@ -13,6 +13,7 @@ from typing import Any
 import aiosqlite
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
+from langsmith import tracing_context
 
 from workbench import machines, usage
 from workbench.bus import EventBus
@@ -473,7 +474,9 @@ class Runner:
         try:
             while True:
                 if interrupts is None:
-                    out = await r.graph.ainvoke(inp, cfg, durability="sync")
+                    # never traced: LANGSMITH_TRACING in the shell would upload run state, input values included
+                    with tracing_context(enabled=False):
+                        out = await r.graph.ainvoke(inp, cfg, durability="sync")
                     interrupts = out.get("__interrupt__") or []
                     self._reconcile(r, out.get("status", {}), {i.value["step"] for i in interrupts})
                     live = {(i.value["kind"], i.value["step"]) for i in interrupts}

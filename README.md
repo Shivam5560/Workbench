@@ -86,4 +86,5 @@ One run per folder at a time, or one per branch when each branch has its own wor
 
 - Listens on localhost only and rejects any other Host header.
 - A new random token is generated at every launch; API calls need it.
+- Workbench never sends run data to LangSmith, even when LangSmith tracing is switched on in your shell.
 - Secret files are denied to Claude Code steps (not to Codex or Copilot, see above), and secrets are redacted from logs and transcripts.
