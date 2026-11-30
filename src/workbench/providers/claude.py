@@ -285,7 +285,7 @@ class ClaudeCodeProvider:
         hooks = [deny_secrets] + ([ask_questions] if question_hook else []) + ([folder_hook] if folder_hook else [])
         return ClaudeAgentOptions(
             cwd=cwd, setting_sources=["user", "project", "local"], can_use_tool=can_use_tool,
-            add_dirs=list(add_dirs), resume=resume, max_budget_usd=budget, permission_mode="default", model=model,
+            add_dirs=list(add_dirs), resume=resume, max_budget_usd=budget, permission_mode="auto", model=model,
             hooks={"PreToolUse": [HookMatcher(hooks=hooks, on_failure="block")]})
 
     async def _drive(self, client, prompt: str, on_event: OnEvent, key) -> StepResult:

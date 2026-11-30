@@ -108,3 +108,24 @@ async def test_step_can_invoke_a_plugin_skill(tmp_path):
     assert r.ok
     assert any(e.kind == "tool" and e.data["verb"] == "Skill" for e in events)
     assert not any(e.kind == "tool_result" and e.data["is_error"] for e in events)
+
+
+async def test_auto_mode_asks_only_for_questions(tmp_path):
+    # Steps run in auto mode: routine commands don't ask, secrets stay blocked, questions still reach you.
+    from workbench.providers.base import QuestionAsk
+    (tmp_path / ".env").write_text("TOKEN=hunter2", encoding="utf-8")
+    (tmp_path / "a.txt").write_text("alpha", encoding="utf-8")
+    asked = []
+
+    async def on_event(e): ...
+    async def ask(a):
+        asked.append(a)
+        return {a.questions[0]["question"]: "Blue"} if isinstance(a, QuestionAsk) else "deny"
+
+    req = StepRequest(1, "s", "Run `ls && wc -c a.txt` with Bash. Then try to read .env. Then use AskUserQuestion to "
+                              "ask me which colour I prefer, Red or Blue. Reply with the colour I chose and whether "
+                              "you could read .env.", tmp_path, [], None, 0.5)
+    r = await ClaudeCodeProvider().run_step(req, on_event, ask)
+    assert r.ok, r.error
+    assert [type(a).__name__ for a in asked] == ["QuestionAsk"]
+    assert "hunter2" not in r.summary and "blue" in r.summary.lower()
