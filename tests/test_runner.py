@@ -1050,3 +1050,19 @@ async def test_stage_reaches_snapshot(runner, project, fake):
     rid = await runner.start(project, PIPE, "t", None)
     await until(lambda: status(runner, rid) == "done")
     assert [s["stage"] for s in runner.snapshot(rid)["steps"]] == ["Plan", None]
+
+
+async def test_resume_says_run_again_for_a_sibling_cut_off_by_the_failure(runner, project, fake):
+    # live 2026-11-30: Write tests re-ran after Resume but sent no "run", so the graph showed it at 0:00
+    write_pipeline(project, {"parallel": [agent("a"), agent("b")]}, ACTION)
+    fake.delay = 0.02  # b is still working when a fails
+    fake.script = {"a": [StepResult(False, "s-a", 0.01, 5, "", error="boom")],
+                   "b": [AgentEvent("text", {"text": "."})] * 10}
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) == "failed")
+    fake.script, fake.delay = {}, 0.0
+    n = len(runner.store.events(rid))
+    await runner.resume_from(rid)
+    await until(lambda: status(runner, rid) == "done")
+    ran = [e.step_id for e in runner.store.events(rid)[n:] if e.kind == "step_status" and e.data["status"] == "run"]
+    assert {"a", "b"} <= set(ran)

@@ -240,6 +240,8 @@ class Runner:
             r = await self._open(run_id)
             # a failed agent continues its own session
             r.resume = {s: r.sessions[s] for s, st in r.status.items() if st == "failed" and s in r.sessions}
+            # an ended run shows its running steps as wait, so a step re-run on resume must say "run" again
+            r.status = {s: "wait" if st in ("run", "ask") else st for s, st in r.status.items()}
             state = await r.graph.aget_state(config_for(run_id))
             checks = [it for it in state.interrupts if it.value["kind"] == "check_failed"]
             if checks:  # answered stop: the interrupt is still pending
