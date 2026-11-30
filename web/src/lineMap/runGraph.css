@@ -1,5 +1,5 @@
 /* The run graph (RunGraph.tsx). Lime = agents and progress, blue = your task, red = failed, muted = ahead. */
-/* 85% of the card by default (width set inline); wider pipelines scroll sideways inside the card */
+/* the card's full width (set inline); wider pipelines scroll sideways inside the card */
 .rg-scroll { overflow-x: auto; overflow-y: hidden; }
 svg.rg { height: auto; display: block; margin: 10px auto 0; overflow: visible; font-family: var(--font); }
 

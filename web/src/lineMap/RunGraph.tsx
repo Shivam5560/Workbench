@@ -4,7 +4,7 @@
 // - your tasks (gates and inputs) as blue rounded squares with the person mark, agents as lime circles;
 // - a flowing track into whatever is running (lime) or waiting for you (blue);
 // - topology or time-scaled x, and a Duration or Cost overlay.
-import type { FocusEvent, KeyboardEvent, MouseEvent } from "react"
+import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react"
 import { layout, stages, timeXs, type StationIn } from "./layout"
 import "./runGraph.css"
 
@@ -52,6 +52,8 @@ export function iconFor(s: Pick<StationIn, "type" | "name">): keyof typeof ICON 
 }
 
 const human = (s: StationIn) => s.type === "gate" || s.type === "input"
+const BAND_GAP = 12 // drawing units of clear space between stage bands
+const PX_PER_UNIT = 1.08 // screen px per drawing unit: the text size the run graph is drawn for
 const MIN_GAP = 90 // drawing units between stages before the graph widens
 const fmtT = (secs: number) => { const s = Math.max(0, Math.round(secs)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` }
 
@@ -81,8 +83,8 @@ function bands(st: StationIn[][], xOf: (g: StationIn[]) => number, width = 1000)
     if (!r.name) return
     const first = xOf(r.groups[0]), lastX = xOf(r.groups[r.groups.length - 1])
     const prev = runs[i - 1], next = runs[i + 1]
-    const x0 = prev ? (xOf(prev.groups[prev.groups.length - 1]) + first) / 2 + 2 : 10
-    const x1 = next ? (lastX + xOf(next.groups[0])) / 2 - 2 : width - 10
+    const x0 = prev ? (xOf(prev.groups[prev.groups.length - 1]) + first) / 2 + BAND_GAP / 2 : 10
+    const x1 = next ? (lastX + xOf(next.groups[0])) / 2 - BAND_GAP / 2 : width - 10
     const members = r.groups.flat()
     const active = members.some(s => s.state === "ask") ? "ask" : members.some(s => s.state === "run") ? "run" : ""
     out.push({ x: x0, w: x1 - x0, label: r.name, done: members.filter(s => s.state === "done").length, total: members.length, active })
@@ -91,8 +93,19 @@ function bands(st: StationIn[][], xOf: (g: StationIn[]) => number, width = 1000)
 }
 
 export function RunGraph({ stations, selected, onSelect, onHover, mode = "topology", overlay = "none" }: Props) {
-  // 85% of the card by default; a long pipeline gets a wider drawing and scrolls sideways instead of squeezing
-  const W = Math.max(1000, 90 + (stages(stations).length - 1) * MIN_GAP)
+  // The drawing fills the card: its width in drawing units follows the card, so text keeps one size and wider
+  // cards give stations more room. A pipeline that needs more room than the card has scrolls sideways.
+  const box = useRef<HTMLDivElement>(null)
+  const [cardPx, setCardPx] = useState(0)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(([e]) => setCardPx(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const minW = 90 + (stages(stations).length - 1) * MIN_GAP
+  const W = Math.max(minW, cardPx ? Math.round(cardPx / PX_PER_UNIT) : 1000) // 1000 until the card is measured
   const xs = mode === "time" ? timeXs(stations, W) : undefined
   const { pos, segments, loops } = layout(stations, W, xs)
   const by = Object.fromEntries(stations.map(s => [s.id, s]))
@@ -114,8 +127,8 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
     lastX = p.x
   }
   return (
-    <div className="rg-scroll">
-    <svg className="rg" viewBox={`0 0 ${W} ${h}`} style={{ width: `${(85 * W) / 1000}%` }} role="group" data-mode={mode}
+    <div className="rg-scroll" ref={box}>
+    <svg className="rg" viewBox={`0 0 ${W} ${h}`} style={{ width: "100%", minWidth: Math.round(minW * PX_PER_UNIT * 0.85) }} /* narrow cards shrink text to 85% before scrolling */ role="group" data-mode={mode}
       aria-label="Stations of the pipeline and where the run is now">
       {bs.map(b => (
         <g key={b.label + b.x} className={"band" + (b.active ? " " + b.active : "")} data-stage={b.label}>
