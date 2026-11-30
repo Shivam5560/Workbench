@@ -53,3 +53,12 @@ test("thinking is collapsed until opened; Edit input shows a -/+ diff", async ()
   expect(document.querySelector(".tx-diff del")!.textContent).toBe("− a")
   expect(document.querySelector(".tx-diff ins")!.textContent).toBe("+ b")
 })
+
+test("a check shows where it ran, its exit code and the end of its output", async () => {
+  const output = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n") + "\n"
+  await show([{ ts: 1, kind: "check", run: "make", exit: 2, machine: "box", output }])
+  expect(await screen.findByText("Failed · exit 2 · on box")).toBeTruthy()
+  expect(screen.getByText(/line 30/).textContent).not.toContain("line 16\n")
+  fireEvent.click(screen.getByRole("button", { name: "Show 16 earlier lines" }))
+  expect(screen.getByText(/line 30/).textContent).toContain("line 1\n")
+})

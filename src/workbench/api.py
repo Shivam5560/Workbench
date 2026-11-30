@@ -9,7 +9,7 @@ import tempfile
 import threading
 import time
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from . import machines
 from .audit import audit_lines
 from .linked import LinkedFolder, check_folder, linked_folders, saved, set_access
 from .engine.runner import Runner
@@ -131,6 +132,11 @@ class Settings(BaseModel):
     transcript_days: int = Field(strict=True, ge=1, le=3650)
 
 
+class MachineBody(BaseModel):
+    host: str
+    folder: str = ""
+
+
 class SavePipeline(BaseModel):
     file: str | None
     yaml: str
@@ -155,7 +161,7 @@ def _step_json(s: Step) -> dict:
     return {"id": s.id, "name": s.name, "type": s.type, "agent": s.agent, "model": s.model, "effort": s.effort, "prompt": s.prompt, "run": s.run,
             "on_send_back": s.on_send_back, "stage": s.stage, "linked_folders": s.linked_folders,
             "fields": [field_json(f) for f in s.fields],
-            **{k: v for k, v in (("context", s.context), ("session", s.session)) if v}}
+            **{k: v for k, v in (("context", s.context), ("session", s.session), ("machine", s.machine)) if v}}
 
 
 def _err(status: int, message: str) -> JSONResponse:
@@ -367,6 +373,35 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
         return {"file": _rel(root, f), "etag": hashlib.sha256(data).hexdigest()}
 
     model_lists: dict[str, tuple[float, list[dict]]] = {}  # asking a CLI takes seconds: keep it ten minutes
+
+    # ---- machines: this computer's own list, shared by every project ----
+
+    def machine_list() -> list[dict]:
+        return [asdict(m) for m in machines.all_machines(svc.store).values()]
+
+    @app.get("/api/machines")
+    def get_machines():
+        return machine_list()
+
+    @app.put("/api/machines/{name}")
+    def put_machine(name: str, body: MachineBody):
+        try:
+            machines.save(svc.store, name, body.host, body.folder)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return machine_list()
+
+    @app.delete("/api/machines/{name}")
+    def delete_machine(name: str):
+        machines.remove(svc.store, name)
+        return machine_list()
+
+    @app.post("/api/machines/{name}/test")
+    async def test_machine(name: str):
+        m = machines.all_machines(svc.store).get(name)
+        if m is None:
+            raise HTTPException(404, "unknown machine")
+        return await machines.probe(m)
 
     @app.get("/api/agents/{name}/models")
     async def agent_models(name: str):

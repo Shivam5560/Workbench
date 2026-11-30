@@ -14,7 +14,7 @@ import aiosqlite
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 
-from workbench import usage
+from workbench import machines, usage
 from workbench.bus import EventBus
 from workbench.engine.asks import DECISIONS, LIVE_KINDS, AskRegistry
 from workbench.engine.graph import compile_pipeline, config_for
@@ -77,6 +77,11 @@ class Runner:
             ok, why = prov.available()
             if not ok:
                 raise ValueError(f"{AGENT_LABELS[name]} not found: {why}")
+        have = machines.all_machines(self.store)
+        for s in flat_steps(p):  # a check must never quietly run here when it names another machine
+            if s.machine and s.machine not in have:
+                raise ValueError(f"The machine {s.machine!r} (step {s.name}) is not set up on this computer. "
+                                 "Add it in Project settings.")
         clean = check_values(p.inputs, inputs or {}, self.picked)
         slot = plan_slot(project, branch)
         rid = self.store.create_run(project, pipeline_file, title, slot.key, slot.branch, budget_usd)
@@ -338,7 +343,7 @@ class Runner:
                     steps.append({
                         "id": s.id, "no": nos[s.id], "name": s.name, "type": s.type,
                         "agent": (s.agent or p.agent) if s.type in ("agent", "action") else None,
-                        "model": s.model, "effort": s.effort, "session": s.session,
+                        "model": s.model, "effort": s.effort, "session": s.session, "machine": s.machine,
                         "context": (s.context or p.context) if s.type in ("agent", "action") else None,
                         "status": status.get(s.id, "wait"),
                         "secs": round(end.get(s.id, now) - start[s.id]) if s.id in start else 0,

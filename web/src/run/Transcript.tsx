@@ -45,7 +45,25 @@ function Tool({ t, r }: { t: TranscriptRec; r?: TranscriptRec }) {
   )
 }
 
-export function Transcript({ runId, step, tick }: { runId: number; step: string; tick: number }) {
+// A check's command and what it printed. The end of a build log is what matters, so that shows first.
+const TAIL = 14
+function Check({ t }: { t: TranscriptRec }) {
+  const [all, setAll] = useState(false)
+  const lines = (t.output ?? "").replace(/\n+$/, "").split("\n"), hidden = lines.length - TAIL, failed = t.exit !== 0
+  return (
+    <div className="tx-tool tx-check">
+      <div className="tx-head"><span aria-hidden="true">●</span> <code>{t.run}</code></div>
+      <div className={"tx-exit" + (failed ? " err" : "")}>{failed ? "Failed" : "Passed"} · exit {t.exit} · {t.machine ? `on ${t.machine}` : "on this computer"}</div>
+      <div className={"tx-res" + (failed ? " err" : "")}>
+        <span aria-hidden="true">⎿</span>
+        <div>{hidden > 0 && <button type="button" onClick={() => setAll(!all)}>{all ? "Show less" : `Show ${hidden} earlier lines`}</button>}
+          <pre>{(all ? lines : lines.slice(-TAIL)).join("\n") || "(no output)"}</pre></div>
+      </div>
+    </div>
+  )
+}
+
+export function Transcript({ runId, step, tick, running }: { runId: number; step: string; tick: number; running?: boolean }) {
   const [recs, setRecs] = useState<TranscriptRec[] | null>(null)
   useEffect(() => {
     let live = true
@@ -53,7 +71,7 @@ export function Transcript({ runId, step, tick }: { runId: number; step: string;
     return () => { live = false }
   }, [runId, step, tick])
   if (!recs) return <p className="tx-empty">Loading…</p>
-  if (!recs.length) return <p className="tx-empty">This step hasn't started yet.</p>
+  if (!recs.length) return <p className="tx-empty">{running ? "Running. The output shows when the command ends." : "This step hasn't started yet."}</p>
   const results = new Map(recs.filter(r => r.kind === "tool_result").map(r => [r.tool_use_id, r]))
   return (
     <div className="txlog">
@@ -65,6 +83,7 @@ export function Transcript({ runId, step, tick }: { runId: number; step: string;
         if (r.kind === "text") return <div key={n} className="tx-msg"><Markdown text={r.text ?? ""} /></div>
         if (r.kind === "thinking") return <Fold key={n} label="Thinking"><div className="tx-think">{r.text}</div></Fold>
         if (r.kind === "tool") return <Tool key={n} t={r} r={results.get(r.id)} />
+        if (r.kind === "check") return <Check key={n} t={r} />
         return null
       })}
     </div>

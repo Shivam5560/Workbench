@@ -89,6 +89,8 @@ class Step(BaseModel):
     effort: Effort | None = None  # reasoning effort; None = the agent's own setting
     context: Context | None = None  # None = the pipeline's
     session: Literal["fresh", "continue"] | None = None  # continue: carry on the last same-agent step's session
+    # a check only: the name of a machine set up on this computer (workbench.machines); None = here
+    machine: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
     prompt: str | None = None
     run: str | None = None
     approver: Literal["run-owner"] = "run-owner"
@@ -114,6 +116,8 @@ class Step(BaseModel):
             raise ValueError(f"only agent and action steps take a model or effort (step {self.id!r})")
         if (self.context is not None or self.session is not None) and self.type not in ("agent", "action"):
             raise ValueError(f"only agent and action steps take a context or session (step {self.id!r})")
+        if self.machine is not None and self.type != "check":
+            raise ValueError(f"only check steps run on another machine for now (step {self.id!r})")
         if self.type in ("agent", "action") and not self.prompt:
             raise ValueError(f"{self.type} step {self.id!r} needs prompt")
         if self.type == "check" and not self.run:

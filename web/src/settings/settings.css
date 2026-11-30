@@ -30,3 +30,10 @@
 .budget { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .budget label { font-size: 13px; color: var(--ink-2); }
 .budget input { width: 110px; height: 36px; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--panel); padding: 0 11px; font-size: 13px; }
+.machine .acts, .mform .acts { display: flex; gap: 8px; }
+.machine small { display: block; overflow-wrap: anywhere; }
+.machine .dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ink-3); }
+.machine .dot.ok { background: var(--line); border-color: var(--line); }
+.machine .dot.no { background: var(--signal-fail, #ff6b6b); border-color: var(--signal-fail, #ff6b6b); }
+.mform { display: grid; gap: 10px; margin-top: 4px; }
+.mfield { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }

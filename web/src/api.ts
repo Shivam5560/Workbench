@@ -61,6 +61,15 @@ export const savePipeline = (key: string, body: { file: string | null; yaml: str
   api<{ file: string; etag: string }>(`${pk(key)}/pipelines`, { method: "PUT", body: JSON.stringify(body) })
 export const getAgents = () => api<AgentInfo[]>("/api/agents")
 // What this person's agent offers. models is empty (and error says why) when the agent couldn't be asked.
+// This computer's machines (server: workbench.machines).
+export type Machine = { name: string; host: string; folder: string }
+export type MachineTest = { ok: boolean; system: string; folder: string; error: string }
+const mk = (name: string) => `/api/machines/${encodeURIComponent(name)}`
+export const getMachines = () => api<Machine[]>("/api/machines")
+export const putMachine = (name: string, host: string, folder: string) =>
+  api<Machine[]>(mk(name), { method: "PUT", body: JSON.stringify({ host, folder }) })
+export const deleteMachine = (name: string) => api<Machine[]>(mk(name), { method: "DELETE" })
+export const testMachine = (name: string) => api<MachineTest>(`${mk(name)}/test`, { method: "POST" })
 export type ModelInfo = { id: string; name: string; description: string; efforts: string[]; default: boolean }
 export type ModelList = { models: ModelInfo[]; error: string }
 export const getAgentModels = (name: string) => api<ModelList>(`/api/agents/${encodeURIComponent(name)}/models`)
@@ -103,6 +112,7 @@ export const setLinkedFolder = (key: string, path: string, access: Access) =>
 
 // One record of a step's stored transcript: the agent's own events plus the prompt it was given.
 export type TranscriptRec = { ts: number; kind: string; text?: string; id?: string; name?: string; verb?: string; target?: string
-  input?: Record<string, unknown>; tool_use_id?: string; is_error?: boolean }
+  input?: Record<string, unknown>; tool_use_id?: string; is_error?: boolean
+  run?: string; exit?: number; output?: string; machine?: string } // a check's record
 export const getDiff = (runId: number, path: string) => api<{ path: string; diff: string }>(`/api/runs/${runId}/diff?path=${encodeURIComponent(path)}`)
 export const getTranscript = (runId: number, step: string) => api<TranscriptRec[]>(`/api/runs/${runId}/steps/${encodeURIComponent(step)}/transcript`)

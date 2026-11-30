@@ -1,6 +1,6 @@
 // The station inspector: the prototype's drawInsp(), driven by the pure editor model.
 import { useEffect, useState } from "react"
-import { getAgentModels, type ModelList } from "../api"
+import { getAgentModels, getMachines, type Machine, type ModelList } from "../api"
 import { FieldsEditor } from "./FieldsEditor"
 import { AGENT_LABEL, continuesFrom, fieldIds, removeNode, setKind, stages, updateNode,
   type AgentName, type Context, type EdModel, type EdNode, type Effort, type Kind } from "./model"
@@ -42,6 +42,24 @@ function SessionFields({ model, node, onChange }: { model: EdModel; node: EdNode
       </select>
       <span className="lb">{AGENT_CONTEXT_NOTE[agent] ?? CONTEXT_HELP[level]}</span></div>
   </>
+}
+
+// Where a check station runs: this computer, or one of its machines (set up in Project settings).
+function RunsOn({ machine, onChange }: { machine: string | null; onChange: (m: string | null) => void }) {
+  const [list, setList] = useState<Machine[] | null>(null)
+  useEffect(() => { getMachines().then((l) => setList(Array.isArray(l) ? l : []), () => setList([])) }, [])
+  const known = list?.find((m) => m.name === machine)
+  return (
+    <div className="fld"><label htmlFor="f-machine">Runs on</label>
+      <select id="f-machine" value={machine ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+        <option value="">This computer</option>
+        {list?.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
+        {machine && !known && <option value={machine}>{machine}{list ? " (not set up here)" : ""}</option>}
+      </select>
+      <span className="lb">{known ? `The run's files are copied to ${known.host}, and the command runs there.`
+        : machine && list ? "Add this machine in Project settings, or runs of this pipeline are refused."
+        : list && !list.length ? "To verify on another machine, add one in Project settings." : "Where the command runs."}</span></div>
+  )
 }
 
 export type AgentInfo = { name: string; label: string; available: boolean; reason: string }
@@ -165,6 +183,7 @@ export function Inspector({ model, selectedKey, agents, linked = [], onChange, o
             <input id="f-cmd" className="mono" value={n.run} onChange={(e) => set({ run: e.target.value })} />
             <span className="lb">Passes when the command exits with 0.</span></div>
         )}
+        {n.kind === "check" && <RunsOn key={"m" + n.key} machine={n.machine ?? null} onChange={(machine) => set({ machine })} />}
         {n.kind === "gate" && (
           <div className="fld"><label htmlFor="f-back">If you send it back, go to</label>
             <select id="f-back" value={n.back ?? ""} onChange={(e) => set({ back: e.target.value || null })}>

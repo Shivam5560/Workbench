@@ -100,3 +100,10 @@ test("context is written only when it differs from the default", () => {
   const m = updateNode({ ...blankModel(), context: "project" }, "n1", { context: "lean" })
   expect(parse(toYaml(m, "f.yaml").text)).toMatchObject({ context: "project", steps: [{ context: "lean" }] })
 })
+
+test("only a check station keeps a machine, and the YAML names it", () => {
+  const a = insertAfter(blankModel(), "n1", "check")
+  const m = updateNode(a.model, a.key, { machine: "linux-ci" })
+  expect(parse(toYaml(m, "f.yaml").text).steps[1]).toMatchObject({ type: "check", machine: "linux-ci" })
+  expect(toYaml(setKind(m, a.key, "agent"), "f.yaml").text).not.toContain("machine:")
+})

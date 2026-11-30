@@ -49,6 +49,16 @@ Codex loads the same at every level. For Copilot only `lean` differs: no built-i
 
 Claude Code steps run with Claude Code's own system prompt.
 
+## Machines: run a check somewhere else
+
+A check station can run on another computer, to verify a build on Linux, a larger box or a CI-like host.
+
+1. Make sure `ssh <destination>` works in a terminal with your key, without a password prompt.
+2. In Project settings, under Machines, add a name, the SSH destination and, if you want, a folder. Press Test.
+3. In the pipeline editor, pick the machine under **Runs on** on a check station (`machine: <name>` in the YAML).
+
+At run time Workbench copies the run's files (tracked and untracked-not-ignored; never `.env`, key or certificate files, which the transcript lists), runs the command there and uses its exit code. Build output stays on the machine between runs; deleted files are removed there. Stop ends the command on the machine. The machine needs `sh` and `tar` (Linux or macOS). Machines are saved on your computer only, so each developer maps the same name to their own host. A run is refused if a pipeline names a machine you have not set up; it never runs locally instead. Agent steps still run on this computer, and nothing is copied back.
+
 ## Cost and tokens
 
 Hover (or tab to) a run's or a step's cost or tokens to see them per model: input, cached input, cache write and output, each with its rate per 1M tokens. Tokens count all four. Providers don't cache output, so there is no cached output.

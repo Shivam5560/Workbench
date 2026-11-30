@@ -31,6 +31,7 @@ const AGENTS = [
 test("agents with installed check; picking one saves it; a folder's access is set", async () => {
   const calls = mockFetch({
     "GET /api/agents": { body: AGENTS },
+    "GET /api/machines": { body: [] },
     "GET /settings": { body: { agent: "claude-code", linked: [fe] } },
     "PUT /agent": { body: { agent: "codex" } },
     "PUT /linked": { body: { ...fe, access: "read" } },
@@ -58,6 +59,7 @@ test("adding a folder shows the server's refusal, then adds it", async () => {
   let n = 0
   mockFetch({
     "GET /api/agents": { body: [] },
+    "GET /api/machines": { body: [] },
     "GET /settings": { body: { agent: "claude-code", linked: [] } },
     "PUT /linked": () => (++n === 1 ? { status: 400, body: { error: "Folder not found: ../nope" } }
       : { body: { path: "C:/code/contracts", shown: "../contracts", name: "contracts", access: "ask", source: "Added by you", quote: null } }),

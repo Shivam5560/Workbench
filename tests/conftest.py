@@ -44,3 +44,10 @@ def git_repo(tmp_path):
     git("add", ".")
     git("commit", "-m", "init")
     return repo
+
+
+@pytest.fixture
+def store(home):
+    from workbench.store import Store
+
+    return Store(home)

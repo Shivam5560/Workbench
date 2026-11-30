@@ -58,6 +58,7 @@ export function toYaml(m: EdModel, file: string): { text: string; lines: { text:
     if ((n.kind === "agent" || n.kind === "action") && n.session && !parallel) add(`${p}  session: ${n.session}`, k)
     if (n.kind === "agent" || n.kind === "action") add(`${p}  prompt: ${scalar(n.prompt)}`, k)
     if (n.kind === "check") add(`${p}  run: ${scalar(n.run)}`, k)
+    if (n.kind === "check" && n.machine) add(`${p}  machine: ${scalar(n.machine)}`, k)
     if (n.kind === "gate") {
       add(`${p}  approver: run-owner`, k)
       if (n.back && ids[n.back]) add(`${p}  on_send_back: ${scalar(ids[n.back])}`, k)

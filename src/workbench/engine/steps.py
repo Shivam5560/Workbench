@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from langgraph.types import interrupt
 
+from workbench import machines
 from workbench.engine.state import RunState
 from workbench.inputs import inputs_dir, prompt_head
 from workbench.linked import LinkedFolder, fenced, linked_folders, set_access, step_folders
@@ -127,6 +128,16 @@ class Steps:
         run = R._runs[state["run_id"]]
         R._step(run, step.id, "run")
         # step.run is the pipeline author's own command line, run as written (not interpolated)
+        code, output = await (self._there(run, step) if step.machine else self._here(run, step))
+        where = {"machine": step.machine} if step.machine else {}
+        R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "check", "run": step.run, "exit": code,
+                                                    "output": output[-20000:], **where})
+        meta = f"exit {code}" + (f" on {step.machine}" if step.machine else "")
+        R._emit(run.id, "tool", step.id, {"verb": "Ran", "target": step.run, "meta": meta, "diff": None})
+        R._step(run, step.id, "done" if code == 0 else "failed")
+        return code == 0
+
+    async def _here(self, run, step: Step) -> tuple[int, str]:
         proc = await asyncio.create_subprocess_shell(
             step.run, cwd=run.cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
             start_new_session=os.name != "nt")
@@ -135,10 +146,24 @@ class Steps:
         except asyncio.CancelledError:
             kill_tree(proc)
             raise
-        code = proc.returncode
-        R.store.append_transcript(run.id, step.id, {"kind": "check", "run": step.run, "exit": code,
-                                                    "output": out.decode(errors="replace")[-20000:]})
-        R._emit(run.id, "tool", step.id, {"verb": "Ran", "target": step.run, "meta": f"exit {code}", "diff": None})
-        R._step(run, step.id, "done" if code == 0 else "failed")
-        return code == 0
+        return proc.returncode, out.decode(errors="replace")
 
+    async def _there(self, run, step: Step) -> tuple[int, str]:
+        """The check on another machine. A machine that can't be used fails the step; it never runs here."""
+        R = self.runner
+        m = machines.all_machines(R.store).get(step.machine)
+        if m is None:
+            return 125, f"The machine {step.machine!r} is not set up on this computer. Add it in Project settings."
+
+        async def sent(n: int) -> None:
+            note = {"verb": "Sent", "target": f"{n} files to {m.name}"}
+            R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "tool", **note})
+            R._emit(run.id, "tool", step.id, {**note, "meta": None, "diff": None})
+
+        try:
+            code, output, left = await machines.run_check(m, run.cwd, step.run, sent)
+        except machines.MachineError as e:
+            return 255, str(e)
+        if left:
+            output += f"\nNot sent (secret file names): {', '.join(left)}\n"
+        return code, output

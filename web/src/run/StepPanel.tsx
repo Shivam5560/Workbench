@@ -93,6 +93,7 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
         {talks && s.effort && <><dt>Effort</dt><dd>{s.effort}</dd></>}
         {talks && s.context && s.context !== "full" && <><dt>Context</dt><dd>{s.context}</dd></>}
         {s.type === "check" && s.prompt && <><dt>Runs</dt><dd><code>{s.prompt}</code></dd></>}
+        {s.type === "check" && <><dt>Machine</dt><dd>{s.machine ?? "This computer"}</dd></>}
         {!gate && <>
           <dt>Time</dt><dd className="num">{secs ? fmtT(secs) : "–"}</dd>
           <dt>Cost</dt><dd className="num">{s.cost || s.tokens
@@ -123,9 +124,9 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
       <div className="dbody" ref={body}>
         {gate
           ? <div className="gaterec"><div><span>Audit</span>Every decision and note is kept in the run's audit log.</div></div>
-          : <Transcript runId={state.run.id} step={s.id} tick={items.length} />}
+          : <Transcript runId={state.run.id} step={s.id} tick={items.length} running={s.status === "run"} />}
       </div>
-      {!gate && (
+      {talks && (
         <MessageBox key={s.id} enabled={can} placeholder={placeholder} label="Message to this step"
           hint={s.status === "done" ? "Follow-ups are kept in the audit log" : "Enter to send"}
           onSend={t => (s.status === "done" ? followUp : send)(s.id, t)} />

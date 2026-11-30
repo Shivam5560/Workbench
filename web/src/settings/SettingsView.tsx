@@ -7,6 +7,7 @@ import { lineName } from "../shell/Shell"
 import "../run/run.css"
 import "../home/home.css"
 import "./settings.css"
+import { Machines } from "./Machines"
 
 const DETAIL: Record<AgentName, string> = {
   "claude-code": "Reads CLAUDE.md, skills, hooks and MCP servers",
@@ -99,6 +100,7 @@ export function SettingsView({ project, onAgentChange }: Props) {
             <button className="gbtn" type="submit" disabled={!budget || Number(budget) === savedBudget}>Save</button>
           </form>
         </section>
+        <Machines />
         <section className="scard" aria-labelledby="st-links">
           <h3 id="st-links">Linked folders</h3>
           <p>Other repos the agents may look at, such as the frontend for this backend. Found in this project's CLAUDE.md, or added by you. Each folder is asked about the first time an agent needs it, unless you allow it here.</p>

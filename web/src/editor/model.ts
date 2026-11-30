@@ -14,6 +14,7 @@ export type EdNode = {
   effort?: Effort | null // agent and action steps only; null = the agent's own setting
   context?: Context | null // agent and action steps only; null = the pipeline's
   session?: "fresh" | "continue" | null // continue: carry on the last same-agent step's session
+  machine?: string | null // checks only: a machine set up on this computer; null = here
   prompt: string
   run: string
   back: string | null // a node key
@@ -28,7 +29,7 @@ export type EdModel = { name: string; isDefault: boolean; agent: AgentName; cont
 
 export type StepJson = {
   id: string; name: string; type: Kind; agent: AgentName | null; model?: string | null; effort?: Effort | null; prompt: string | null
-  context?: Context | null; session?: "fresh" | "continue" | null
+  context?: Context | null; session?: "fresh" | "continue" | null; machine?: string | null
   run: string | null; on_send_back: string | null; linked_folders: string[]; fields?: FieldJson[]; stage?: string | null
 }
 export type PipelineJson = { name: string; default: boolean; agent: AgentName; context?: Context; inputs?: FieldJson[]; steps: (StepJson | { parallel: StepJson[] })[] }
@@ -37,7 +38,7 @@ export const AGENT_LABEL: Record<AgentName, string> = { "claude-code": "Claude C
 const DEFAULT_NAME: Record<Kind, string> = { agent: "New agent step", gate: "New gate", check: "New check", action: "New action", input: "New input" }
 
 const newNode = (key: string, kind: Kind, back: string | null): EdNode => ({
-  key, id: null, name: DEFAULT_NAME[kind], kind, agent: null, model: null, effort: null, prompt: "", run: kind === "check" ? "npm test" : "", back, par: false, linkedFolders: [], fields: [], stage: null, context: null, session: null,
+  key, id: null, name: DEFAULT_NAME[kind], kind, agent: null, model: null, effort: null, prompt: "", run: kind === "check" ? "npm test" : "", back, par: false, linkedFolders: [], fields: [], stage: null, context: null, session: null, machine: null,
 })
 const nextKey = (m: EdModel) => "n" + (Math.max(0, ...m.nodes.map((n) => +n.key.slice(1))) + 1)
 
@@ -54,7 +55,7 @@ export function fromPipeline(p: PipelineJson): EdModel {
     nodes: flat.map(({ s, par }, i) => ({
       key: "n" + (i + 1), id: s.id, name: s.name, kind: s.type, agent: s.agent, model: s.model ?? null, effort: s.effort ?? null, prompt: s.prompt ?? "", run: s.run ?? "",
       back: s.on_send_back ? idKey[s.on_send_back] ?? null : null, par, linkedFolders: s.linked_folders ?? [], fields: s.fields ?? [], stage: s.stage ?? null,
-      context: s.context ?? null, session: s.session ?? null,
+      context: s.context ?? null, session: s.session ?? null, machine: s.machine ?? null,
     })),
   }
 }
@@ -141,6 +142,7 @@ export function setKind(m: EdModel, key: string, kind: Kind): EdModel {
       if (kind === "gate") { x.par = false; x.back ??= m.nodes[i - 1]?.key ?? null } else x.back = null
       if (kind === "input") { x.par = false; if (!x.fields.length) x.fields = [newField(m)] }
       if (kind === "check" && !x.run) x.run = "npm test"
+      if (kind !== "check") x.machine = null
       return x
     }
     // a gate can't lead a pair, so its partner runs on its own
@@ -176,6 +178,7 @@ export function toPipelineJson(m: EdModel): PipelineJson {
     prompt: n.kind === "agent" || n.kind === "action" ? n.prompt : null, run: n.kind === "check" ? n.run : null,
     on_send_back: n.kind === "gate" && n.back ? ids[n.back] ?? null : null, linked_folders: n.linkedFolders,
     fields: n.kind === "input" ? n.fields : [], stage: n.stage,
+    ...(n.kind === "check" && n.machine ? { machine: n.machine } : {}),
     ...(talks(n) && n.context ? { context: n.context } : {}), ...(talks(n) && n.session ? { session: n.session } : {}),
   })
   return {
