@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import type { AgentInfo } from "../editor/Inspector"
 import type { Conn } from "../home/useHome"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { AGENT_LABEL, type AgentName } from "../editor/model"
 import { alertsOn, askNotifyPermission, setAlertsOn } from "./alerts"
 import { savedTheme, setTheme, THEME_LABEL, THEMES, type Theme } from "./theme"
@@ -26,6 +26,7 @@ const ICONS: Record<string, ReactNode> = {
   run: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M4.5 6.5l2 1.5-2 1.5M8 10h3.5" /></>,
   clock: <><circle cx="8" cy="8" r="6" /><path d="M8 4.8V8l2.2 1.5" /></>,
   branch: <><circle cx="4.5" cy="3.5" r="1.7" /><circle cx="4.5" cy="12.5" r="1.7" /><circle cx="11.5" cy="5.5" r="1.7" /><path d="M4.5 5.2v5.6M11.5 7.2c0 2.5-2.5 3-7 3.6" /></>,
+  panel: <><rect x="1.8" y="2.3" width="12.4" height="11.4" rx="2" /><path d="M6 2.3v11.4" /></>,
   gear: <><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3" /></>,
 }
 // Your task (a gate, an input, a question or permission): the person mark, always in --human.
@@ -75,12 +76,29 @@ export function ShellFoot({ conn, agents, agent = "claude-code" }: { conn: Conn;
 
 type Props = { lines: Line[]; current: Place; onNavigate: (to: Place) => void; foot?: ReactNode; children?: ReactNode }
 
+// The sidebar folds to its icon rail; the choice is kept per browser (a convenience, so storage may fail).
+const RAIL_KEY = "wb.sidebar"
+const savedRail = () => { try { return localStorage.getItem(RAIL_KEY) === "rail" } catch { return false } }
+
 export function Shell({ lines, current, onNavigate, foot, children }: Props) {
   const project = lines.find(l => l.key === current.key)
   const needYou = lines.filter(l => l.yourTurn).length
+  const [rail, setRail] = useState(savedRail)
+  const fold = (on: boolean) => { setRail(on); try { localStorage.setItem(RAIL_KEY, on ? "rail" : "full") } catch { /* private window */ } }
+  useEffect(() => { // Ctrl/Cmd+B, as in editors; not while typing
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b"
+        && !(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) {
+        e.preventDefault(); setRail(r => { const on = !r; try { localStorage.setItem(RAIL_KEY, on ? "rail" : "full") } catch { /* ignore */ } return on })
+      }
+    }
+    document.addEventListener("keydown", key)
+    return () => document.removeEventListener("keydown", key)
+  }, [])
   return (
     <div className="wb" data-line={project ? lineName(project.lineIndex) : undefined}>
-      <div className="app">
+      <div className={"app" + (rail ? " rail" : "")}>
         <aside className="side">
           <div className="brand">
             <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
@@ -127,6 +145,10 @@ export function Shell({ lines, current, onNavigate, foot, children }: Props) {
               )
             })}
           </>}
+          <button className="nav fold" type="button" aria-expanded={!rail} aria-label={rail ? "Expand sidebar" : "Collapse sidebar"}
+            title={rail ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"} onClick={() => fold(!rail)}>
+            <Icon name="panel" /><span>Collapse sidebar</span><kbd>Ctrl B</kbd>
+          </button>
           <div className="foot">{foot}</div>
         </aside>
         <main className="main">{children}</main>

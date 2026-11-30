@@ -70,8 +70,10 @@ export function RunView({ runId, project, onYourTurn }: Props) {
     if (file) getPipelines(project.key).then(r => setPipe(r.pipelines.find(p => p.file === file) ?? null)).catch(() => {})
   }, [project.key, file])
   useEffect(() => { onYourTurn(pending) }, [pending, onYourTurn])
-  const asking = state?.pending[0]?.step_id ?? null
-  useEffect(() => { if (asking) setSel(asking) }, [asking]) // a new ask brings its step into view
+  // An open ask shows its step, unless you picked a station after that ask appeared. Derived, not stored:
+  // replaying a finished run's history passes through old asks and must leave nothing picked.
+  const ask0 = state?.pending[0]
+  const [pickedDuring, setPickedDuring] = useState<string | null>(null) // the ask open when you last picked
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setSel(null) }
     document.addEventListener("keydown", esc)
@@ -92,7 +94,8 @@ export function RunView({ runId, project, onYourTurn }: Props) {
     sub: s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t))
       : s.status === "done" ? (s.type === "gate" ? "Approved" : fmtT(stepSecs(s, t))) : s.status === "failed" ? "Failed" : KIND_SUB[s.type],
   }))
-  const step = steps.find(s => s.id === sel) ?? defaultStep(state)
+  const asked = ask0 && pickedDuring !== ask0.ask_id ? steps.find(s => s.id === ask0.step_id) : undefined
+  const step = asked ?? steps.find(s => s.id === sel) ?? defaultStep(state)
   const tipStep = hover && hover.id !== step?.id ? steps.find(s => s.id === hover.id) : undefined
   const canPause = !ended && run.status !== "queued"
   // the stage is where the run is: the step asking you (a failed check asks too), else the one working
@@ -145,7 +148,7 @@ export function RunView({ runId, project, onYourTurn }: Props) {
             </div>
           </div>
         </div>
-        <RunGraph stations={stations} mode={mode} overlay={overlay} selected={step?.id ?? null} onSelect={id => { setHover(null); setSel(id) }}
+        <RunGraph stations={stations} mode={mode} overlay={overlay} selected={step?.id ?? null} onSelect={id => { setHover(null); setSel(id); setPickedDuring(state.pending[0]?.ask_id ?? null) }}
           onHover={(id, el) => setHover(id && el ? { id, el } : null)} />
         {tipStep && hover && <StationCard step={tipStep} el={hover.el} now={t} asking={state.pending.find(a => a.step_id === tipStep.id)?.kind} />}
       </section>

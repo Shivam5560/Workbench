@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { ShellFoot } from "./Shell"
+import { Shell, ShellFoot } from "./Shell"
 
 beforeEach(() => localStorage.clear())
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -66,4 +66,21 @@ test("the theme is Dark or Light only, dark by default, and is remembered", () =
   fireEvent.click(dark)
   expect(document.documentElement.dataset.theme).toBe("dark")
   expect(localStorage.getItem("workbench.theme")).toBe("dark")
+})
+
+test("the sidebar folds to its rail by button or Ctrl+B, and remembers it", () => {
+  localStorage.removeItem("wb.sidebar")
+  const { container, unmount } = render(<Shell lines={[]} current={{ view: "home" }} onNavigate={() => {}} />)
+  const app = () => container.querySelector(".app")!
+  expect(app().classList.contains("rail")).toBe(false)
+  fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }))
+  expect(app().classList.contains("rail")).toBe(true)
+  expect(localStorage.getItem("wb.sidebar")).toBe("rail")
+  fireEvent.keyDown(document, { key: "b", ctrlKey: true })
+  expect(app().classList.contains("rail")).toBe(false)
+  unmount()
+  localStorage.setItem("wb.sidebar", "rail")
+  const again = render(<Shell lines={[]} current={{ view: "home" }} onNavigate={() => {}} />)
+  expect(again.container.querySelector(".app")!.classList.contains("rail")).toBe(true)
+  expect(screen.getByRole("button", { name: "Expand sidebar" }).getAttribute("aria-expanded")).toBe("false")
 })

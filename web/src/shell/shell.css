@@ -47,6 +47,24 @@ svg.person circle, svg.person path { fill: var(--on-human); }
 
 .main { padding: 18px 22px 20px 22px; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
 
+/* the fold button sits above the foot */
+.nav.fold { margin-top: auto; color: var(--ink-3); }
+.nav.fold + .foot { margin-top: 8px; }
+.nav.fold kbd { opacity: 0; transition: opacity .15s; }
+.nav.fold:hover kbd, .nav.fold:focus-visible kbd { opacity: 1; }
+/* folded by hand: the same 64px rail narrow windows get (kept in step with the block below) */
+.app.rail { grid-template-columns: 64px 1fr; }
+.app.rail .side { padding: 16px 10px; align-items: center; }
+.app.rail .side .brand { padding: 2px 0 16px; }
+.app.rail .side :is(.brand div, .search span, kbd, .grp, .nav span, .nav small) { display: none; }
+.app.rail .side .search { width: 40px; justify-content: center; padding: 0; }
+.app.rail .side .nav { width: 40px; justify-content: center; padding: 0; position: relative; }
+.app.rail .side .foot { border-top: 0; padding: 0; }
+.app.rail .side .foot span { display: none; }
+.app.rail .side .nav .pill { position: absolute; right: -2px; top: 2px; width: 10px; height: 10px; padding: 0; font-size: 0; background: var(--human); }
+.app.rail .side .themes { flex-direction: column; }
+.app.rail .nav.fold svg { transform: scaleX(-1); }
+
 /* narrow windows (a tab beside the IDE): 64px bullet rail */
 @container (max-width: 1180px) {
   .app { grid-template-columns: 64px 1fr; }
@@ -59,6 +77,7 @@ svg.person circle, svg.person path { fill: var(--on-human); }
   .side .foot span { display: none; }
   .side .nav .pill { position: absolute; right: -2px; top: 2px; width: 10px; height: 10px; padding: 0; font-size: 0; background: var(--human); }
   .side .themes { flex-direction: column; }
+  .nav.fold { display: none; } /* already a rail */
 }
 
 /* phone width: the sidebar becomes a 56px top bar that scrolls sideways */
