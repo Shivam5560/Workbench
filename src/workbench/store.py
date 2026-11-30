@@ -192,13 +192,14 @@ class Store:
             with gzip.open(f, "at", encoding="utf-8") as fh:
                 fh.write(line + "\n")
 
-    def transcript(self, run_id: int, step_id: str) -> list[dict]:
+    def transcript(self, run_id: int, step_id: str, after: int = 0) -> list[dict]:
+        """The step's records, leaving out the first `after` (the file is only appended to)."""
         f = self._tfile(run_id, step_id)
         with self._lock:
             if not f.exists():
                 return []
             with gzip.open(f, "rt", encoding="utf-8") as fh:
-                return [json.loads(x) for x in fh.read().splitlines() if x]
+                return [json.loads(x) for x in [x for x in fh.read().splitlines() if x][after:]]
 
     def purge_transcripts(self, older_than_days: int) -> int:
         cutoff = time.time() - older_than_days * 86400

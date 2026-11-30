@@ -595,6 +595,8 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
                 "storage_bytes": svc.store.storage_bytes(project),
                 "transcript_days": svc.store.get_setting(TRANSCRIPT_DAYS, 30)}
 
+    audits: dict[int, tuple[tuple, list[dict]]] = {}  # per run: (what it was built from, its audit lines)
+
     @app.get("/api/home")
     async def home():
         projects = svc.store.projects()
@@ -615,8 +617,11 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
                           "run": svc.runner.summary(pick.id) if pick else None})
         recent = []
         for r in svc.store.recent_runs(10):
-            recent += [{**x, "project": names.get(r.project_path)}
-                       for x in audit_lines(svc.store.events(r.id), svc.runner.snapshot(r.id)["steps"])]
+            steps = svc.runner.snapshot(r.id)["steps"]
+            mark = (svc.runner.fold(r.id).seq, tuple((s["id"], s["name"]) for s in steps))
+            if audits.get(r.id, (None,))[0] != mark:  # rebuilt only when the run, or its station names, changed
+                audits[r.id] = (mark, audit_lines(svc.store.events(r.id), steps))
+            recent += [{**x, "project": names.get(r.project_path)} for x in audits[r.id][1]]
         for p in projects:
             tail = "" if git[p["path"]] else " (no git repository, which is fine)"
             recent.append({"ts": p["first_opened"], "cls": "sys", "who": "Workbench", "note": None,
@@ -634,10 +639,10 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
             raise HTTPException(400, str(e)) from e
 
     @app.get("/api/runs/{run_id}/steps/{step}/transcript")
-    def transcript(run_id: int, step: str):
+    def transcript(run_id: int, step: str, after: int = 0):
         run_row(run_id)
         try:
-            return svc.store.transcript(run_id, step)
+            return svc.store.transcript(run_id, step, max(after, 0))
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
 
@@ -650,7 +655,9 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
                 raise HTTPException(404)
             f = (root / path).resolve()
             if f.is_file() and f.is_relative_to(root):
-                return FileResponse(f)
-            return FileResponse(root / "index.html")
+                # built asset names carry a content hash, so the browser may keep them for good
+                keep = "public, max-age=31536000, immutable" if f.parent == root / "assets" else "no-cache"
+                return FileResponse(f, headers={"Cache-Control": keep})
+            return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app

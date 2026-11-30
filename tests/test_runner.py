@@ -1108,3 +1108,18 @@ async def test_a_continuing_step_with_nothing_earlier_starts_fresh(runner, proje
     rid = await runner.start(project, PIPE, "t", None)
     await until(lambda: ask_of(runner, rid, "gate"))
     assert fake.requests[0].resume_session is None
+
+
+async def test_a_snapshot_reads_each_event_once(runner, project, fake, monkeypatch):
+    write_pipeline(project, agent("a"), GATE)
+    fake.script = {"a": [StepResult(True, "s", 0.25, 10, "ok")]}
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: ask_of(runner, rid, "gate"))
+    first = runner.snapshot(rid)
+    asked = []
+    real = runner.store.events
+    monkeypatch.setattr(runner.store, "events", lambda r, after=0: asked.append(after) or real(r, after))
+    again = runner.snapshot(rid)
+    assert asked and min(asked) > 0  # only what is newer than last time
+    assert [(s["status"], s["cost"]) for s in again["steps"]] == [(s["status"], s["cost"]) for s in first["steps"]]
+    assert [(s["id"], s["status"]) for s in again["steps"]] == [("a", "done"), ("g", "ask")]

@@ -77,17 +77,23 @@ const EFFORT_LABEL: Record<Effort, string> = { none: "None", minimal: "Minimal",
 // offered when the agent couldn't say what its models take
 const ANY_EFFORT: Effort[] = ["low", "medium", "high", "xhigh", "max"]
 
-// The agent's own model list, asked for when a step that uses it is shown. null while asking.
+// The last list each agent gave: shown at once on the next station, while it is asked again.
+const lastModels = new Map<string, ModelList>()
+
+// The agent's own model list, asked for when a step that uses it is shown. null while asking the first time.
 function useModels(agent: AgentName | null): ModelList | null {
   const [got, setGot] = useState<{ agent: string; list: ModelList } | null>(null)
   useEffect(() => {
     if (!agent) return
     let live = true
-    getAgentModels(agent).then((list) => { if (live) setGot({ agent, list }) },
+    getAgentModels(agent).then((list) => {
+      if (list.models?.length) lastModels.set(agent, list)
+      if (live) setGot({ agent, list })
+    },
       (e) => { if (live) setGot({ agent, list: { models: [], error: String(e.message ?? e) } }) })
     return () => { live = false }
   }, [agent])
-  return got && got.agent === agent ? got.list : null
+  return got && got.agent === agent ? got.list : (agent && lastModels.get(agent)) || null
 }
 
 function ModelFields({ agent, model, effort, onChange }: {

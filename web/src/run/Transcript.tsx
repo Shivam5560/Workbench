@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { getTranscript, type TranscriptRec } from "../api"
 import { Markdown } from "./Markdown"
 
@@ -30,7 +30,7 @@ function Result({ r }: { r: TranscriptRec }) {
   )
 }
 
-function Tool({ t, r }: { t: TranscriptRec; r?: TranscriptRec }) {
+const Tool = memo(function Tool({ t, r }: { t: TranscriptRec; r?: TranscriptRec }) {
   const i = t.input ?? {}
   const edit = typeof i.old_string === "string" && typeof i.new_string === "string"
   return (
@@ -43,11 +43,11 @@ function Tool({ t, r }: { t: TranscriptRec; r?: TranscriptRec }) {
       {r && <Result r={r} />}
     </div>
   )
-}
+})
 
 // A check's command and what it printed. The end of a build log is what matters, so that shows first.
 const TAIL = 14
-function Check({ t }: { t: TranscriptRec }) {
+const Check = memo(function Check({ t }: { t: TranscriptRec }) {
   const [all, setAll] = useState(false)
   const lines = (t.output ?? "").replace(/\n+$/, "").split("\n"), hidden = lines.length - TAIL, failed = t.exit !== 0
   return (
@@ -61,31 +61,76 @@ function Check({ t }: { t: TranscriptRec }) {
       </div>
     </div>
   )
+})
+
+// One message or thought. Records never change once written, so each is drawn once.
+const Entry = memo(function Entry({ r }: { r: TranscriptRec }) {
+  if (r.kind === "prompt") {
+    const long = (r.text ?? "").length > 600
+    return <div className="tx-you"><small>You</small>{long ? <Fold label="Prompt sent to the agent"><Markdown text={r.text ?? ""} /></Fold> : <Markdown text={r.text ?? ""} />}</div>
+  }
+  if (r.kind === "text") return <div className="tx-msg"><Markdown text={r.text ?? ""} /></div>
+  return <Fold label="Thinking"><div className="tx-think">{r.text}</div></Fold>
+})
+
+const EVERY_MS = 350 // the closest two requests for one step may start
+
+// The step's records, fetched incrementally: one request at a time, asking only for what is new, however fast
+// events arrive.
+function useRecords(runId: number, step: string, tick: number): TranscriptRec[] | null {
+  const key = `${runId}/${step}`
+  const [got, setGot] = useState<{ key: string; recs: TranscriptRec[] } | null>(null)
+  const job = useRef({ key: "", recs: [] as TranscriptRec[], busy: false, again: false, timer: 0, at: 0 })
+  useEffect(() => {
+    let j = job.current
+    if (j.key !== key) {
+      clearTimeout(j.timer)
+      j = job.current = { key, recs: [], busy: false, again: false, timer: 0, at: 0 }
+    }
+    const pull = () => {
+      if (j.busy) { j.again = true; return }
+      if (j.timer) return // one is already due
+      const wait = j.at + EVERY_MS - Date.now()
+      if (wait > 0) { j.timer = window.setTimeout(() => { j.timer = 0; if (job.current === j) pull() }, wait); return }
+      j.busy = true
+      j.at = Date.now()
+      getTranscript(runId, step, j.recs.length).then(more => {
+        if (job.current !== j) return
+        j.recs = more.length ? [...j.recs, ...more] : j.recs
+        setGot({ key, recs: j.recs })
+      }).catch(() => { if (job.current === j) setGot({ key, recs: j.recs }) }).finally(() => {
+        j.busy = false
+        if (j.again && job.current === j) { j.again = false; pull() }
+      })
+    }
+    pull()
+  }, [key, tick]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { clearTimeout(job.current.timer); job.current = { ...job.current, key: "" } }, [])
+  return got?.key === key ? got.recs : null
 }
 
 export function Transcript({ runId, step, tick, running }: { runId: number; step: string; tick: number; running?: boolean }) {
-  const [recs, setRecs] = useState<TranscriptRec[] | null>(null)
-  useEffect(() => {
-    let live = true
-    getTranscript(runId, step).then(r => { if (live) setRecs(r) }).catch(() => { if (live) setRecs(x => x ?? []) })
-    return () => { live = false }
-  }, [runId, step, tick])
+  const recs = useRecords(runId, step, tick)
+  const end = useRef<HTMLDivElement>(null)
+  const seen = useRef(0)
+  // follow the newest record, unless you have scrolled up to read
+  useLayoutEffect(() => {
+    const box = end.current?.closest(".dbody"), first = seen.current === 0
+    seen.current = recs?.length ?? 0
+    if (box && (first || box.scrollHeight - box.scrollTop - box.clientHeight < 240)) box.scrollTop = box.scrollHeight
+  }, [recs])
   if (!recs) return <p className="tx-empty">Loading…</p>
   if (!recs.length) return <p className="tx-empty">{running ? "Running. The output shows when the command ends." : "This step hasn't started yet."}</p>
   const results = new Map(recs.filter(r => r.kind === "tool_result").map(r => [r.tool_use_id, r]))
   return (
     <div className="txlog">
       {recs.map((r, n) => {
-        if (r.kind === "prompt") {
-          const long = (r.text ?? "").length > 600
-          return <div key={n} className="tx-you"><small>You</small>{long ? <Fold label="Prompt sent to the agent"><Markdown text={r.text ?? ""} /></Fold> : <Markdown text={r.text ?? ""} />}</div>
-        }
-        if (r.kind === "text") return <div key={n} className="tx-msg"><Markdown text={r.text ?? ""} /></div>
-        if (r.kind === "thinking") return <Fold key={n} label="Thinking"><div className="tx-think">{r.text}</div></Fold>
+        if (r.kind === "prompt" || r.kind === "text" || r.kind === "thinking") return <Entry key={n} r={r} />
         if (r.kind === "tool") return <Tool key={n} t={r} r={results.get(r.id)} />
         if (r.kind === "check") return <Check key={n} t={r} />
         return null
       })}
+      <div ref={end} />
     </div>
   )
 }

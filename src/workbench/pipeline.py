@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -232,7 +233,12 @@ def load_pipeline(path: Path) -> Pipeline:
         text = Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
         raise PipelineError(path, f"cannot read file: {e}", None) from e
-    return parse_pipeline_text(text, Path(path))
+    return _parsed(text, Path(path))
+
+
+@lru_cache(maxsize=256)  # keyed by the text itself, so an edited file is read afresh; a broken one is not kept
+def _parsed(text: str, path: Path) -> Pipeline:
+    return parse_pipeline_text(text, path)
 
 
 def slugify_filename(name: str) -> str:

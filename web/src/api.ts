@@ -115,4 +115,5 @@ export type TranscriptRec = { ts: number; kind: string; text?: string; id?: stri
   input?: Record<string, unknown>; tool_use_id?: string; is_error?: boolean
   run?: string; exit?: number; output?: string; machine?: string } // a check's record
 export const getDiff = (runId: number, path: string) => api<{ path: string; diff: string }>(`/api/runs/${runId}/diff?path=${encodeURIComponent(path)}`)
-export const getTranscript = (runId: number, step: string) => api<TranscriptRec[]>(`/api/runs/${runId}/steps/${encodeURIComponent(step)}/transcript`)
+export const getTranscript = (runId: number, step: string, after = 0) =>
+  api<TranscriptRec[]>(`/api/runs/${runId}/steps/${encodeURIComponent(step)}/transcript?after=${after}`)

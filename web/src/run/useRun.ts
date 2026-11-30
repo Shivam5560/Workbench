@@ -3,12 +3,13 @@ import { api, token } from "../api"
 import type { Values } from "../fields/Fields"
 import { applyEvent, ENDED, fromSnapshot, type RunUI, type ServerEvent, type Snapshot } from "./reducer"
 
-type Action = { snap: Snapshot } | { e: ServerEvent }
+type Action = { snap: Snapshot } | { events: ServerEvent[] }
 const reduce = (s: RunUI | null, a: Action): RunUI | null =>
-  "snap" in a ? fromSnapshot(a.snap) : s && applyEvent(s, a.e)
+  "snap" in a ? fromSnapshot(a.snap) : s && a.events.reduce(applyEvent, s)
 
 const RETRY_MS = 3000 // reconnect after the server went away (EventSource gives up on a non-200, e.g. a new token)
 const QUIET_MS = 1500 // an ended run's stream is closed once its replay has gone quiet
+const BATCH_MS = 50 // events arriving within this window are drawn together: one render, not one per event
 
 // Loads the snapshot, then replays and follows the run's events. The SSE stream never ends on its own,
 // so it is closed on unmount and once the run has ended (and reopened for a follow-up).
@@ -19,6 +20,8 @@ export function useRun(runId: number) {
 
   useEffect(() => {
     let es: EventSource | null = null, retry = 0, quiet = 0, last = 0, ended = false, gone = false
+    let queue: ServerEvent[] = [], batch = 0
+    const flush = () => { batch = 0; const events = queue; queue = []; dispatch({ events }) }
     const closeIfQuiet = () => {
       clearTimeout(quiet)
       if (ended && !conn.current.busy) quiet = window.setTimeout(() => { es?.close(); es = null }, QUIET_MS)
@@ -30,7 +33,8 @@ export function useRun(runId: number) {
         const e: ServerEvent = JSON.parse(m.data)
         last = Math.max(last, e.seq)
         if (e.kind === "run_status") ended = ENDED.includes(e.data.status)
-        dispatch({ e })
+        queue.push(e)
+        if (!batch) batch = window.setTimeout(flush, BATCH_MS) // a timer, so a hidden tab keeps up too
         closeIfQuiet()
       }
       es.onerror = () => {
@@ -44,7 +48,7 @@ export function useRun(runId: number) {
     api<Snapshot>(`/api/runs/${runId}`)
       .then(snap => { if (!gone) { dispatch({ snap }); open() } })
       .catch(e => setError(String(e.message ?? e)))
-    return () => { gone = true; es?.close(); clearTimeout(retry); clearTimeout(quiet) }
+    return () => { gone = true; es?.close(); clearTimeout(retry); clearTimeout(quiet); clearTimeout(batch) }
   }, [runId])
 
   const call = useCallback(async (path: string, body?: object) => {

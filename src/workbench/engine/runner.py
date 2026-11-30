@@ -33,6 +33,16 @@ _FAILED = object()  # _await_answer: end the run failed without resuming the gra
 
 
 @dataclass
+class _Fold:
+    """What a run's events add up to, so far as `seq`."""
+    seq: int = 0
+    status: dict[str, str] = field(default_factory=dict)
+    start: dict[str, float] = field(default_factory=dict)
+    end: dict[str, float] = field(default_factory=dict)
+    cost: dict[str, float] = field(default_factory=lambda: defaultdict(float))
+
+
+@dataclass
 class _Run:
     id: int
     project: Path
@@ -59,6 +69,7 @@ class Runner:
         self.asks = AskRegistry()
         self._steps = Steps(self)
         self._runs: dict[int, _Run] = {}
+        self._folds: dict[int, _Fold] = {}
         self._tasks: set[asyncio.Task] = set()  # fire-and-forget launches, referenced so they are not collected
         self.picked: set[str] = set()  # resolved paths the file dialog returned this session
         self._conn: aiosqlite.Connection | None = None
@@ -307,6 +318,27 @@ class Runner:
             if self.locks.acquire(row.slot_key, row.id) == 0:
                 await self._launch(row.id)
 
+    def fold(self, run_id: int) -> _Fold:
+        """The run's running totals, brought up to date by reading only the events added since last time."""
+        f = self._folds.get(run_id)
+        if f is None:
+            f = self._folds[run_id] = _Fold()
+        for e in self.store.events(run_id, f.seq):
+            f.seq, s = e.seq, e.step_id
+            if e.kind == "step_status":
+                st = f.status[s] = e.data["status"]
+                if st == "wait":
+                    f.start.pop(s, None)
+                    f.end.pop(s, None)
+                elif st == "run":
+                    f.start.setdefault(s, e.ts)
+                    f.end.pop(s, None)
+                elif st in ("done", "failed"):
+                    f.end[s] = e.ts
+            elif e.kind == "usage" and s:
+                f.cost[s] += e.data["usd"]
+        return f
+
     def snapshot(self, run_id: int) -> dict:
         row = self.store.get_run(run_id)
         r = self._runs.get(run_id)
@@ -314,25 +346,8 @@ class Runner:
             p = r.pipeline if r else load_pipeline(Path(row.project_path) / row.pipeline_file)
         except Exception:
             p = None
-        # ponytail: rescans the run's events per call; keep running totals if runs get long
-        status: dict[str, str] = {}
-        start: dict[str, float] = {}
-        end: dict[str, float] = {}
-        cost: dict[str, float] = defaultdict(float)
-        for e in self.store.events(run_id):
-            s = e.step_id
-            if e.kind == "step_status":
-                st = status[s] = e.data["status"]
-                if st == "wait":
-                    start.pop(s, None)
-                    end.pop(s, None)
-                elif st == "run":
-                    start.setdefault(s, e.ts)
-                    end.pop(s, None)
-                elif st in ("done", "failed"):
-                    end[s] = e.ts
-            elif e.kind == "usage" and s:
-                cost[s] += e.data["usd"]
+        f = self.fold(run_id)
+        status, start, end, cost = f.status, f.start, f.end, f.cost
         steps = []
         if p:
             nos = station_numbers(p)

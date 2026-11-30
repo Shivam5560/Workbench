@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { MessageBox } from "./Composer"
 import { Diff } from "./Feed"
 import { DiffView, FileRow } from "./FileDiff"
@@ -60,10 +60,8 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
   const [tab, setTab] = useState<"files" | "prompt">("files")
   const [openFile, setOpenFile] = useState<string | null>(null) // a changed file whose diff takes the middle column
   useEffect(() => { setOpenFile(null) }, [s.id])
-  const body = useRef<HTMLDivElement>(null)
   const gate = s.type === "gate" || s.type === "input", live = s.status === "run" || s.status === "ask"
   const items = state.feed.filter(e => e.step === s.id)
-  useEffect(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight }, [items.length, s.id])
   const files = filesOf(state, s.id)
   const back = state.steps.find(x => x.id === s.on_send_back)
   const paused = state.run.status === "paused"
@@ -121,7 +119,7 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
       </section>
     ) : <section className="panel" aria-label="Transcript">
       <div className="phead"><h3>{live ? "Live transcript" : "Transcript"} · {s.no} {s.name}</h3></div>
-      <div className="dbody" ref={body}>
+      <div className="dbody">
         {gate
           ? <div className="gaterec"><div><span>Audit</span>Every decision and note is kept in the run's audit log.</div></div>
           : <Transcript runId={state.run.id} step={s.id} tick={items.length} running={s.status === "run"} />}
