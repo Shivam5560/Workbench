@@ -58,7 +58,9 @@ function meta(s: StationIn, overlay: Overlay): string {
   if (s.state === "ask" || s.state === "failed" || s.state === "run" || overlay === "none") return s.sub
   if (s.state === "wait") return overlay === "duration" ? "" : s.sub
   if (overlay === "duration") return human(s) ? (s.sub || "you") : fmtT(s.secs ?? 0)
-  return s.cost ? "$" + s.cost.toFixed(2) : human(s) ? s.sub : "$0.00"
+  if (s.cost) return "$" + s.cost.toFixed(2)
+  if (human(s)) return s.type === "input" ? "Submitted" : s.sub
+  return s.tokens ? (s.tokens / 1000).toFixed(1) + "k tok" : "$0.00"
 }
 
 type Band = { x: number; w: number; label: string; done: number; total: number; active: "" | "run" | "ask" }

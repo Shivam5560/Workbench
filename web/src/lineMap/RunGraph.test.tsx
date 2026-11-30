@@ -81,6 +81,14 @@ test("the Cost overlay thickens tracks by spend and the Duration overlay prints 
   expect(c.querySelector('[data-step="a"] text.s')!.textContent).toBe("1:05")
 })
 
+test("the Cost overlay shows tokens for an agent with no cost, and no time on an input", () => {
+  const s = [st("a", "agent", "done", { tokens: 140746 }), st("i", "input", "done", { secs: 10 })]
+  s[1].sub = "0:10"
+  const { container: c } = render(<RunGraph stations={s} overlay="cost" />)
+  expect(c.querySelector('[data-step="a"] text.s')!.textContent).toBe("140.7k tok")
+  expect(c.querySelector('[data-step="i"] text.s')!.textContent).toBe("Submitted")
+})
+
 test("selecting by click or keyboard", () => {
   const picked: string[] = []
   const { container: c } = render(<RunGraph stations={[st("a", "agent", "done"), st("b", "gate", "ask")]} onSelect={id => picked.push(id)} />)

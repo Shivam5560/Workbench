@@ -15,6 +15,7 @@ export type StationIn = {
   stage?: string | null // pipeline `stage:`; consecutive stations with one stage share a band on the run graph
   secs?: number // time spent so far (run graph: time layout and Duration overlay)
   cost?: number // USD spent so far (run graph: Cost overlay)
+  tokens?: number // shown in the Cost overlay when the agent reports no cost (Codex)
 }
 
 export const KIND_SUB: Record<StationIn["type"], string> = { agent: "", gate: "Gate", check: "Check", action: "Action", input: "Input" }
