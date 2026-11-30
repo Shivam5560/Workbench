@@ -281,11 +281,11 @@ class ClaudeCodeProvider:
             return False, str(e)
 
     def _options(self, cwd: Path, can_use_tool=None, add_dirs=(), resume=None, budget=None, folder_hook=None,
-                 question_hook: bool = False, model: str | None = None):
+                 question_hook: bool = False, model: str | None = None, effort: str | None = None):
         hooks = [deny_secrets] + ([ask_questions] if question_hook else []) + ([folder_hook] if folder_hook else [])
         return ClaudeAgentOptions(
             cwd=cwd, setting_sources=["user", "project", "local"], can_use_tool=can_use_tool,
-            add_dirs=list(add_dirs), resume=resume, max_budget_usd=budget, permission_mode="auto", model=model,
+            add_dirs=list(add_dirs), resume=resume, max_budget_usd=budget, permission_mode="auto", model=model, effort=effort,
             hooks={"PreToolUse": [HookMatcher(hooks=hooks, on_failure="block")]})
 
     async def _drive(self, client, prompt: str, on_event: OnEvent, key) -> StepResult:
@@ -313,7 +313,8 @@ class ClaudeCodeProvider:
         guard = FolderGuard(req.cwd, req.folders + req.fenced, req.folders)
         client = ClaudeSDKClient(self._options(req.cwd, make_can_use_tool(req.step_id, ask, guard), guard.add_dirs(),
                                                req.resume_session, req.budget_usd,
-                                               guard.hook if guard.folders else None, question_hook=True, model=req.model))
+                                               guard.hook if guard.folders else None, question_hook=True, model=req.model,
+                                               effort=req.effort))
         self._clients[key] = client
         try:
             await client.connect()

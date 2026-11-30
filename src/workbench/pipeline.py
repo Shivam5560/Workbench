@@ -25,6 +25,7 @@ class PipelineError(Exception):
 
 ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
 MODEL_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]*$"  # no spaces or shell metacharacters: a .cmd shim reads the line
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
 FieldKind = Literal["text", "longtext", "choice", "multichoice", "links", "files", "yesno"]
 
 
@@ -82,6 +83,7 @@ class Step(BaseModel):
     type: Literal["agent", "gate", "check", "action", "input"]
     agent: AgentName | None = None
     model: str | None = Field(default=None, pattern=MODEL_PATTERN)
+    effort: Effort | None = None  # reasoning effort; None = the agent's own setting
     prompt: str | None = None
     run: str | None = None
     approver: Literal["run-owner"] = "run-owner"
@@ -103,8 +105,8 @@ class Step(BaseModel):
                 raise ValueError(f"input step {self.id!r} cannot send back")
         elif self.fields:
             raise ValueError("only input steps have fields")
-        if self.model is not None and self.type not in ("agent", "action"):
-            raise ValueError(f"only agent and action steps take a model (step {self.id!r})")
+        if (self.model is not None or self.effort is not None) and self.type not in ("agent", "action"):
+            raise ValueError(f"only agent and action steps take a model or effort (step {self.id!r})")
         if self.type in ("agent", "action") and not self.prompt:
             raise ValueError(f"{self.type} step {self.id!r} needs prompt")
         if self.type == "check" and not self.run:

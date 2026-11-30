@@ -64,11 +64,13 @@ class CodexProvider(CliProvider):
     def parse(self, obj: dict, acc: Acc) -> list[AgentEvent]:
         return parse_codex(obj, acc)
 
-    def _args(self, dirs: list[Path], resume: str | None, model: str | None = None) -> list[str]:
+    def _args(self, dirs: list[Path], resume: str | None, model: str | None = None, effort: str | None = None) -> list[str]:
         # no -C: the process runs in cwd already, and the project path stays off a .cmd shim's command line
         args = ["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write"]
         if model:
             args += ["-m", model]
+        if effort:  # Codex tops out at xhigh
+            args += ["-c", f"model_reasoning_effort={'xhigh' if effort == 'max' else effort}"]
         for d in dirs:
             args += ["--add-dir", str(d)]
         if resume:
@@ -77,7 +79,7 @@ class CodexProvider(CliProvider):
 
     async def run_step(self, req: StepRequest, on_event: OnEvent, ask: Ask) -> StepResult:
         dirs = [f.path for f in req.folders if f.access == "rw" and f.path.is_dir()]
-        return await self._run(self._args(dirs, req.resume_session, req.model), req.prompt, req.cwd, on_event,
+        return await self._run(self._args(dirs, req.resume_session, req.model, req.effort), req.prompt, req.cwd, on_event,
                                (req.run_id, req.step_id))
 
     async def follow_up(self, session_id: str, cwd: Path, text: str, on_event: OnEvent, folders=()) -> StepResult:

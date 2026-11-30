@@ -123,22 +123,33 @@ test("a field id used elsewhere is flagged", () => {
 })
 
 
-test("model field: free text with Claude aliases as suggestions, kept when the agent changes", () => {
+test("Claude Code picks its model from Opus, Sonnet and Haiku, and effort from a list", () => {
   const onChange = vi.fn()
   const m = show("fetch-ticket", onChange)
-  const input = screen.getByLabelText("Model") as HTMLInputElement
-  expect(input.placeholder).toBe("Default (the agent's own setting)")
-  const opts = () => Array.from(document.querySelectorAll("#f-model-list option")).map((o) => (o as HTMLOptionElement).value)
-  expect(opts()).toEqual(["opus", "sonnet", "haiku", "fable"])
-  fireEvent.change(input, { target: { value: "opus" } })
+  const sel = screen.getByLabelText("Model") as HTMLSelectElement
+  expect(Array.from(sel.options).map((o) => o.value)).toEqual(["", "opus", "sonnet", "haiku"])
+  fireEvent.change(sel, { target: { value: "opus" } })
   expect(onChange.mock.calls[0][0].nodes.find((n: { key: string }) => n.key === keyOf(m, "fetch-ticket")).model).toBe("opus")
-  fireEvent.change(screen.getByLabelText("Agent"), { target: { value: "codex" } })
-  const n = onChange.mock.calls[1][0].nodes.find((x: { key: string }) => x.key === keyOf(m, "fetch-ticket"))
-  expect(n.agent).toBe("codex")
+  const eff = screen.getByLabelText("Effort") as HTMLSelectElement
+  expect(Array.from(eff.options).map((o) => o.value)).toEqual(["", "low", "medium", "high", "xhigh", "max"])
+  fireEvent.change(eff, { target: { value: "high" } })
+  expect(onChange.mock.calls[1][0].nodes.find((n: { key: string }) => n.key === keyOf(m, "fetch-ticket")).effort).toBe("high")
 })
 
-test("model suggestions are empty for Codex and Copilot", () => {
-  const m = fromPipeline({ ...(fixtureJson as never as { steps: unknown[] }), agent: "codex" } as never)
+test("a model name set in YAML stays selectable", () => {
+  const m = fromPipeline(fixtureJson as never)
+  m.nodes[0].model = "claude-sonnet-5-5"
   render(<Inspector model={m} selectedKey={m.nodes[0].key} agents={agents} onChange={vi.fn()} onSelect={vi.fn()} />)
-  expect(document.querySelectorAll("#f-model-list option")).toHaveLength(0)
+  expect((screen.getByLabelText("Model") as HTMLSelectElement).value).toBe("claude-sonnet-5-5")
+})
+
+test("Codex takes any model name; Copilot has no effort", () => {
+  const m = fromPipeline({ ...(fixtureJson as never as { steps: unknown[] }), agent: "codex" } as never)
+  const { unmount } = render(<Inspector model={m} selectedKey={m.nodes[0].key} agents={agents} onChange={vi.fn()} onSelect={vi.fn()} />)
+  expect(screen.getByLabelText("Model").tagName).toBe("INPUT")
+  expect(screen.getByLabelText("Effort")).toBeTruthy()
+  unmount()
+  const c = fromPipeline({ ...(fixtureJson as never as { steps: unknown[] }), agent: "github-copilot" } as never)
+  render(<Inspector model={c} selectedKey={c.nodes[0].key} agents={agents} onChange={vi.fn()} onSelect={vi.fn()} />)
+  expect(screen.queryByLabelText("Effort")).toBeNull()
 })

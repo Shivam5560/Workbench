@@ -60,7 +60,7 @@ export function StepPanel({ state, step: s, now, onClose, send, followUp }: Prop
         <div className="sub">
           <span className={"status " + CHIP[s.status]} style={{ height: 24, fontSize: 12.5 }}><i className="lamp" /><span>{STATE[s.status]}</span></span>
           <span>{KIND[s.type]}</span>
-          {talks && <span>· {agentName(s.agent)}{s.model ? ` · ${s.model}` : ""}</span>}
+          {talks && <span>· {agentName(s.agent)}{s.model ? ` · ${s.model}` : ""}{s.effort ? ` · ${s.effort} effort` : ""}</span>}
           {s.type === "check" && s.prompt && <span>· <code>{s.prompt}</code></span>}
         </div>
       </div>

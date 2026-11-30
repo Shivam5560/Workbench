@@ -1,6 +1,6 @@
 // The station inspector: the prototype's drawInsp(), driven by the pure editor model.
 import { FieldsEditor } from "./FieldsEditor"
-import { AGENT_LABEL, fieldIds, removeNode, setKind, stages, updateNode, type AgentName, type EdModel, type Kind } from "./model"
+import { AGENT_LABEL, fieldIds, removeNode, setKind, stages, updateNode, type AgentName, type EdModel, type Effort, type Kind } from "./model"
 import "./editor.css"
 
 export type AgentInfo = { name: string; label: string; available: boolean; reason: string }
@@ -13,8 +13,9 @@ type Props = {
   onSelect: (key: string | null) => void
 }
 
-// Claude Code takes these CLI aliases; Codex and Copilot model names change too often to list.
-const MODELS: Partial<Record<AgentName, string[]>> = { "claude-code": ["opus", "sonnet", "haiku", "fable"] }
+// Claude Code takes these CLI aliases, so it gets a picker; Codex and Copilot model names change too often to list.
+const CLAUDE_MODELS = [["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]]
+const EFFORTS: [Effort, string][] = [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]]
 const KINDS: [Kind, string][] = [["agent", "Agent"], ["gate", "Gate"], ["check", "Check"], ["action", "Action"], ["input", "Input"]]
 const KIND_LABEL: Record<Kind, string> = { agent: "Agent step", gate: "Gate", check: "Check", action: "Action", input: "Input" }
 const no = (i: number) => String(i + 1).padStart(2, "0")
@@ -57,9 +58,21 @@ export function Inspector({ model, selectedKey, agents, linked = [], onChange, o
         )}
         {(n.kind === "agent" || n.kind === "action") && (
           <div className="fld"><label htmlFor="f-model">Model</label>
-            <input id="f-model" value={n.model ?? ""} list="f-model-list" placeholder="Default (the agent's own setting)"
-              onChange={(e) => set({ model: e.target.value.trim() || null })} />
-            <datalist id="f-model-list">{(MODELS[n.agent ?? model.agent] ?? []).map((o) => <option key={o} value={o} />)}</datalist></div>
+            {(n.agent ?? model.agent) === "claude-code"
+              ? <select id="f-model" value={n.model ?? ""} onChange={(e) => set({ model: e.target.value || null })}>
+                  <option value="">Default (Claude Code's own setting)</option>
+                  {CLAUDE_MODELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  {n.model && !CLAUDE_MODELS.some(([v]) => v === n.model) && <option value={n.model}>{n.model}</option>}
+                </select>
+              : <input id="f-model" value={n.model ?? ""} placeholder="Default (the agent's own setting), or a model name"
+                  onChange={(e) => set({ model: e.target.value.trim() || null })} />}</div>
+        )}
+        {(n.kind === "agent" || n.kind === "action") && (n.agent ?? model.agent) !== "github-copilot" && (
+          <div className="fld"><label htmlFor="f-effort">Effort</label>
+            <select id="f-effort" value={n.effort ?? ""} onChange={(e) => set({ effort: (e.target.value || null) as Effort | null })}>
+              <option value="">Default (the agent's own setting)</option>
+              {EFFORTS.map(([v, l]) => <option key={v} value={v}>{l}{v === "max" && (n.agent ?? model.agent) === "codex" ? " (Codex uses Extra high)" : ""}</option>)}
+            </select></div>
         )}
         {(n.kind === "agent" || n.kind === "action") && (
           <div className="fld"><label htmlFor="f-prompt">Instructions</label>

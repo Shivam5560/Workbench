@@ -60,7 +60,7 @@ class Steps:
             R._emit(run.id, "text", step.id,
                     {"text": f"Linked folder {name} is not set up in project settings, so this step runs without it."})
         req = StepRequest(run.id, step.id, prompt, run.cwd, folders,
-                          run.resume.pop(step.id, None), row.budget_usd - row.cost_usd, fenced(every, folders), step.model)
+                          run.resume.pop(step.id, None), row.budget_usd - row.cost_usd, fenced(every, folders), step.model, step.effort)
         run.running.add(step.id)
         try:
             res = await R._provider(run, step.id).run_step(req, R._mirror(run, step.id), self._asker(run, step.id))

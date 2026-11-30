@@ -14,7 +14,7 @@ export function StationCard({ step: s, el, now, asking }: { step: Step; el: Elem
       <p>{s.status === "ask" && asking === "question" ? "Asking you a question" : STATE[s.status]}</p>
       <dl>
         <dt>Kind</dt><dd>{KIND[s.type]}</dd>
-        {(s.type === "agent" || s.type === "action") && <><dt>Agent</dt><dd>{agentName(s.agent)}</dd>{s.model && <><dt>Model</dt><dd>{s.model}</dd></>}</>}
+        {(s.type === "agent" || s.type === "action") && <><dt>Agent</dt><dd>{agentName(s.agent)}</dd>{s.model && <><dt>Model</dt><dd>{s.model}</dd></>}{s.effort && <><dt>Effort</dt><dd>{s.effort}</dd></>}</>}
         <dt>Time</dt><dd>{secs ? fmtT(secs) : "–"}</dd>
         <dt>Cost</dt><dd>{s.cost ? usd(s.cost) : "–"}</dd>
         <dt>Tokens</dt><dd>{s.tokens ? (s.tokens / 1000).toFixed(1) + "k" : "–"}</dd>

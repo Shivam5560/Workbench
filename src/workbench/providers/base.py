@@ -53,6 +53,7 @@ class StepRequest:
     budget_usd: float | None
     fenced: list[LinkedFolder] = field(default_factory=list)  # never/read-only folders the step doesn't name (I1)
     model: str | None = None  # the step's model; None = the agent's own setting
+    effort: str | None = None  # low|medium|high|xhigh|max; None = the agent's own setting
 
 
 @dataclass

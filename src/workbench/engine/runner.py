@@ -323,7 +323,7 @@ class Runner:
                     steps.append({
                         "id": s.id, "no": nos[s.id], "name": s.name, "type": s.type,
                         "agent": (s.agent or p.agent) if s.type in ("agent", "action") else None,
-                        "model": s.model,
+                        "model": s.model, "effort": s.effort,
                         "status": status.get(s.id, "wait"),
                         "secs": round(end.get(s.id, now) - start[s.id]) if s.id in start else 0,
                         "cost": round(cost[s.id], 4),

@@ -209,3 +209,10 @@ async def test_model_flag_only_when_set(tmp_path):
     await collect(p, r)
     argv = call(tmp_path)["argv"]
     assert argv[argv.index("-m") + 1] == "gpt-5.1-codex" and argv[-1] == "-"
+
+
+def test_effort_sets_codex_reasoning_effort_and_max_maps_to_xhigh():
+    from workbench.providers.codex import CodexProvider
+    a = CodexProvider()._args([], None, "gpt-5.6-luna", "max")
+    assert a[a.index("-c") + 1] == "model_reasoning_effort=xhigh"
+    assert "-c" not in CodexProvider()._args([], None)

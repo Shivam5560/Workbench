@@ -184,6 +184,8 @@ def test_model_values_accepted(tmp_path, model):
     (doc(MODEL_STEP.replace("opus", "'-x'")), "should match pattern"),
     (doc("  - id: g\n    name: G\n    type: gate\n    model: opus\n"), "only agent and action steps take a model"),
     (doc("  - id: c\n    name: C\n    type: check\n    run: x\n    model: opus\n"), "only agent and action steps take a model"),
+    (doc("  - id: g\n    name: G\n    type: gate\n    effort: high\n"), "only agent and action steps take a model"),
+    (doc("  - id: a\n    name: A\n    type: agent\n    prompt: x\n    effort: huge\n"), "effort"),
 ])
 def test_model_rejected(tmp_path, yaml_text, msg):
     f = tmp_path / "p.yaml"

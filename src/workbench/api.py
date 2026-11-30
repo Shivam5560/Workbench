@@ -143,7 +143,7 @@ def _folder_json(f: LinkedFolder) -> dict:
 
 
 def _step_json(s: Step) -> dict:
-    return {"id": s.id, "name": s.name, "type": s.type, "agent": s.agent, "model": s.model, "prompt": s.prompt, "run": s.run,
+    return {"id": s.id, "name": s.name, "type": s.type, "agent": s.agent, "model": s.model, "effort": s.effort, "prompt": s.prompt, "run": s.run,
             "on_send_back": s.on_send_back, "stage": s.stage, "linked_folders": s.linked_folders,
             "fields": [field_json(f) for f in s.fields]}
 
