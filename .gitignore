@@ -9,3 +9,4 @@ web/node_modules/
 web/dist/
 src/workbench/static/
 .playwright-mcp/
+.DS_Store
