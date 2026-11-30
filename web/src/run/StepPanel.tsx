@@ -14,6 +14,13 @@ const CONTEXT: Record<string, string> = {
   codex: "Reads AGENTS.md and the Codex config",
   "github-copilot": "Reads the Copilot instructions file",
 }
+// what the step's session loads: its context level changes it for Claude Code, and "lean" for Copilot
+export function loads(agent: string | null, context?: string | null): string {
+  if (agent === "claude-code" && context === "lean") return "Reads CLAUDE.md and has basic file and shell tools only"
+  if (agent === "claude-code" && context === "project") return "Reads the project's CLAUDE.md, settings and MCP servers"
+  if (agent === "github-copilot" && context === "lean") return "Reads the Copilot instructions file, with fewer tools"
+  return CONTEXT[agent ?? ""] ?? agentName(agent)
+}
 // Codex and GitHub Copilot run as one-shot CLIs: only Claude Code takes messages during a step.
 const STEERABLE = new Set(["claude-code"])
 
@@ -100,7 +107,7 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
             <dt>If sent back</dt><dd>Goes to {back?.name ?? "–"}</dd></>}
         </>}
       </dl>
-      {talks && <p className="dctx">{CONTEXT[s.agent ?? ""] ?? agentName(s.agent)}. {s.session === "continue" ? "Continues the earlier session of this agent." : "Runs in its own session."}</p>}
+      {talks && <p className="dctx">{loads(s.agent, s.context)}. {s.session === "continue" ? "Continues the earlier session of this agent." : "Runs in its own session."}</p>}
     </section>
 
     {openFile && !turn ? (

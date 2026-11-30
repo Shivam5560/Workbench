@@ -1,3 +1,4 @@
+import { loads } from "./StepPanel"
 import { afterEach, expect, test, vi } from "vitest"
 import { cleanup, render, screen } from "@testing-library/react"
 import { applyEvent, fromSnapshot, type RunUI } from "./reducer"
@@ -69,4 +70,10 @@ test("with nothing picked, the lower panels show the step asking you, else the r
   const s = base("run")
   expect(defaultStep(s)!.id).toBe("implement")
   expect(defaultStep(applyEvent(s, ev(20, "step_status", "sign-off", { status: "ask" })))!.id).toBe("sign-off")
+})
+
+test("what a step loads follows its context level", () => {
+  expect(loads("claude-code", "full")).toContain("MCP servers")
+  expect(loads("claude-code", "lean")).not.toContain("MCP")
+  expect(loads("codex", "lean")).toBe(loads("codex", "full"))
 })
