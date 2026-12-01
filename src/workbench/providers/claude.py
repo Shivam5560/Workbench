@@ -44,6 +44,7 @@ A step can invoke a plugin skill (ponytail:ponytail-help) with the shipped setti
 """
 from __future__ import annotations
 
+import asyncio
 import difflib
 import json
 import os
@@ -63,8 +64,10 @@ from workbench.settings_local import rule_for
 try:
     from claude_agent_sdk import (
         AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, CLINotFoundError, HookMatcher, ResultMessage,
-        SystemMessage, TextBlock, ThinkingBlock, ToolResultBlock, ToolUseBlock, UserMessage,
+        SystemMessage, TaskNotificationMessage, TaskStartedMessage, TaskUpdatedMessage, TextBlock, ThinkingBlock,
+        ToolResultBlock, ToolUseBlock, UserMessage,
     )
+    from claude_agent_sdk.types import TERMINAL_TASK_STATUSES
     from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
     from claude_agent_sdk.types import PermissionResultAllow, PermissionResultDeny, PermissionUpdate
     _SDK_ERROR = ""
@@ -72,6 +75,8 @@ except ImportError as _e:  # SDK missing: import must not crash; available() rep
     _SDK_ERROR = str(_e)
     CLINotFoundError = Exception  # type: ignore[assignment,misc]
 
+SUBAGENT_TYPES = ("local_agent", "local_workflow")  # the SDK's own choice (_internal/query.py DEFERRING_TASK_TYPES)
+WAKE_WAIT_S = 5.0  # after a turn in which a subagent ended: how long the wake-up turn may take to start
 VERBS = {"Read": "Read", "Edit": "Edited", "MultiEdit": "Edited", "Write": "Created",
          "Grep": "Searched for", "Glob": "Searched for", "Bash": "Ran"}
 _TARGET_KEYS = ("file_path", "path", "notebook_path", "pattern", "command")
@@ -113,6 +118,14 @@ def _trim(v, n: int = 4000):
 
 
 def to_events(msg) -> list[AgentEvent]:
+    if isinstance(msg, TaskStartedMessage):  # background shells (local_bash) can run forever: not tracked
+        return [AgentEvent("subagent", {"id": msg.task_id, "name": msg.description, "status": "started"})] \
+            if msg.task_type in SUBAGENT_TYPES else []
+    if isinstance(msg, (TaskNotificationMessage, TaskUpdatedMessage)):
+        status = msg.status if isinstance(msg, TaskNotificationMessage) else (msg.patch or {}).get("status")
+        if status not in TERMINAL_TASK_STATUSES:
+            return []
+        return [AgentEvent("subagent", {"id": msg.task_id, "name": "", "status": "stopped" if status == "killed" else status})]
     if isinstance(msg, SystemMessage):
         if msg.subtype == "informational" and msg.data.get("content"):  # e.g. "... blocked by hook: ..."
             return [AgentEvent("text", {"text": str(msg.data["content"])})]
@@ -147,7 +160,7 @@ def result_to_step(msg, summary: str) -> StepResult:
         (msg.result or "The agent did not run: the session ended before any turn.") if msg.num_turns == 0 else None)
     tokens = usage.totals(rows)[1] if rows else sum(int(u.get(k) or 0) for k in _TOKEN_KEYS)
     return StepResult(error is None, msg.session_id, msg.total_cost_usd or 0.0, tokens, summary, error,
-                      rows, cumulative=bool(rows))
+                      rows, cumulative=bool(rows), no_turn=not msg.is_error and msg.num_turns == 0)
 
 
 # every step runs with Claude Code's own system prompt (the SDK sends an empty one unless asked); the per-folder
@@ -361,24 +374,45 @@ class ClaudeCodeProvider:
             hooks={"PreToolUse": [HookMatcher(hooks=hooks, on_failure="block")]})
 
     async def _drive(self, client, prompt: str, on_event: OnEvent, key) -> StepResult:
-        """One turn; re-reads after each steer (the interrupted turn ends in its own ResultMessage)."""
-        session_id, summary = None, ""
+        """Reads turns until the step is over. A turn's result is not the end after a steer (the interrupted turn
+        ends in its own result) or while a background subagent it started still runs: its end wakes the agent
+        for another turn. A subagent that ended during the last turn may still wake one, so wait briefly for it."""
+        session_id, summary, running, last, grace = None, "", {}, None, False
         await client.query(prompt)
         while True:
-            async for msg in client.receive_response():
+            it, talked, ended = client.receive_response().__aiter__(), False, False
+            while True:
+                try:
+                    msg = await (asyncio.wait_for(it.__anext__(), WAKE_WAIT_S) if grace else it.__anext__())
+                except asyncio.TimeoutError:
+                    return last
+                except StopAsyncIteration:  # stream ended with no result: the client was disconnected (cancel)
+                    return StepResult(False, session_id, 0.0, 0, summary, error="cancelled")
+                grace = False
+                talked = talked or isinstance(msg, AssistantMessage)
                 for e in to_events(msg):
                     if e.kind == "session":
                         session_id = e.data["session_id"]
                     elif e.kind == "text":
                         summary = e.data["text"]
+                    elif e.kind == "subagent":
+                        if e.data["status"] == "started":
+                            running[e.data["id"]] = e.data["name"]
+                        else:
+                            e.data["name"] = running.pop(e.data["id"], None) or e.data["name"]
+                            ended = ended or talked  # ended before the agent spoke: it is what woke this turn
                     await on_event(e)
                 if isinstance(msg, ResultMessage):
-                    if self._steers.get(key):
-                        self._steers[key] -= 1
-                        break
-                    return result_to_step(msg, summary)
-            else:  # stream ended with no result: the client was disconnected (cancel)
-                return StepResult(False, session_id, 0.0, 0, summary, error="cancelled")
+                    break
+            last = result_to_step(msg, summary)
+            if self._steers.get(key):
+                self._steers[key] -= 1
+            elif running:
+                await on_event(AgentEvent("subagent", {"status": "waiting", "count": len(running)}))
+            elif ended:
+                grace = True
+            else:
+                return last
 
     async def run_step(self, req: StepRequest, on_event: OnEvent, ask: Ask) -> StepResult:
         key = (req.run_id, req.step_id)

@@ -425,3 +425,105 @@ async def test_cancel_survives_a_cli_that_already_exited():
     p._clients[(1, "s")] = Gone()
     await p.cancel(1, "s")  # must not raise: Stop has to finish
     assert (1, "s") in p._cancelled
+
+
+# --- background subagents ---
+from claude_agent_sdk import TaskNotificationMessage, TaskStartedMessage, TaskUpdatedMessage
+
+
+def started(tid, name, task_type="local_agent"):
+    return TaskStartedMessage(subtype="task_started", data={}, task_id=tid, description=name, uuid="u",
+                              session_id="s1", task_type=task_type)
+
+
+def finished(tid, status="completed"):
+    return TaskNotificationMessage(subtype="task_notification", data={}, task_id=tid, status=status,
+                                   output_file="", summary="", uuid="u", session_id="s1")
+
+
+def turns_client(turns, log):
+    """A fake SDK client: each receive_response() call plays the next turn (a list, or a coroutine fn to await)."""
+    class Client:
+        def __init__(self, *a, **k): ...
+        async def connect(self): ...
+        async def disconnect(self): ...
+        async def query(self, p): ...
+        async def interrupt(self): ...
+
+        async def receive_response(self):
+            log.append("turn")
+            t = turns[len(log) - 1] if len(log) <= len(turns) else None
+            if t is None:
+                import asyncio
+                await asyncio.sleep(5)
+                return
+            if callable(t):
+                await t()
+                return
+            for m in t:
+                yield m
+    return Client
+
+
+async def run_with(monkeypatch, turns):
+    from pathlib import Path
+    from workbench.providers import claude
+    log, evs = [], []
+    monkeypatch.setattr(claude, "ClaudeSDKClient", turns_client(turns, log))
+
+    async def on_event(e): evs.append(e)
+    async def ask(a): return "deny"
+    r = await claude.ClaudeCodeProvider().run_step(StepRequest(1, "s", "go", Path("."), [], None, None), on_event, ask)
+    return r, log, [e.data.get("status") for e in evs if e.kind == "subagent"], evs
+
+
+async def test_step_waits_for_background_subagent(monkeypatch):
+    r, log, subs, _ = await run_with(monkeypatch, [
+        [started("t1", "Task 1"), assistant(TextBlock(text="waiting")), result(total_cost_usd=0.10)],
+        [finished("t1"), assistant(TextBlock(text="all done")), result(total_cost_usd=0.30)],
+    ])
+    assert r.ok and r.summary == "all done" and r.cost_usd == 0.30
+    assert len(log) == 2 and subs == ["started", "waiting", "completed"]
+
+
+async def test_step_waits_briefly_for_wake_turn_after_subagent_ended(monkeypatch):
+    r, log, _, _ = await run_with(monkeypatch, [
+        [started("t1", "Task 1"), assistant(TextBlock(text="first")), finished("t1"), result()],
+        [assistant(TextBlock(text="merged")), result()],
+    ])
+    assert r.summary == "merged" and len(log) == 2
+
+
+async def test_step_ends_when_no_wake_turn_comes(monkeypatch):
+    import time
+    from workbench.providers import claude
+    monkeypatch.setattr(claude, "WAKE_WAIT_S", 0.05)
+    t0 = time.monotonic()
+    r, _, _, _ = await run_with(monkeypatch, [
+        [started("t1", "Task 1"), assistant(TextBlock(text="first")), finished("t1"), result()],
+    ])
+    assert r.ok and r.summary == "first" and time.monotonic() - t0 < 0.5
+
+
+async def test_background_shell_does_not_hold_step(monkeypatch):
+    r, log, subs, _ = await run_with(monkeypatch, [
+        [started("b1", "dev server", task_type="local_bash"), assistant(TextBlock(text="up")), result()],
+    ])
+    assert r.summary == "up" and len(log) == 1 and subs == []
+
+
+async def test_killed_update_counts_as_stopped(monkeypatch):
+    killed = TaskUpdatedMessage(subtype="task_updated", data={}, task_id="t1", patch={"status": "killed"},
+                                status="killed")
+    r, _, subs, evs = await run_with(monkeypatch, [
+        [started("t1", "Task 1"), result()],
+        [killed, assistant(TextBlock(text="ok")), result()],
+    ])
+    assert subs == ["started", "waiting", "stopped"] and r.summary == "ok"
+    assert [e.data.get("name") for e in evs if e.kind == "subagent" and e.data["status"] == "stopped"] == ["Task 1"]
+
+
+def test_result_with_no_turns_sets_no_turn():
+    r = result_to_step(result(num_turns=0), "")
+    assert not r.ok and r.no_turn
+    assert not result_to_step(result(), "").no_turn
