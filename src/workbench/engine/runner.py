@@ -41,6 +41,7 @@ class _Fold:
     start: dict[str, float] = field(default_factory=dict)
     end: dict[str, float] = field(default_factory=dict)
     cost: dict[str, float] = field(default_factory=lambda: defaultdict(float))
+    carried: dict[str, int] = field(default_factory=dict)  # step -> the run it was carried from (a re-run)
 
 
 @dataclass
@@ -54,6 +55,7 @@ class _Run:
     status: dict[str, str] = field(default_factory=dict)  # latest step_status per step; missing = wait
     sessions: dict[str, str] = field(default_factory=dict)  # latest session per step
     outputs: dict[str, str] = field(default_factory=dict)  # latest output per step, for {{ id.output }}
+    values: dict = field(default_factory=dict)  # input-step answers so far (a re-run's carried ones seed its state)
     running: set[str] = field(default_factory=set)  # steps inside a provider call
     resume: dict[str, str] = field(default_factory=dict)  # step -> session to resume (after restart)
     may_run: asyncio.Event = field(default_factory=asyncio.Event)  # cleared = paused
@@ -80,7 +82,8 @@ class Runner:
     # ---- public API ----
 
     async def start(self, project: Path, pipeline_file: str, title: str, branch: str | None,
-                    budget_usd: float = 5.0, inputs: dict | None = None) -> int:
+                    budget_usd: float = 5.0, inputs: dict | None = None, carry: tuple[int, str] | None = None) -> int:
+        """carry: (source run, step) for a re-run: the steps before that step's group are carried, not run."""
         project = Path(project).resolve()
         p = load_pipeline(project / pipeline_file)  # refuse a broken pipeline before creating the run
         for name in {s.agent or p.agent for s in flat_steps(p) if s.type in ("agent", "action")}:
@@ -95,9 +98,13 @@ class Runner:
             if s.machine and s.machine not in have:
                 raise ValueError(f"The machine {s.machine!r} (step {s.name}) is not set up on this computer. "
                                  "Add it in Project settings.")
+        carried = self._carried(p, *carry) if carry else []
         clean = check_values(p.inputs, inputs or {}, self.picked)
         slot = plan_slot(project, branch)
-        rid = self.store.create_run(project, pipeline_file, title, slot.key, slot.branch, budget_usd)
+        rid = self.store.create_run(project, pipeline_file, title, slot.key, slot.branch, budget_usd,
+                                    *(carry or (None, None)))
+        if carry:
+            self._carry(rid, carry[0], carried)
         d = inputs_dir(self.store.home, rid)
         try:
             self.store.set_inputs(rid, await asyncio.to_thread(copy_files, p.inputs, clean, d))
@@ -298,13 +305,49 @@ class Runner:
         row = self.store.get_run(run_id)
         if row.status not in _ENDED:
             raise ValueError("The run is still going.")
+        self._pick_own_inputs(run_id, row)
+        return await self.start(Path(row.project_path), row.pipeline_file, row.title, row.branch,
+                                inputs=row.inputs)
+
+    async def rerun_from(self, run_id: int, step_id: str) -> int:
+        """A new run of the same pipeline (as the file is now) that starts at step_id's group."""
+        row = self.store.get_run(run_id)
+        if row.status not in _ENDED:
+            raise ValueError("The run is still going.")
+        self._pick_own_inputs(run_id, row)
+        return await self.start(Path(row.project_path), row.pipeline_file, row.title, row.branch, row.budget_usd,
+                                row.inputs, carry=(run_id, step_id))
+
+    def _carried(self, p: Pipeline, src: int, step_id: str) -> list:
+        grps = groups(p)
+        k = next((k for k, grp in enumerate(grps) if any(s.id == step_id for s in grp)), None)
+        if k is None:
+            raise ValueError(f"Step {step_id} is not in the pipeline any more.")
+        done = self.fold(src).status
+        carried = [s for grp in grps[:k] for s in grp]
+        for s in carried:
+            if done.get(s.id) != "done":
+                raise ValueError(f"{s.name} did not finish in run {src}, so this run can't start after it.")
+        return carried
+
+    def _carry(self, rid: int, src: int, carried: list) -> None:
+        """Copy each carried step's state into the new run as events: done, its session, output and input values."""
+        last: dict[tuple[str, str], dict] = {}
+        for e in self.store.events(src):
+            if e.kind in ("session", "output", "input") and e.step_id:
+                last[(e.kind, e.step_id)] = e.data
+        for s in carried:
+            self._emit(rid, "step_status", s.id, {"status": "done", "carried_from": src})
+            for kind in ("session", "output", "input"):
+                if (kind, s.id) in last:
+                    self._emit(rid, kind, s.id, last[(kind, s.id)])
+
+    def _pick_own_inputs(self, run_id: int, row) -> None:
         own = inputs_dir(self.store.home, run_id).resolve()
         for v in row.inputs.values():  # its own copies are safe to copy again
             for x in v if isinstance(v, list) else []:
                 if isinstance(x, str) and Path(x).resolve().is_relative_to(own):
                     self.picked.add(str(Path(x).resolve()))
-        return await self.start(Path(row.project_path), row.pipeline_file, row.title, row.branch,
-                                inputs=row.inputs)
 
     async def recover(self) -> None:
         rows = self.store.active_runs()
@@ -327,6 +370,8 @@ class Runner:
             f.seq, s = e.seq, e.step_id
             if e.kind == "step_status":
                 st = f.status[s] = e.data["status"]
+                if "carried_from" in e.data:
+                    f.carried[s] = e.data["carried_from"]
                 if st == "wait":
                     f.start.pop(s, None)
                     f.end.pop(s, None)
@@ -365,6 +410,7 @@ class Runner:
                         "cost": round(cost[s.id], 4),
                         "parallel_group": gi if par else None, "on_send_back": s.on_send_back, "stage": s.stage,
                         "prompt": s.prompt or s.run,  # the step panel's Instructions (a check's command)
+                        "carried_from": f.carried.get(s.id),
                     })
         return {"run": asdict(row), "steps": steps, "pending": self.asks.pending(run_id),
                 "queue_position": self.locks.position(run_id)}
@@ -416,7 +462,8 @@ class Runner:
             self._conn = await aiosqlite.connect(self.checkpoint_path)
             self._saver = AsyncSqliteSaver(self._conn)
             await self._sweep_checkpoints()
-        r = _Run(run_id, project, pipeline, slot.cwd, row.slot_key, compile_pipeline(pipeline, self._steps, self._saver))
+        graph = compile_pipeline(pipeline, self._steps, self._saver, row.from_step)
+        r = _Run(run_id, project, pipeline, slot.cwd, row.slot_key, graph)
         r.may_run.set()
         for e in self.store.events(run_id):
             if e.kind == "step_status":
@@ -425,6 +472,8 @@ class Runner:
                 r.sessions[e.step_id] = e.data["session_id"]
             elif e.kind == "output":
                 r.outputs[e.step_id] = e.data["text"]
+            elif e.kind == "input":
+                r.values.update(e.data["values"])
         self._runs[run_id] = r
         return r
 
@@ -437,7 +486,13 @@ class Runner:
         row = self.store.get_run(run_id)
         self._emit(run_id, "run_started", None, {"pipeline_file": row.pipeline_file, "title": row.title})
         self._run_status(run_id, "running")
-        r.task = asyncio.create_task(self._drive(r, initial_state(run_id)))
+        r.task = asyncio.create_task(self._drive(r, self._first_state(r)))
+
+    @staticmethod
+    def _first_state(r: _Run) -> dict:
+        """A re-run starts with its carried steps done, their sessions and input values; for others these are empty."""
+        return {**initial_state(r.id), "status": {s: "done" for s, st in r.status.items() if st == "done"},
+                "sessions": dict(r.sessions), "values": dict(r.values)}
 
     async def _recover(self, row) -> None:
         r = await self._open(row.id)
@@ -462,7 +517,7 @@ class Runner:
         r.resume = {s: r.sessions[s] for s, st in r.status.items()
                     if st in ("run", "ask") and s in r.sessions and s not in asking}
         if not state.values:  # crashed before the first checkpoint
-            r.task = asyncio.create_task(self._drive(r, initial_state(row.id)))
+            r.task = asyncio.create_task(self._drive(r, self._first_state(r)))
         elif state.interrupts:
             r.task = asyncio.create_task(self._drive(r, None, state.interrupts))
         elif state.next:

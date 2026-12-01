@@ -12,7 +12,8 @@ def config_for(run_id: int) -> dict:
     return {"configurable": {"thread_id": str(run_id)}}
 
 
-def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer):
+def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer, start: str | None = None):
+    """start: a re-run's first step; the graph begins at its whole group (the steps before it were carried)."""
     groups = groups_of(p)
     order = flat_steps(p)
     by_id = {s.id: s for s in order}
@@ -93,7 +94,8 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer):
 
     g = StateGraph(RunState)
     joins: list[tuple[list[str], str]] = []  # added last: a join edge needs its target node to exist
-    for h in heads[0]:
+    first = next(k for k, grp in enumerate(groups) if start is None or any(s.id == start for s in grp))
+    for h in heads[first]:
         g.add_edge(START, h)
     for k, grp in enumerate(groups):
         nxt = heads[k + 1]

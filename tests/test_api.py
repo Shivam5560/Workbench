@@ -575,3 +575,15 @@ def test_run_budget_comes_from_the_project_unless_the_start_form_sets_one(api, p
     api.post(f"/api/runs/{first}/stop")
     second = start(api, project, budget_usd=2)["run_id"]
     assert api.get(f"/api/runs/{second}").json()["run"]["budget_usd"] == 2
+
+
+def test_rerun_route(api, project):
+    rid = start(api, project)["run_id"]
+    approve(api, rid)
+    r = api.post(f"/api/runs/{rid}/rerun", json={"from_step": "x"})
+    assert r.status_code == 200 and r.json()["run_id"] != rid and "queue_position" in r.json()
+    new = api.get(f"/api/runs/{r.json()['run_id']}").json()
+    assert (new["run"]["from_run"], new["run"]["from_step"]) == (rid, "x")
+    bad = api.post(f"/api/runs/{rid}/rerun", json={"from_step": "zz"})
+    assert bad.status_code == 409 and bad.json()["error"] == "Step zz is not in the pipeline any more."
+    assert api.post("/api/runs/999/rerun", json={"from_step": "x"}).status_code == 404

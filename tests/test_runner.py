@@ -1255,3 +1255,110 @@ async def test_fix_loop_feed_line(runner, project, fake):
     await until(lambda: status(runner, rid) == "done")
     texts = [e.data["text"] for e in runner.store.events(rid) if e.kind == "text"]
     assert "C failed (try 1 of 2). Sent to A with its output." in texts
+
+
+# ---- re-run from a step ----
+
+def reqs(fake, rid):
+    return [r.step_id for r in fake.requests if r.run_id == rid]
+
+
+async def done_run(runner, project, *steps):
+    write_pipeline(project, *steps)
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) in ("done", "failed"))
+    return rid
+
+
+async def test_rerun_from_step_skips_earlier_steps(runner, project, fake):
+    fake.script = {"a": [StepResult(True, "sa", 0, 0, "A-OUT")]}
+    rid1 = await done_run(runner, project, agent("a"), agent("b", prompt="{{ a.output }}"), agent("d"))
+    rid2 = await runner.rerun_from(rid1, "b")
+    await until(lambda: status(runner, rid2) == "done")
+    assert reqs(fake, rid2) == ["b", "d"]
+    assert fake.requests[-2].prompt.endswith("A-OUT")
+    row = runner.store.get_run(rid2)
+    assert (row.from_run, row.from_step) == (rid1, "b")
+    a = runner.snapshot(rid2)["steps"][0]
+    assert (a["status"], a["carried_from"], a["cost"]) == ("done", rid1, 0)
+
+
+async def test_rerun_continues_carried_session(runner, project, fake):
+    rid1 = await done_run(runner, project, agent("a"), agent("b", session="continue"))
+    rid2 = await runner.rerun_from(rid1, "b")
+    await until(lambda: status(runner, rid2) == "done")
+    assert fake.requests[-1].resume_session == "fake-a"
+
+
+async def test_rerun_from_step_in_parallel_group_runs_whole_group(runner, project, fake):
+    rid1 = await done_run(runner, project, agent("a"), {"parallel": [agent("b1"), agent("b2")]}, agent("d"))
+    rid2 = await runner.rerun_from(rid1, "b2")
+    await until(lambda: status(runner, rid2) == "done")
+    assert sorted(reqs(fake, rid2)) == ["b1", "b2", "d"]
+
+
+async def test_rerun_uses_current_pipeline_file(runner, project, fake):
+    rid1 = await done_run(runner, project, agent("a"), agent("b"))
+    write_pipeline(project, agent("a"), agent("b", prompt="new words"))
+    rid2 = await runner.rerun_from(rid1, "b")
+    await until(lambda: status(runner, rid2) == "done")
+    assert fake.requests[-1].prompt.endswith("new words")
+
+
+async def test_rerun_refuses_when_earlier_step_not_done(runner, project, fake):
+    fake.script = {"a": [StepResult(False, None, 0, 0, "", error="boom")]}
+    rid1 = await done_run(runner, project, agent("a"), agent("b"))
+    assert status(runner, rid1) == "failed"
+    with pytest.raises(ValueError, match="A did not finish in run"):
+        await runner.rerun_from(rid1, "b")
+    fake.script = {}
+    rid_ok = await done_run(runner, project, agent("a"), agent("b"))
+    write_pipeline(project, agent("a"), agent("new"), agent("b"))  # a step added before b never ran
+    with pytest.raises(ValueError, match="NEW did not finish in run"):
+        await runner.rerun_from(rid_ok, "b")
+
+
+async def test_rerun_refuses_active_run_and_unknown_step(runner, project, fake):
+    rid1 = await done_run(runner, project, agent("a"), agent("b"))
+    with pytest.raises(ValueError, match="Step zz is not in the pipeline any more."):
+        await runner.rerun_from(rid1, "zz")
+    write_pipeline(project, agent("a"), GATE, ACTION)
+    live = await runner.start(project, PIPE, "t", None)
+    await until(lambda: ask_of(runner, live, "gate"))
+    with pytest.raises(ValueError, match="The run is still going."):
+        await runner.rerun_from(live, "m")
+    await runner.stop(live)
+
+
+async def test_rerun_carries_input_step_values(runner, project, fake):
+    inp = {"id": "i", "name": "I", "type": "input", "fields": [{"id": "ticket", "label": "T", "kind": "text"}]}
+    write_pipeline(project, inp, agent("b"))
+    rid1 = await runner.start(project, PIPE, "t", None)
+    ask = await until(lambda: ask_of(runner, rid1, "input"))
+    await runner.answer(rid1, ask["ask_id"], "submit", values={"ticket": "PROJ-9"})
+    await until(lambda: status(runner, rid1) == "done")
+    rid2 = await runner.rerun_from(rid1, "b")
+    await until(lambda: status(runner, rid2) == "done")
+    assert "PROJ-9" in fake.requests[-1].prompt
+
+
+async def test_rerun_survives_restart(tmp_home, project, fake):
+    r1 = make_runner(tmp_home, fake)
+    write_pipeline(project, agent("a"), agent("b"), {**GATE, "on_send_back": None}, agent("d"))
+    rid1 = await r1.start(project, PIPE, "t", None)
+    gate = await until(lambda: ask_of(r1, rid1, "gate"))
+    await r1.answer(rid1, gate["ask_id"], "approve")
+    await until(lambda: status(r1, rid1) == "done")
+    rid2 = await r1.rerun_from(rid1, "b")
+    await until(lambda: ask_of(r1, rid2, "gate"))
+    await r1.close()
+    r2 = make_runner(tmp_home, fake)
+    try:
+        await r2.recover()
+        gate = await until(lambda: ask_of(r2, rid2, "gate"))
+        await asyncio.sleep(0.1)  # as the other restart tests: let the recovered run start waiting on the gate
+        await r2.answer(rid2, gate["ask_id"], "approve")
+        await until(lambda: status(r2, rid2) == "done")
+        assert reqs(fake, rid2) == ["b", "d"]
+    finally:
+        await r2.close()

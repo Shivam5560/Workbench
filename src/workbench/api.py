@@ -113,6 +113,10 @@ class StartRun(BaseModel):
     inputs: dict[str, Any] = {}
 
 
+class Rerun(BaseModel):
+    from_step: str
+
+
 class Answer(BaseModel):
     ask_id: str
     decision: str
@@ -552,6 +556,15 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
         run_row(run_id)
         try:
             rid = await svc.runner.run_again(run_id)
+        except _REFUSED as e:
+            raise HTTPException(409, getattr(e, "message", None) or str(e)) from e
+        return {"run_id": rid, "queue_position": svc.runner.locks.position(rid)}
+
+    @app.post("/api/runs/{run_id}/rerun")
+    async def rerun(run_id: int, body: Rerun):
+        run_row(run_id)
+        try:
+            rid = await svc.runner.rerun_from(run_id, body.from_step)
         except _REFUSED as e:
             raise HTTPException(409, getattr(e, "message", None) or str(e)) from e
         return {"run_id": rid, "queue_position": svc.runner.locks.position(rid)}
