@@ -60,14 +60,16 @@ def totals(rows: list[dict]) -> tuple[float, int]:
 
 
 def merge(rows: list[dict]) -> list[dict]:
-    """Adds up rows that share a model and rates."""
+    """Adds up rows of the same model. Rates stay only where every row had the same: Claude's cache-write rate
+    blends 5-minute and 1-hour writes, so it differs from call to call."""
     out: dict[str, dict] = {}
     for r in rows:
-        key = json.dumps([r["model"], r["rates"]])
-        have = out.get(key)
+        have = out.get(r["model"])
         if have is None:
-            out[key] = dict(r)
+            out[r["model"]] = dict(r)
             continue
+        if have["rates"] != r["rates"]:
+            have["rates"] = None
         for k in KINDS:
             have[k] += r[k]
         have["usd"] = None if have["usd"] is None or r["usd"] is None else have["usd"] + r["usd"]
