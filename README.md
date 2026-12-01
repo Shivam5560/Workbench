@@ -75,7 +75,7 @@ Codex reports no dollars for a ChatGPT sign-in, so its figure is what the tokens
 
 ## Run inputs and questions
 
-While the run waits for you (a gate, a question, a permission, an input form), the lower row is one Your turn panel: your decision, what you're deciding on (for a gate, the last message of the station it reviews; for a question, the asking agent's last message) and the files it changed. **Full transcript** shows the usual panels for that station. Once you answer, they come back.
+While the run waits for you, the lower row is one Your turn panel. For a gate or input step it shows your decision, what you're deciding on (the last message of the station it reviews) and the files it changed; a failed check shows the end of its output instead. For a question or a permission the card takes the middle too, with the agent's last message quoted at its top. Claude Code's questions come one at a time: chips to jump between them, Previous and Next, keys 1–9 to pick and arrows to move; a single-choice pick moves on by itself. **Full transcript** shows the usual panels for that station. Once you answer, they come back.
 
 - `inputs:` in a pipeline adds fields to the Start form (`text`, `longtext`, `choice`, `multichoice`, `links`, `files`, `yesno`). A `type: input` step (with `fields:`) stops the run and asks for them in a Your turn card. Every value is listed at the top of later agent prompts.
 - Picked files are copied into `~/.workbench/runs/<id>/inputs`. Claude Code steps can only read them; Copilot can write there, and Codex reads them through its sandbox.

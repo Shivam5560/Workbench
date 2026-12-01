@@ -30,11 +30,10 @@ test("a gate reviews its send-back step, an agent's ask reviews itself", () => {
   expect(reviewedStep(noBack, noBack.pending[0])?.id).toBe("plan") // else the step before it
 })
 
-test("Your turn panel shows the decision, what you're reviewing and its files", () => {
+test("a gate gets the decision, what you're reviewing and its files", () => {
   let opened: string | null = null
-  render(<TurnPanel state={run()} ask={run().pending[0]} turn={<section aria-label="Your turn">decide</section>}
-    onTranscript={id => { opened = id }} />)
-  expect(screen.getByLabelText("Your turn").textContent).toBe("decide")
+  render(<TurnPanel state={run()} ask={run().pending[0]} waiting="Waiting 0:10" onTranscript={id => { opened = id }}>decide</TurnPanel>)
+  expect(screen.getByLabelText("Your turn").textContent).toContain("decide")
   expect(screen.getByRole("heading", { name: "What you're reviewing" })).toBeTruthy()
   expect(screen.getByRole("heading", { name: "Plan: CSV export" })).toBeTruthy()
   expect(screen.getByText("docs/plan.md")).toBeTruthy()
@@ -43,12 +42,15 @@ test("Your turn panel shows the decision, what you're reviewing and its files", 
   expect(opened).toBe("plan")
 })
 
-test("an agent asking mid-step shows its last message", () => {
+test("a question takes the middle too: the agent's last message is a quote in the card", () => {
   let s = run()
   s = applyEvent(s, ev(8, "step_status", "build", { status: "run" }))
   s = applyEvent(s, ev(9, "text", "build", { text: "Which filter should the export use?" }, "agent"))
   const ask = { ask_id: "q1", kind: "question" as const, step_id: "build", payload: {}, at: 9 }
-  render(<TurnPanel state={s} ask={ask} turn={<section aria-label="Your turn" />} onTranscript={() => {}} />)
-  expect(screen.getByRole("heading", { name: "Why it's asking" })).toBeTruthy()
-  expect(screen.getByText("Which filter should the export use?")).toBeTruthy()
+  render(<TurnPanel state={s} ask={ask} waiting="" onTranscript={() => {}}>questions</TurnPanel>)
+  expect(screen.queryByLabelText("Context")).toBeNull()
+  const card = screen.getByLabelText("Your turn")
+  expect(card.textContent).toContain("Which filter should the export use?")
+  expect(card.textContent).toContain("questions")
+  screen.getByRole("button", { name: "Full transcript" })
 })

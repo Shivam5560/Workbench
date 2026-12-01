@@ -167,7 +167,8 @@ export function RunView({ runId, project, onYourTurn, onOpenRun }: Props) {
           </section>) : undefined
         // while the run waits for you, Your turn takes the whole row, unless you asked for the transcript
         if (ask && peek !== ask.ask_id)
-          return <div className="low turn-on"><TurnPanel state={state} ask={ask} turn={turn} onTranscript={id => { setPeek(ask.ask_id); if (id) { setSel(id); setPickedDuring(ask.ask_id) } }} /></div>
+          return <div className="low turn-on"><TurnPanel state={state} ask={ask} waiting={waitingFor(ask, now)} onTranscript={id => { setPeek(ask.ask_id); if (id) { setSel(id); setPickedDuring(ask.ask_id) } }}>
+            <YourTurn state={state} onAnswer={answer} /></TurnPanel></div>
         return <div className="low">
           {step && <StepPanel state={state} step={step} now={t} send={send} followUp={followUp}
             onRerun={onOpenRun && (id => rerunFrom(runId, id).then(r => onOpenRun(r.run_id)))} turn={turn} />}
