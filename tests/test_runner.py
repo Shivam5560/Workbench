@@ -1204,3 +1204,54 @@ async def test_prompt_file_is_read_when_step_runs(runner, project, fake):
     await runner.answer(rid, gate["ask_id"], "approve")
     await until(lambda: status(runner, rid) == "done")
     assert fake.requests[1].prompt.endswith("second")
+
+
+# ---- fix loop ----
+
+# fails on its first run (printing boom), passes from the second
+FLAKY = "n=$(cat n 2>/dev/null || echo 0); n=$((n+1)); echo $n > n; [ $n -ge 2 ] || { echo boom; exit 1; }"
+
+
+def fixcheck(run=FLAKY, **kw):
+    return {"id": "c", "name": "C", "type": "check", "run": run, "on_fail": "a", **kw}
+
+
+async def test_failed_check_sends_output_to_target(runner, project, fake):
+    write_pipeline(project, agent("a"), fixcheck())
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) in ("done", "failed"))
+    assert status(runner, rid) == "done"
+    assert [r.step_id for r in fake.requests] == ["a", "a"]
+    second = fake.requests[1]
+    assert 'The check "' in second.prompt and "try 1 of 3" in second.prompt and "boom" in second.prompt
+    assert second.resume_session == "fake-a"
+
+
+async def test_fix_loop_stops_at_max_attempts(runner, project, fake):
+    write_pipeline(project, agent("a"), {**GATE, "on_send_back": None}, fixcheck(run="echo no; exit 1"))
+    rid = await runner.start(project, PIPE, "t", None)
+    for _ in range(3):
+        gate = await until(lambda: ask_of(runner, rid, "gate"))
+        await runner.answer(rid, gate["ask_id"], "approve")
+    failed = await until(lambda: ask_of(runner, rid, "check_failed"))
+    assert [r.step_id for r in fake.requests] == ["a", "a", "a"]
+    await runner.answer(rid, failed["ask_id"], "retry")  # the count starts again: the check loops back once more
+    gate = await until(lambda: ask_of(runner, rid, "gate"))
+    assert [r.step_id for r in fake.requests] == ["a", "a", "a", "a"]
+    await runner.stop(rid)
+
+
+async def test_fix_note_clears_when_check_passes(runner, project, fake):
+    write_pipeline(project, agent("a"), fixcheck(), agent("b"))
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) == "done")
+    assert [r.step_id for r in fake.requests] == ["a", "a", "b"]
+    assert "The check" not in fake.requests[2].prompt
+
+
+async def test_fix_loop_feed_line(runner, project, fake):
+    write_pipeline(project, agent("a"), fixcheck(max_attempts=2))
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) == "done")
+    texts = [e.data["text"] for e in runner.store.events(rid) if e.kind == "text"]
+    assert "C failed (try 1 of 2). Sent to A with its output." in texts

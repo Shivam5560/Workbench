@@ -17,12 +17,20 @@ class RunState(TypedDict):
     rework: int
     note: str | None
     values: Annotated[dict[str, Any], operator.or_]  # input step answers; old checkpoints lack it
+    # fix loop (old checkpoints lack these): runs per check, the on_fail step being sent the output, the failed
+    # check and its exit code. Ids and numbers only: the note is built from the stored (redacted) output.
+    tries: Annotated[dict[str, int], operator.or_]
+    fixing: str | None
+    fix_from: str | None
+    fix_code: int | None
 
 
 def initial_state(run_id: int) -> RunState:
-    return {"run_id": run_id, "status": {}, "sessions": {}, "rework": 0, "note": None, "values": {}}
+    return {"run_id": run_id, "status": {}, "sessions": {}, "rework": 0, "note": None, "values": {},
+            "tries": {}, "fixing": None, "fix_from": None, "fix_code": None}
 
 
 class StepRunner(Protocol):
     async def agent(self, step: Step, state: RunState) -> dict: ...
     async def check(self, step: Step, state: RunState) -> tuple[int, str]: ...  # exit code, output
+    async def sent_to_fix(self, step: Step, state: RunState, target: str, attempt: int, ids: list[str]) -> None: ...
