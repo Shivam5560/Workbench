@@ -298,18 +298,6 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 .turnrow.solo, .turnrow.solo.form { grid-template-columns: minmax(0, 1fr) 300px; }
 .turnrow > section[aria-label="Your turn"] { display: flex; flex-direction: column; min-height: 0; }
 .turnbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.tquote { margin: 0 18px 10px; padding: 10px 14px 12px; background: var(--sunk); border-radius: var(--r-lg); }
-.tquote figcaption { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--ink-3); }
-.tquote figcaption .tlink { height: 26px; padding: 0 9px; font-size: 12px; margin-left: auto; }
-.tquote blockquote { margin: 6px 0 0; font-size: 14px; line-height: 1.55; color: var(--ink-2); }
-.tquote blockquote > :first-child { margin-top: 0; } .tquote blockquote > :last-child { margin-bottom: 0; }
-.tquote blockquote.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.tquote figcaption .no { font-family: var(--mono); color: var(--human-text); font-weight: 500; }
-/* the quote names the step and the chips count the questions: the card's own title and step line would repeat them */
-.turnrow.solo:has(.tquote) .qask > .askhd { display: none; }
-.turnrow.solo:has(.tquote) .qask > h4 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.tmore { margin-top: 4px; padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--human-text); cursor: pointer; }
-.tmore:hover { text-decoration: underline; }
 @container (max-width: 1180px) { /* decision beside what it's about; files below */
   .turnrow, .turnrow.form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); height: auto; }
   .turnrow.solo, .turnrow.solo.form { grid-template-columns: minmax(0, 1fr) 260px; }
@@ -320,24 +308,12 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 }
 
 /* Claude Code questions: a stepper, one question at a time */
-.qask .qprog { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 16px; }
-.qchip { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 5px; border-radius: var(--r-pill);
-  border: 1px solid var(--rule-2); background: transparent; color: var(--ink-3); font: inherit; font-size: 12.5px; font-weight: 500;
-  cursor: pointer; transition: border-color .15s, color .15s, background .15s; }
-.qchip:hover { color: var(--ink); border-color: var(--ink-3); }
-.qchip i { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px;
-  font-weight: 700; background: var(--sunk); color: var(--ink-2); transition: background .2s, color .2s; }
-.qchip .i { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.qchip.ok i { background: var(--accent-tint); color: var(--accent-text); }
-.qchip[aria-current="step"] { border-color: var(--human); background: var(--human-tint); color: var(--ink); }
-.qchip[aria-current="step"] i { background: var(--human); color: var(--on-human); }
-.qchip:focus-visible { outline: 2px solid var(--human); outline-offset: 2px; }
-
 .qask .qcard { display: grid; gap: 8px; margin: 0 0 4px; animation: qin .28s var(--ease); }
 @keyframes qin { from { opacity: 0; transform: translateX(12px); } }
-.qcard legend { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 10px; padding: 0; }
+.qcard legend { display: flex; align-items: baseline; gap: 10px; width: 100%; margin-bottom: 8px; padding: 0; }
+.qcard legend .qhint { margin-left: auto; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .qcount { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
-.qtext { font-size: 18px; font-weight: 600; line-height: 1.32; letter-spacing: -.01em; color: var(--ink); }
 .qhint { font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
 .qask .fopt { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 11px; align-items: start; padding: 11px 13px;
   border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--panel); cursor: pointer; font-size: 14px;
@@ -367,3 +343,37 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 .qkeys kbd { font-family: var(--mono); font-size: 10.5px; padding: 0 5px; border: 1px solid var(--rule-2); border-radius: 4px; color: var(--ink-2); }
 @media (prefers-reduced-motion: reduce) { .qask .qcard { animation: none; } }
 .qask .fopt { row-gap: 0; }
+
+/* the question card: questions on the left, the current one's answers on the right */
+.qlist { list-style: none; margin: 16px 0 6px; padding: 0; display: grid; gap: 6px; counter-reset: q; }
+.qlist button { width: 100%; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; align-items: start; padding: 12px 14px;
+  border: 1px solid transparent; border-radius: var(--r-lg); background: transparent; color: var(--ink-2); font: inherit; text-align: left;
+  cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.qlist button:hover { background: var(--sunk); color: var(--ink); }
+.qlist button[aria-current="step"] { background: var(--human-tint); border-color: var(--human-dim); color: var(--ink); }
+.qlist button:focus-visible { outline: 2px solid var(--human); outline-offset: 2px; }
+.qlist i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11.5px; font-weight: 700;
+  background: var(--sunk); color: var(--ink-2); transition: background .2s, color .2s; }
+.qlist .i { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.qlist .ok i { background: var(--accent-tint); color: var(--accent-text); }
+.qlist button[aria-current="step"] i { background: var(--human); color: var(--on-human); }
+.qlist span { display: grid; gap: 3px; min-width: 0; }
+.qlist small { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.qlist b { font-size: 14.5px; font-weight: 600; line-height: 1.4; }
+.qlist em { font-style: normal; font-size: 12.5px; color: var(--accent-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qsingle { display: grid; gap: 8px; justify-items: start; margin: 16px 0 6px; }
+.qsingle p { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.4; color: var(--ink); }
+
+/* side by side once there's room: the card takes the middle of the Your turn row */
+.turnrow.solo .turn:has(.qask) { overflow: hidden; padding-bottom: 0; }
+.turnrow.solo .qask { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(250px, 5fr) minmax(0, 7fr); gap: 0 28px; animation: none; }
+.turnrow.solo .qside { min-height: 0; overflow-y: auto; padding: 0 2px 16px 0; }
+.turnrow.solo .qmain { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 4px 2px 0 28px; margin-left: -1px; border-left: 1px solid var(--rule); }
+.turnrow.solo .qmain .qcard { flex: 1 0 auto; align-content: start; }
+.turnrow.solo .qnav { bottom: 0; }
+@container (max-width: 900px) {
+  .turnrow.solo .turn:has(.qask) { overflow: auto; }
+  .turnrow.solo .qask { display: block; }
+  .turnrow.solo .qmain { padding: 0; border: 0; }
+}
+.turnrow .phead .live + .tlink { margin-left: 4px; }

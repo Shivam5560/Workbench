@@ -42,7 +42,7 @@ test("a gate gets the decision, what you're reviewing and its files", () => {
   expect(opened).toBe("plan")
 })
 
-test("a question takes the middle too: the agent's last message is a quote in the card", () => {
+test("a question takes the middle too, with no summary beside it", () => {
   let s = run()
   s = applyEvent(s, ev(8, "step_status", "build", { status: "run" }))
   s = applyEvent(s, ev(9, "text", "build", { text: "Which filter should the export use?" }, "agent"))
@@ -50,7 +50,7 @@ test("a question takes the middle too: the agent's last message is a quote in th
   render(<TurnPanel state={s} ask={ask} waiting="" onTranscript={() => {}}>questions</TurnPanel>)
   expect(screen.queryByLabelText("Context")).toBeNull()
   const card = screen.getByLabelText("Your turn")
-  expect(card.textContent).toContain("Which filter should the export use?")
+  expect(card.textContent).not.toContain("Which filter should the export use?")
   expect(card.textContent).toContain("questions")
   screen.getByRole("button", { name: "Full transcript" })
 })

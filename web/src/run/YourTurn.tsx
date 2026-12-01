@@ -198,44 +198,52 @@ function QuestionCard({ ask, step, busy, answer }: { ask: Ask; step: Step; busy:
   }
   return (
     <div className="ask qask">
-      <h4>{agentName(step.agent)} {qs.length === 1 ? "has a question" : `has ${qs.length} questions`}</h4>
-      <Head step={step} kind="question" />
-      {many && <nav className="qprog" aria-label="Questions">
-        {qs.map((x, i) => (
-          <button key={i} type="button" className={"qchip" + (answers[i] ? " ok" : "")} aria-current={i === cur ? "step" : undefined}
-            aria-label={`Question ${i + 1}: ${x.header}`} onClick={() => go(i)}>
-            <i>{answers[i] ? <Tick /> : i + 1}</i>{x.header}
-          </button>))}
-      </nav>}
-      <fieldset key={cur} className="fgroup qcard" onKeyDown={keys}>
-        <legend>
-          {many && <small className="qcount">Question {cur + 1} of {qs.length}</small>}
-          {!many && <span className="chip">{q.header}</span>}
-          <span className="qtext">{q.question}</span>
-          {q.multiSelect && <small className="qhint">Pick any that apply</small>}
-        </legend>
-        {q.options.map((o, n) => (
-          <label key={o.label} className="fopt">
-            <input type={kind} name={`${ask.ask_id}-${cur}`} checked={p.labels.includes(o.label)} onChange={e => pick(o.label, e.target.checked)} />
-            <span className="olabel">{o.label}</span>
-            {n < 9 && <kbd aria-hidden="true">{n + 1}</kbd>}
-            {o.description && <small> {o.description}</small>}
-          </label>))}
-        <label className="fopt other">Other
-          <input aria-label="Other" placeholder="Type your own answer" value={p.other}
-            onChange={e => set(cur, x => ({ labels: q.multiSelect ? x.labels : [], other: e.target.value }))} />
-        </label>
-      </fieldset>
-      <div className="qnav">
-        {many && <button type="button" className="gbtn" aria-label="Previous question" disabled={cur === 0} onClick={() => go(cur - 1)}><Arrow back />Previous</button>}
-        <button type="button" className="gbtn ghost" disabled={busy} onClick={() => answer(ask.ask_id, "skip")}>Skip</button>
-        <span className="qleft">{last && left ? `${left} question${left === 1 ? "" : "s"} left` : ""}</span>
-        {many && !last
-          ? <button type="button" className="gbtn p" aria-label="Next question" onClick={() => go(cur + 1)}>Next<Arrow /></button>
-          : <button type="button" className="gbtn p" disabled={busy || left > 0} onClick={submit}>Submit answers</button>}
+      <div className="qside">
+        <h4>{agentName(step.agent)} {qs.length === 1 ? "has a question" : `has ${qs.length} questions`}</h4>
+        <Head step={step} kind="question" />
+        {many ? (
+          <ol className="qlist" aria-label="Questions">
+            {qs.map((x, i) => (
+              <li key={i}>
+                <button type="button" className={answers[i] ? "ok" : undefined} aria-current={i === cur ? "step" : undefined}
+                  aria-label={`Question ${i + 1}: ${x.header}`} onClick={() => go(i)}>
+                  <i>{answers[i] ? <Tick /> : i + 1}</i>
+                  <span><small>{x.header}</small><b>{x.question}</b>{answers[i] && <em>{answers[i]}</em>}</span>
+                </button>
+              </li>))}
+          </ol>
+        ) : <div className="qsingle"><span className="chip">{q.header}</span><p>{q.question}</p></div>}
+        <p className="small">Skip lets the agent go on with its recommended option.</p>
+        <p className="small qkeys" aria-hidden="true"><kbd>1</kbd>–<kbd>9</kbd> pick{many && <> · <kbd>←</kbd> <kbd>→</kbd> move</>} · <kbd>Enter</kbd> {many ? "next" : "submit"}</p>
       </div>
-      <p className="small">Skip lets the agent go on with its recommended option.</p>
-      <p className="small qkeys" aria-hidden="true"><kbd>1</kbd>–<kbd>9</kbd> pick{many && <> · <kbd>←</kbd> <kbd>→</kbd> move</>} · <kbd>Enter</kbd> {many ? "next" : "submit"}</p>
+      <div className="qmain">
+        <fieldset key={cur} className="fgroup qcard" onKeyDown={keys}>
+          <legend>
+            <small className="qcount">{many ? `Question ${cur + 1} of ${qs.length}` : "Your answer"}</small>
+            <small className="qhint">{q.multiSelect ? "Pick any that apply" : "Pick one"}</small>
+            <span className="vh">{q.question}</span>
+          </legend>
+          {q.options.map((o, n) => (
+            <label key={o.label} className="fopt">
+              <input type={kind} name={`${ask.ask_id}-${cur}`} checked={p.labels.includes(o.label)} onChange={e => pick(o.label, e.target.checked)} />
+              <span className="olabel">{o.label}</span>
+              {n < 9 && <kbd aria-hidden="true">{n + 1}</kbd>}
+              {o.description && <small> {o.description}</small>}
+            </label>))}
+          <label className="fopt other">Other
+            <input aria-label="Other" placeholder="Type your own answer" value={p.other}
+              onChange={e => set(cur, x => ({ labels: q.multiSelect ? x.labels : [], other: e.target.value }))} />
+          </label>
+        </fieldset>
+        <div className="qnav">
+          {many && <button type="button" className="gbtn" aria-label="Previous question" disabled={cur === 0} onClick={() => go(cur - 1)}><Arrow back />Previous</button>}
+          <button type="button" className="gbtn ghost" disabled={busy} onClick={() => answer(ask.ask_id, "skip")}>Skip</button>
+          <span className="qleft">{last && left ? `${left} question${left === 1 ? "" : "s"} left` : ""}</span>
+          {many && !last
+            ? <button type="button" className="gbtn p" aria-label="Next question" onClick={() => go(cur + 1)}>Next<Arrow /></button>
+            : <button type="button" className="gbtn p" disabled={busy || left > 0} onClick={submit}>Submit answers</button>}
+        </div>
+      </div>
     </div>
   )
 }

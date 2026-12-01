@@ -1,8 +1,7 @@
 // While the run waits for you, the lower row is one Your turn panel; the details, transcript and files panels come
 // back once you answer. A gate or input step (or a failed check) also shows what you're deciding on beside it.
-// A question or permission is the agent's own: its last message sits in the card as a quote, so the card takes
-// the middle too.
-import { useState, type ReactNode } from "react"
+// A question or permission needs nothing beside it: the card takes the middle too.
+import type { ReactNode } from "react"
 import { FileRow } from "./FileDiff"
 import { Markdown } from "./Markdown"
 import type { Ask, RunUI, Step } from "./reducer"
@@ -23,7 +22,6 @@ const SIDE = new Set(["gate", "input", "check_failed"]) // asks whose subject ne
 type Props = { state: RunUI; ask: Ask; waiting: string; children: ReactNode; onTranscript: (stepId: string | null) => void }
 
 export function TurnPanel({ state, ask, waiting, children, onTranscript }: Props) {
-  const [all, setAll] = useState(false)
   const r = reviewedStep(state, ask), review = ask.kind === "gate" || ask.kind === "input", side = SIDE.has(ask.kind)
   const text = r && (review ? r.output ?? lastReply(state, r.id) : lastReply(state, r.id) ?? r.output)
   const files = r ? filesOf(state, r.id) : []
@@ -31,13 +29,7 @@ export function TurnPanel({ state, ask, waiting, children, onTranscript }: Props
   return (
     <div className={"turnrow" + (side ? "" : " solo") + (ask.kind === "question" || ask.kind === "input" ? " form" : "")}>
       <section className="panel" aria-label="Your turn">
-        <div className="phead"><h3>Your turn</h3><span className="live" style={{ color: "var(--signal-red-text)" }}>{waiting}</span></div>
-        {!side && text && (
-          <figure className="tquote">
-            <figcaption><span className="no">{r!.no}</span>{r!.name} said{full}</figcaption>
-            <blockquote className={all ? "" : "clamp"}><Markdown text={text} /></blockquote>
-            {!all && text.length > 240 && <button type="button" className="tmore" onClick={() => setAll(true)}>Show all</button>}
-          </figure>)}
+        <div className="phead"><h3>Your turn</h3><span className="live" style={{ color: "var(--signal-red-text)" }}>{waiting}</span>{!side && full}</div>
         <div className="turnbody">{children}</div>
       </section>
       {side && (
