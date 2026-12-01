@@ -26,7 +26,7 @@ from .linked import LinkedFolder, check_folder, linked_folders, saved, set_acces
 from .engine.runner import Runner
 from .inputs import InputError
 from .pipeline import (AGENT_DIRS, AGENT_LABELS, AgentName, Parallel, PipelineError, Step, field_json, list_pipelines,
-                       parse_pipeline_text, slugify_filename, station_numbers)
+                       load_pipeline, parse_pipeline_text, slugify_filename, station_numbers)
 from .slots import file_diff, plan_slot
 from .store import _ACTIVE, TRANSCRIPT_DAYS, Event, Store, retention_loop
 
@@ -111,6 +111,7 @@ class StartRun(BaseModel):
     branch: str | None = None
     budget_usd: float | None = Field(None, gt=0)  # None: the project's default run budget
     inputs: dict[str, Any] = {}
+    files_from_cli: bool = False  # `workbench run` vouches for its files inputs; honoured only with the CLI token
 
 
 class Rerun(BaseModel):
@@ -196,7 +197,9 @@ def _rel(project: Path, f: Path) -> str:
     return f.relative_to(project).as_posix()
 
 
-def create_app(token: str, port: int, services: Services | None = None, static_dir: Path | None = None) -> FastAPI:
+def create_app(token: str, port: int, services: Services | None = None, static_dir: Path | None = None,
+               cli_token: str | None = None) -> FastAPI:
+    """cli_token: `workbench run`'s own token (from server.json, never given to the page). It may name local files."""
     svc = services or Services()
 
     @asynccontextmanager
@@ -225,7 +228,8 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
             supplied = request.headers.get("x-workbench-token", "")
             if not supplied and _SSE_ROUTE.fullmatch(request.url.path):
                 supplied = request.query_params.get("t", "")
-            if not secrets.compare_digest(supplied.encode(), token.encode()):
+            request.state.cli = bool(cli_token) and secrets.compare_digest(supplied.encode(), cli_token.encode())
+            if not request.state.cli and not secrets.compare_digest(supplied.encode(), token.encode()):
                 return _err(401, "bad token")
         return await call_next(request)
 
@@ -474,11 +478,19 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
     # ---- runs ----
 
     @app.post("/api/projects/{key}/runs")
-    async def start_run(key: str, body: StartRun):
+    async def start_run(key: str, body: StartRun, request: Request):
         project = project_path(key)
         f = (project / body.pipeline_file).resolve()
         if not f.is_relative_to(project.resolve()) or f.suffix != ".yaml" or not f.is_file():
             raise HTTPException(404, f"no such pipeline: {body.pipeline_file}")
+        if body.files_from_cli and request.state.cli:  # the person typed these paths in their own terminal
+            try:
+                kinds = {fld.id: fld.kind for fld in load_pipeline(f).inputs}
+            except PipelineError as e:
+                raise HTTPException(400, e.message) from e
+            for fid, v in body.inputs.items():
+                if kinds.get(fid) == "files" and isinstance(v, list):
+                    svc.runner.picked.update(str(Path(x).resolve()) for x in v if isinstance(x, str))
         try:
             rid = await svc.runner.start(project, _rel(project.resolve(), f), body.title, body.branch,
                                          body.budget_usd or budget_of(key), body.inputs)
