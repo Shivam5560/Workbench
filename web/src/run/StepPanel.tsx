@@ -4,7 +4,7 @@ import { Diff } from "./Feed"
 import { DiffView, FileRow } from "./FileDiff"
 import { Usage, fmtTokens } from "./Usage"
 import { Transcript } from "./Transcript"
-import { agentName, fmtT, stepSecs, usd, type RunUI, type Step } from "./reducer"
+import { agentName, ENDED, fmtT, stepSecs, usd, type RunUI, type Step } from "./reducer"
 
 const KIND = { agent: "Agent step", gate: "Gate", check: "Check", action: "Action", input: "Input step" }
 const STATE = { done: "Done", run: "Live", ask: "Waiting for you", wait: "Not started", failed: "Failed" }
@@ -52,12 +52,16 @@ type Props = {
   state: RunUI; step: Step; now: number
   send: (id: string, text: string) => void; followUp: (id: string, text: string) => void
   turn?: ReactNode // the Your turn panel; shown on the right only while something waits for you
+  onRerun?: (stepId: string) => Promise<void> // start a new run from this station (an ended run only)
 }
 
 // The run view's lower row for the station picked on the graph: its details, its transcript, then
 // Your turn when the run needs you, else the files it changed and its instructions.
-export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) {
+export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun }: Props) {
   const [tab, setTab] = useState<"files" | "prompt">("files")
+  const [rerunErr, setRerunErr] = useState("")
+  useEffect(() => { setRerunErr("") }, [s.id])
+  const rerun = () => { setRerunErr(""); onRerun?.(s.id).catch((e: Error) => setRerunErr(e.message)) }
   const [openFile, setOpenFile] = useState<string | null>(null) // a changed file whose diff takes the middle column
   useEffect(() => { setOpenFile(null) }, [s.id])
   const gate = s.type === "gate" || s.type === "input", live = s.status === "run" || s.status === "ask"
@@ -107,6 +111,11 @@ export function StepPanel({ state, step: s, now, send, followUp, turn }: Props) 
         </>}
       </dl>
       {talks && <p className="dctx">{loads(s.agent, s.context)}. {s.session === "continue" ? "Continues the earlier session of this agent." : "Runs in its own session."}</p>}
+      {s.carried_from && <p className="dctx">Carried from run {s.carried_from}. It didn't run again.</p>}
+      {onRerun && ENDED.includes(state.run.status) && <div className="dctx">
+        <button type="button" className="gbtn" onClick={rerun}>Re-run from here</button>
+        {rerunErr && <p role="alert">{rerunErr}</p>}
+      </div>}
     </section>
 
     {openFile && !turn ? (

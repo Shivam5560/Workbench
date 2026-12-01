@@ -77,3 +77,34 @@ test("what a step loads follows its context level", () => {
   expect(loads("claude-code", "lean")).not.toContain("MCP")
   expect(loads("codex", "lean")).toBe(loads("codex", "full"))
 })
+
+const ended = (status = "done") => {
+  let s = base("done")
+  s = applyEvent(s, ev(10, "run_status", null, { status }))
+  return s
+}
+
+test("re-run button only on ended runs", () => {
+  const onRerun = vi.fn(async () => {})
+  const { unmount } = render(<StepPanel state={base("run")} step={base("run").steps[0]} now={10} send={() => {}} followUp={() => {}} onRerun={onRerun} />)
+  expect(screen.queryByRole("button", { name: "Re-run from here" })).toBeNull()
+  unmount()
+  const s = ended("failed")
+  render(<StepPanel state={s} step={s.steps[0]} now={10} send={() => {}} followUp={() => {}} onRerun={onRerun} />)
+  screen.getByRole("button", { name: "Re-run from here" })
+})
+
+test("clicking re-run calls onRerun with the station, and shows a refusal", async () => {
+  const onRerun = vi.fn(async () => { throw new Error("Implement did not finish in run 4, so this run can't start after it.") })
+  const s = ended()
+  render(<StepPanel state={s} step={s.steps[1]} now={10} send={() => {}} followUp={() => {}} onRerun={onRerun} />)
+  screen.getByRole("button", { name: "Re-run from here" }).click()
+  expect(onRerun).toHaveBeenCalledWith("sign-off")
+  await screen.findByText("Implement did not finish in run 4, so this run can't start after it.")
+})
+
+test("carried station says where it came from", () => {
+  const s = fromSnapshot(snapshot([step("implement", "06", "Implement", "agent", "done", { carried_from: 40 })]))
+  render(panel(s))
+  screen.getByText("Carried from run 40. It didn't run again.")
+})

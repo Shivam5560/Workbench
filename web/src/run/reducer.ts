@@ -8,11 +8,13 @@ export type RunStatus = "queued" | "running" | "waiting" | "paused" | "failed" |
 export type RunRow = {
   id: number; project_path: string; pipeline_file: string; title: string; slot_key: string; status: RunStatus
   started_at: number; ended_at: number | null; cost_usd: number; tokens: number; budget_usd: number; branch: string | null
+  from_run?: number | null; from_step?: string | null // a re-run: the run and step it started from
 }
 export type StepType = "agent" | "gate" | "check" | "action" | "input"
 export type SnapStep = {
   id: string; no: string; name: string; type: StepType; agent: string | null; model?: string | null; effort?: string | null; context?: string | null; session?: string | null; machine?: string | null; status: string; secs: number; cost: number
   parallel_group: number | null; on_send_back: string | null; on_fail?: string | null; prompt: string | null; stage?: string | null
+  carried_from?: number | null // a re-run copied this station from that run; it didn't run again
 }
 export type AskKind = "permission" | "folder" | "gate" | "check_failed" | "budget" | "question" | "input"
 export type Ask = { ask_id: string; kind: AskKind; step_id: string; payload: Record<string, any>; at: number }
@@ -98,7 +100,7 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       const st = STATION[d.status] ?? "wait"
       patch(e.step_id, x => st === "wait" ? { status: st, start: null, end: null }
         : st === "run" || st === "ask" ? { status: st, start: x.start === null || x.end !== null ? e.ts : x.start, end: null }
-        : { status: st, end: e.ts })
+        : { status: st, end: e.ts, ...(d.carried_from ? { carried_from: d.carried_from } : {}) })
       if (st === "done" || st === "failed")
         n.reworking = s.reworking.filter(g => s.steps.find(x => x.id === g)?.on_send_back !== e.step_id)
       if (step && step.type !== "gate" && (st === "done" || st === "failed"))
