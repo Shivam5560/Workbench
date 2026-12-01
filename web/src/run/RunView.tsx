@@ -4,7 +4,7 @@ import { getPipelines, rerunFrom, type PipelineInfo, type Project } from "../api
 import { RunGraph, type GraphLayout, type Overlay } from "../lineMap/RunGraph"
 import { PersonMark } from "../shell/Shell"
 import { KIND_SUB, type StationIn } from "../lineMap/layout"
-import { agentName, ENDED, fmtT, stepSecs, usd, type RunUI } from "./reducer"
+import { agentName, ENDED, fmtT, plural, stepSecs, usd, type RunUI } from "./reducer"
 import { StationCard } from "./StationCard"
 import { defaultStep, StepPanel } from "./StepPanel"
 import { useRun } from "./useRun"
@@ -92,7 +92,7 @@ export function RunView({ runId, project, onYourTurn, onOpenRun }: Props) {
   const stations: StationIn[] = steps.map(s => ({
     id: s.id, no: s.no, name: s.name, type: s.type, parallelGroup: s.parallel_group, backTo: s.on_send_back ?? s.on_fail ?? null, state: s.status, loopOn: state.reworking.includes(s.id),
     stage: s.stage ?? null, secs: stepSecs(s, t), cost: s.cost, tokens: s.tokens,
-    sub: s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t))
+    sub: s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t)) + (Object.keys(s.subagents ?? {}).length ? " · " + plural(Object.keys(s.subagents!).length, "subagent") : "")
       : s.status === "done" ? (s.type === "gate" ? "Approved" : fmtT(stepSecs(s, t))) : s.status === "failed" ? "Failed" : s.machine ? `On ${s.machine}` : KIND_SUB[s.type],
   }))
   const asked = ask0 && pickedDuring !== ask0.ask_id ? steps.find(s => s.id === ask0.step_id) : undefined

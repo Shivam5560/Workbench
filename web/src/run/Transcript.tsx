@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { getTranscript, type TranscriptRec } from "../api"
 import { Markdown } from "./Markdown"
+import { subagentText } from "./reducer"
 
 const str = (v: unknown) => (typeof v === "string" ? v : "")
 const FIRST = ["command", "file_path", "path", "pattern", "url", "query", "description"]
@@ -128,6 +129,7 @@ export function Transcript({ runId, step, tick, running }: { runId: number; step
         if (r.kind === "prompt" || r.kind === "text" || r.kind === "thinking") return <Entry key={n} r={r} />
         if (r.kind === "tool") return <Tool key={n} t={r} r={results.get(r.id)} />
         if (r.kind === "check") return <Check key={n} t={r} />
+        if (r.kind === "subagent") return <div key={n} className="tx-msg tx-sub">{subagentText(r)}</div>
         return null
       })}
       <div ref={end} />

@@ -101,3 +101,24 @@ test("step_status keeps carried_from", () => {
   s = applyEvent(s, ev(1, "step_status", "a", { status: "done", carried_from: 7 }))
   expect(s.steps[0].carried_from).toBe(7)
 })
+
+test("subagent events track running subagents and add feed lines", () => {
+  let s = applyEvent(initial, ev(1, "step_status", "implement", { status: "run" }))
+  s = applyEvent(s, ev(2, "subagent", "implement", { id: "t1", name: "A", status: "started" }, "agent"))
+  s = applyEvent(s, ev(3, "subagent", "implement", { id: "t2", name: "B", status: "started" }, "agent"))
+  s = applyEvent(s, ev(4, "subagent", "implement", { status: "waiting", count: 2 }, "agent"))
+  s = applyEvent(s, ev(5, "subagent", "implement", { id: "t1", name: "A", status: "completed" }, "agent"))
+  s = applyEvent(s, ev(6, "subagent", "implement", { id: "t3", name: "C", status: "started" }, "agent"))
+  s = applyEvent(s, ev(7, "subagent", "implement", { id: "t3", name: "C", status: "failed" }, "agent"))
+  expect(s.steps.find(x => x.id === "implement")!.subagents).toEqual({ t2: "B" })
+  expect(s.feed.map(f => f.text)).toEqual(["Started subagent: A", "Started subagent: B", "Waiting for 2 subagents to finish.",
+    "Subagent done: A", "Started subagent: C", "Subagent failed: C"])
+  expect(s.feed.at(-1)!.ok).toBe(false)
+})
+
+test("a step that stops running clears its subagents", () => {
+  let s = applyEvent(initial, ev(1, "step_status", "implement", { status: "run" }))
+  s = applyEvent(s, ev(2, "subagent", "implement", { id: "t1", name: "A", status: "started" }, "agent"))
+  expect(applyEvent(s, ev(3, "step_status", "implement", { status: "done" })).steps[0].subagents).toEqual({})
+  expect(applyEvent(s, ev(3, "run_status", null, { status: "stopped" })).steps[0].subagents).toEqual({})
+})

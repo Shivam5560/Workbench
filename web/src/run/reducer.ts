@@ -26,6 +26,7 @@ export type ServerEvent = {
 
 export type Step = Omit<SnapStep, "status" | "secs"> & {
   status: StationState; tokens: number; start: number | null; end: number | null; usage?: UsageRow[]
+  subagents?: Record<string, string> // background subagents still running: id -> name
 }
 export type FeedItem = {
   id: number; kind: "tool" | "think" | "ms" | "me" | "reply"; step: string | null; text?: string
@@ -49,6 +50,12 @@ export const fmtT = (secs: number) => {
   const s = Math.max(0, Math.round(secs)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)
   const x = String(s % 60).padStart(2, "0")
   return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`
+}
+export const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`
+export function subagentText(d: Record<string, any>): string {
+  if (d.status === "started") return `Started subagent: ${d.name}`
+  if (d.status === "waiting") return `Waiting for ${plural(d.count, "subagent")} to finish.`
+  return `Subagent ${d.status === "completed" ? "done" : d.status}: ${d.name}`
 }
 export const usd = (v: number) => "$" + v.toFixed(v > 0 && v < 0.01 ? 4 : 2) // a cheap step is not "$0.00"
 export const stepSecs = (s: Step, now: number) => (s.start === null ? 0 : (s.end ?? now) - s.start)
@@ -98,9 +105,9 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
   switch (e.kind) {
     case "step_status": {
       const st = STATION[d.status] ?? "wait"
-      patch(e.step_id, x => st === "wait" ? { status: st, start: null, end: null }
+      patch(e.step_id, x => st === "wait" ? { status: st, start: null, end: null, subagents: {} }
         : st === "run" || st === "ask" ? { status: st, start: x.start === null || x.end !== null ? e.ts : x.start, end: null }
-        : { status: st, end: e.ts, ...(d.carried_from ? { carried_from: d.carried_from } : {}) })
+        : { status: st, end: e.ts, subagents: {}, ...(d.carried_from ? { carried_from: d.carried_from } : {}) })
       if (st === "done" || st === "failed")
         n.reworking = s.reworking.filter(g => s.steps.find(x => x.id === g)?.on_send_back !== e.step_id)
       if (step && step.type !== "gate" && (st === "done" || st === "failed"))
@@ -136,6 +143,12 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       if (!(last?.kind === "reply" && last.text === d.text)) feed({ kind: "reply", text: d.text })
       break
     }
+    case "subagent": {
+      if (d.status === "started") patch(e.step_id, x => ({ subagents: { ...x.subagents, [d.id]: d.name } }))
+      else if (d.status !== "waiting") patch(e.step_id, x => { const { [d.id]: _, ...rest } = x.subagents ?? {}; return { subagents: rest } })
+      feed({ kind: "ms", text: subagentText(d), ok: d.status !== "failed" && d.status !== "stopped" })
+      break
+    }
     case "message":
       feed({ kind: "me", to: label(), text: d.text, held: !!d.held })
       break
@@ -159,7 +172,7 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       n.run = { ...s.run, status: d.status, ended_at: ended ? e.ts : null }
       if (ended) n.reworking = []
       // interrupted steps go back to waiting with no clock, so a resumed run times them afresh
-      if (ended) n.steps = s.steps.map(x => (x.status === "run" || x.status === "ask" ? { ...x, status: "wait", start: null, end: null } : x))
+      if (ended) n.steps = s.steps.map(x => (x.status === "run" || x.status === "ask" ? { ...x, status: "wait", start: null, end: null, subagents: {} } : x))
       if (d.status !== "queued") n.queuePosition = 0
       break
     }

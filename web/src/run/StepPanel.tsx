@@ -78,7 +78,7 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun }
     : !can ? "Resume the run to send messages."
     : s.status === "done" ? `Ask ${s.name} a follow-up. Its session is resumed; the run doesn't change.`
     : `Message ${agentName(s.agent)} in ${s.name}`
-  const secs = stepSecs(s, now)
+  const secs = stepSecs(s, now), subs = Object.values(s.subagents ?? {})
   return <>
     <section className="panel sdet" aria-label="Step details">
       <div className="dhead">
@@ -103,6 +103,7 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun }
           <dt>Tokens</dt><dd className="num">{s.tokens
             ? <Usage label={`Token breakdown of ${s.name}`} rows={s.usage}>{fmtTokens(s.tokens)}</Usage> : "–"}</dd>
           <dt>Files changed</dt><dd className="num">{files.length || "–"}</dd>
+          {subs.length > 0 && <><dt>Subagents running</dt><dd>{subs.map(n => <div key={n}>{n}</div>)}</dd></>}
         </>}
         {gate && <>
           <dt>Decision</dt><dd>{s.status === "done" ? (s.type === "input" ? "Submitted" : "Approved") : s.status === "ask" ? "Waiting for you" : "Not reached yet"}</dd>

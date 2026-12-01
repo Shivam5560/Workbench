@@ -280,3 +280,4 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 
 .node.ask .ic { stroke: var(--on-human); }
 .feed li.me.held .bub { border-style: dashed; opacity: .8; }
+.tx-sub { color: var(--ink-3); font-size: 13px; }

@@ -108,3 +108,13 @@ test("carried station says where it came from", () => {
   render(panel(s))
   screen.getByText("Carried from run 40. It didn't run again.")
 })
+
+test("step panel lists the subagents still running", () => {
+  let s = base("run")
+  s = applyEvent(s, ev(10, "subagent", "implement", { id: "t1", name: "Task 1", status: "started" }))
+  s = applyEvent(s, ev(11, "subagent", "implement", { id: "t2", name: "Task 2", status: "started" }))
+  s = applyEvent(s, ev(12, "subagent", "implement", { id: "t1", name: "Task 1", status: "completed" }))
+  render(panel(s))
+  expect(screen.getByText("Subagents running")).toBeTruthy()
+  expect(screen.getByText("Task 2")).toBeTruthy()
+})
