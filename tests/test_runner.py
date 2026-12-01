@@ -1165,3 +1165,42 @@ async def test_runs_are_never_traced_to_langsmith(runner, project, fake, monkeyp
     await until(lambda: ask_of(runner, rid, "gate"))
     assert seen == [False]
     utils.get_env_var.cache_clear()
+
+
+# ---- step outputs and prompt files ----
+
+async def test_output_of_earlier_step_goes_into_prompt(runner, project, fake):
+    write_pipeline(project, agent("a"), agent("b", prompt="use {{ a.output }}"))
+    fake.script = {"a": [StepResult(True, "s", 0, 0, "x" * 600)]}
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) == "done")
+    assert fake.requests[1].prompt.endswith("use " + "x" * 600)
+    assert [e.data["text"] for e in runner.store.events(rid) if e.kind == "output"] == ["x" * 600, "done"]
+
+
+async def test_check_output_can_be_referenced(runner, project, fake):
+    write_pipeline(project, {"id": "c", "name": "C", "type": "check", "run": "echo hi"},
+                   agent("b", prompt="saw {{ c.output }}"))
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) == "done")
+    assert fake.requests[0].prompt.endswith("saw hi\n")
+
+
+async def test_output_is_not_expanded_twice(runner, project, fake):
+    write_pipeline(project, agent("a"), agent("b", prompt="got {{ a.output }}"))
+    fake.script = {"a": [StepResult(True, "s", 0, 0, "{{ a.output }}")]}
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) == "done")
+    assert fake.requests[1].prompt.endswith("got {{ a.output }}")
+
+
+async def test_prompt_file_is_read_when_step_runs(runner, project, fake):
+    write_pipeline(project, agent("a"), GATE, {"id": "b", "name": "B", "type": "agent", "prompt_file": "b.md"})
+    pf = project / ".claude/pipelines/b.md"
+    pf.write_text("first", encoding="utf-8")
+    rid = await runner.start(project, PIPE, "t", None)
+    gate = await until(lambda: ask_of(runner, rid, "gate"))
+    pf.write_text("second", encoding="utf-8")
+    await runner.answer(rid, gate["ask_id"], "approve")
+    await until(lambda: status(runner, rid) == "done")
+    assert fake.requests[1].prompt.endswith("second")

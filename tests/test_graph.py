@@ -25,7 +25,8 @@ class Rec:
     async def check(self, step, state):
         self.calls.append(step.id)
         results = self.checks.get(step.id)
-        return results.pop(0) if results else True
+        ok = results.pop(0) if results else True
+        return (0 if ok else 1), ""
 
 
 def small(*steps) -> Pipeline:

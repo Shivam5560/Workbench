@@ -53,6 +53,7 @@ class _Run:
     graph: Any
     status: dict[str, str] = field(default_factory=dict)  # latest step_status per step; missing = wait
     sessions: dict[str, str] = field(default_factory=dict)  # latest session per step
+    outputs: dict[str, str] = field(default_factory=dict)  # latest output per step, for {{ id.output }}
     running: set[str] = field(default_factory=set)  # steps inside a provider call
     resume: dict[str, str] = field(default_factory=dict)  # step -> session to resume (after restart)
     may_run: asyncio.Event = field(default_factory=asyncio.Event)  # cleared = paused
@@ -221,7 +222,7 @@ class Runner:
         self._usage(r, step_id, res)
         if res.session_id:
             self._session(r, step_id, res.session_id)
-        self._emit(run_id, "reply", step_id, {"text": res.summary}, "agent")
+        self._emit(run_id, "reply", step_id, {"text": res.summary[:500]}, "agent")
 
     async def pause(self, run_id: int) -> None:
         r = self._live(run_id)
@@ -422,6 +423,8 @@ class Runner:
                 r.status[e.step_id] = e.data["status"]
             elif e.kind == "session":
                 r.sessions[e.step_id] = e.data["session_id"]
+            elif e.kind == "output":
+                r.outputs[e.step_id] = e.data["text"]
         self._runs[run_id] = r
         return r
 

@@ -12,7 +12,7 @@ from workbench import machines
 from workbench.engine.state import RunState
 from workbench.inputs import inputs_dir, prompt_head
 from workbench.linked import LinkedFolder, fenced, linked_folders, set_access, step_folders
-from workbench.pipeline import Step, all_fields
+from workbench.pipeline import Step, all_fields, render_outputs, step_prompt
 from workbench.procs import kill_tree
 from workbench.providers.base import FolderAsk, PermissionAsk, QuestionAsk, StepRequest
 from workbench.settings_local import add_allow
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from workbench.engine.runner import Runner
 
 BUDGET_RAISE_USD = 5.0
+OUTPUT_LIMIT = 20000  # characters of a step's output kept for later prompts
 
 
 class StepFailed(Exception):
@@ -48,7 +49,10 @@ class Steps:
         R._step(run, step.id, "run")
         # a step is a fresh session unless it says `session: continue`; the title and the run's values name the task
         values = {**row.inputs, **(state.get("values") or {})}
-        prompt = prompt_head(row.title, all_fields(run.pipeline), values) + "\n\n" + (step.prompt or "")
+        body, missing = render_outputs(step_prompt(step, run.project / row.pipeline_file), run.outputs)
+        for ref in missing:
+            R._emit(run.id, "text", step.id, {"text": f"{ref} has no output yet, so this step runs without it."})
+        prompt = prompt_head(row.title, all_fields(run.pipeline), values) + "\n\n" + body
         if state["note"]:
             prompt += f"\n\nNote from review: {state['note']}"
         R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "prompt", "text": prompt})
@@ -83,8 +87,14 @@ class Steps:
         if not res.ok:
             R._step(run, step.id, "failed")
             raise StepFailed(f"{step.id}: {res.error or 'failed'}")
+        self._output(run, step.id, res.summary)
         R._step(run, step.id, "done")
         return {"sessions": {step.id: res.session_id}} if res.session_id else {}
+
+    def _output(self, run, step_id: str, text: str) -> None:
+        text = text[-OUTPUT_LIMIT:]
+        run.outputs[step_id] = text
+        self.runner._emit(run.id, "output", step_id, {"text": text})
 
     def _asker(self, run, step_id: str):
         R = self.runner
@@ -123,7 +133,7 @@ class Steps:
 
         return ask
 
-    async def check(self, step: Step, state: RunState) -> bool:
+    async def check(self, step: Step, state: RunState) -> tuple[int, str]:
         R = self.runner
         run = R._runs[state["run_id"]]
         R._step(run, step.id, "run")
@@ -134,8 +144,9 @@ class Steps:
                                                     "output": output[-20000:], **where})
         meta = f"exit {code}" + (f" on {step.machine}" if step.machine else "")
         R._emit(run.id, "tool", step.id, {"verb": "Ran", "target": step.run, "meta": meta, "diff": None})
+        self._output(run, step.id, output)
         R._step(run, step.id, "done" if code == 0 else "failed")
-        return code == 0
+        return code, output
 
     async def _here(self, run, step: Step) -> tuple[int, str]:
         proc = await asyncio.create_subprocess_shell(

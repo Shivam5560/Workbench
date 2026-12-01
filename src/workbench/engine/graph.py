@@ -27,8 +27,8 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer):
 
     def check_node(s: Step):
         async def run(state: RunState):
-            ok = await steps.check(s, state)
-            return {"status": {s.id: "done" if ok else "failed"}}
+            code, _ = await steps.check(s, state)
+            return {"status": {s.id: "done" if code == 0 else "failed"}}
         return run
 
     def check_failed_node(s: Step):
