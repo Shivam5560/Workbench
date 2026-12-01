@@ -116,3 +116,34 @@
   - background shells don't hold a step open;
   - the fix loop starts a new session when the old one can't continue.
 - [ ] Commit `README: background subagents`.
+
+### Task 5: Usage rows merge by model name
+
+**Why:** Claude's blended cache-write rate differs from call to call, so one model shows as several rows.
+
+- [ ] **Failing tests:**
+  - `tests/test_usage.py::test_merge_clubs_same_model_with_different_rates`: two `claude-opus-5-5` rows with different `rates`. Assert one row, tokens and usd summed, `rates is None`.
+  - Same rates: assert the rates are kept.
+  - `web/src/run/Usage.test.tsx`: `addRows` clubs the same model with different rates.
+- [ ] **Implement:**
+  - `usage.merge` and `addRows` key on `model` only.
+  - Rates stay when every merged row has the same rates; otherwise they become `None`/`null`.
+- [ ] **Run** both suites, then commit `Usage: one row per model`.
+
+### Task 6: Your turn takes the whole bottom row
+
+Mockup: https://claude.ai/artifact/LwBhNzX98gH6EyZ9f1nm6g
+
+- [ ] **Failing tests** (`web/src/run/StepPanel.test.tsx` or `RunView` test):
+  - While an ask is pending, the details, transcript and files panels are not rendered, and one `Your turn` section is.
+  - For a gate, "What you're reviewing" shows the `output` of the gate's `on_send_back` step, else the step before it.
+  - For an agent ask, it shows the asking step's last text.
+  - With no ask pending, the old three panels show.
+- [ ] **Implement:**
+  - `RunView` renders a `TurnPanel` instead of `StepPanel` while `pending` is non-empty. The panel has three columns:
+    - YourTurn;
+    - the reviewed step's last output, as Markdown, with a "Full transcript" button that shows the normal panels until the next ask;
+    - the files changed list and the facts.
+  - Below 1180px: decision row on top, then reviewed output and files side by side.
+  - The reducer keeps `outputs[step_id]` from `output` events.
+- [ ] **Run** the tests and build, check it in demo mode, then commit `Run view: Your turn uses the whole bottom row`.
