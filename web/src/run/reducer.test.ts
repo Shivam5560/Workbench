@@ -122,3 +122,9 @@ test("a step that stops running clears its subagents", () => {
   expect(applyEvent(s, ev(3, "step_status", "implement", { status: "done" })).steps[0].subagents).toEqual({})
   expect(applyEvent(s, ev(3, "run_status", null, { status: "stopped" })).steps[0].subagents).toEqual({})
 })
+
+test("a subagent started by a follow-up on a done step is not listed as running", () => {
+  let s = applyEvent(initial, ev(1, "step_status", "implement", { status: "done" }))
+  s = applyEvent(s, ev(2, "subagent", "implement", { id: "t1", name: "A", status: "started" }, "agent"))
+  expect(s.steps[0].subagents ?? {}).toEqual({})
+})

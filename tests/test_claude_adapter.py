@@ -527,3 +527,80 @@ def test_result_with_no_turns_sets_no_turn():
     r = result_to_step(result(num_turns=0), "")
     assert not r.ok and r.no_turn
     assert not result_to_step(result(), "").no_turn
+
+
+def queued_client(turns, box):
+    """A fake client whose turns start when query() is called, like the CLI: interrupt() while idle yields nothing."""
+    import asyncio
+
+    class Client:
+        def __init__(self, *a, **k):
+            self.q, self.turns = asyncio.Queue(), list(turns)
+            box.append(self)
+        async def connect(self): ...
+        async def disconnect(self): self.q.put_nowait(None)
+        async def interrupt(self): ...
+        async def query(self, p):
+            if self.turns:
+                await self.q.put(self.turns.pop(0))
+
+        async def receive_response(self):
+            t = await self.q.get()
+            for m in t or []:
+                yield m
+    return Client
+
+
+async def test_steer_while_waiting_for_subagent_does_not_hang(monkeypatch):
+    import asyncio
+    from pathlib import Path
+    from workbench.providers import claude
+    box = []
+    monkeypatch.setattr(claude, "WAKE_WAIT_S", 0.05)
+    monkeypatch.setattr(claude, "ClaudeSDKClient", queued_client([
+        [started("t1", "Task 1"), assistant(TextBlock(text="waiting")), result()],
+        [assistant(TextBlock(text="noted")), finished("t1"), assistant(TextBlock(text="done")), result()],
+    ], box))
+    p = claude.ClaudeCodeProvider()
+
+    async def on_event(e): ...
+    async def ask(a): return "deny"
+    t = asyncio.create_task(p.run_step(StepRequest(1, "s", "go", Path("."), [], None, None), on_event, ask))
+    for _ in range(50):  # until the first turn is over and the step waits for the subagent
+        await asyncio.sleep(0.01)
+        if box and box[0].q.empty() and len(box[0].turns) == 1:
+            break
+    await asyncio.sleep(0.02)
+    await p.steer(1, "s", "also add docs")
+    r = await asyncio.wait_for(t, 2)
+    assert r.ok and r.summary == "done"
+
+
+async def test_error_result_ends_step_even_with_subagents_running(monkeypatch):
+    r, log, _, _ = await run_with(monkeypatch, [
+        [started("t1", "Task 1"), result(is_error=True, subtype="error_max_budget_usd", result="Budget exceeded")],
+    ])
+    assert not r.ok and len(log) == 1
+
+
+async def test_follow_up_stops_waiting_for_subagents_after_a_ceiling(monkeypatch):
+    import asyncio
+    from pathlib import Path
+    from workbench.providers import claude
+    monkeypatch.setattr(claude, "FOLLOW_UP_WAIT_S", 0.05)
+    monkeypatch.setattr(claude, "ClaudeSDKClient", queued_client([
+        [started("t1", "Task 1"), assistant(TextBlock(text="started it")), result()],
+    ], []))
+
+    async def on_event(e): ...
+    r = await asyncio.wait_for(claude.ClaudeCodeProvider().follow_up("s1", Path("."), "go", on_event), 2)
+    assert r.ok and r.summary == "started it"
+
+
+async def test_untracked_or_repeated_ends_emit_nothing(monkeypatch):
+    killed = TaskUpdatedMessage(subtype="task_updated", data={}, task_id="t1", patch={"status": "completed"}, status="completed")
+    r, log, subs, _ = await run_with(monkeypatch, [
+        [started("b1", "dev server", task_type="local_bash"), finished("b1"), started("t1", "Task 1"), result()],
+        [finished("t1"), killed, assistant(TextBlock(text="ok")), result()],
+    ])
+    assert subs == ["started", "waiting", "completed"] and len(log) == 2

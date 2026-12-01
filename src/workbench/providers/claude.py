@@ -77,6 +77,7 @@ except ImportError as _e:  # SDK missing: import must not crash; available() rep
 
 SUBAGENT_TYPES = ("local_agent", "local_workflow")  # the SDK's own choice (_internal/query.py DEFERRING_TASK_TYPES)
 WAKE_WAIT_S = 5.0  # after a turn in which a subagent ended: how long the wake-up turn may take to start
+FOLLOW_UP_WAIT_S = 600.0  # Stop can't reach a follow-up, so it waits this long for a quiet subagent at most
 VERBS = {"Read": "Read", "Edit": "Edited", "MultiEdit": "Edited", "Write": "Created",
          "Grep": "Searched for", "Glob": "Searched for", "Bash": "Ran"}
 _TARGET_KEYS = ("file_path", "path", "notebook_path", "pattern", "command")
@@ -348,6 +349,7 @@ class ClaudeCodeProvider:
     def __init__(self):
         self._clients: dict[tuple[int, str], ClaudeSDKClient] = {}
         self._steers: dict[tuple[int, str], int] = {}  # steers whose interrupted turn is still draining
+        self._in_turn: set = set()  # keys whose agent is mid-turn (not idle, waiting for a subagent)
         self._cancelled: set[tuple[int, str]] = set()
 
     def available(self) -> tuple[bool, str]:
@@ -373,22 +375,25 @@ class ClaudeCodeProvider:
             add_dirs=list(add_dirs), resume=resume, max_budget_usd=budget, permission_mode="auto", model=model, effort=effort,
             hooks={"PreToolUse": [HookMatcher(hooks=hooks, on_failure="block")]})
 
-    async def _drive(self, client, prompt: str, on_event: OnEvent, key) -> StepResult:
+    async def _drive(self, client, prompt: str, on_event: OnEvent, key, ceiling: float | None = None) -> StepResult:
         """Reads turns until the step is over. A turn's result is not the end after a steer (the interrupted turn
         ends in its own result) or while a background subagent it started still runs: its end wakes the agent
         for another turn. A subagent that ended during the last turn may still wake one, so wait briefly for it."""
-        session_id, summary, running, last, grace = None, "", {}, None, False
+        session_id, summary, running, last, grace, waiting = None, "", {}, None, False, False
+        self._in_turn.add(key)
         await client.query(prompt)
         while True:
             it, talked, ended = client.receive_response().__aiter__(), False, False
             while True:
                 try:
-                    msg = await (asyncio.wait_for(it.__anext__(), WAKE_WAIT_S) if grace else it.__anext__())
+                    limit = WAKE_WAIT_S if grace else ceiling if waiting else None  # ceiling: no one can Stop a follow-up
+                    msg = await (asyncio.wait_for(it.__anext__(), limit) if limit else it.__anext__())
                 except asyncio.TimeoutError:
                     return last
                 except StopAsyncIteration:  # stream ended with no result: the client was disconnected (cancel)
                     return StepResult(False, session_id, 0.0, 0, summary, error="cancelled")
-                grace = False
+                grace = waiting = False
+                self._in_turn.add(key)
                 talked = talked or isinstance(msg, AssistantMessage)
                 for e in to_events(msg):
                     if e.kind == "session":
@@ -396,6 +401,8 @@ class ClaudeCodeProvider:
                     elif e.kind == "text":
                         summary = e.data["text"]
                     elif e.kind == "subagent":
+                        if e.data["status"] != "started" and e.data["id"] not in running:
+                            continue  # a shell's end, or a second report of one that ended
                         if e.data["status"] == "started":
                             running[e.data["id"]] = e.data["name"]
                         else:
@@ -403,11 +410,15 @@ class ClaudeCodeProvider:
                             ended = ended or talked  # ended before the agent spoke: it is what woke this turn
                     await on_event(e)
                 if isinstance(msg, ResultMessage):
+                    self._in_turn.discard(key)
                     break
             last = result_to_step(msg, summary)
             if self._steers.get(key):
                 self._steers[key] -= 1
+            elif not last.ok:  # an error or the budget ends the step, subagents or not
+                return last
             elif running:
+                waiting = True
                 await on_event(AgentEvent("subagent", {"status": "waiting", "count": len(running)}))
             elif ended:
                 grace = True
@@ -431,6 +442,7 @@ class ClaudeCodeProvider:
         finally:
             self._clients.pop(key, None)
             self._steers.pop(key, None)
+            self._in_turn.discard(key)
             try:
                 await client.disconnect()
             except Exception:
@@ -445,8 +457,9 @@ class ClaudeCodeProvider:
         client = self._clients.get(key)
         if client is None:
             return
-        self._steers[key] = self._steers.get(key, 0) + 1
-        await client.interrupt()
+        if key in self._in_turn:  # an idle agent has no turn to interrupt, so no interrupted result will come
+            self._steers[key] = self._steers.get(key, 0) + 1
+            await client.interrupt()
         await client.query(f"A message from the person running this pipeline: {text}\n"
                            "Take it into account and continue the step.")
 
@@ -463,7 +476,7 @@ class ClaudeCodeProvider:
             client = ClaudeSDKClient(self._options(cwd, resume=session_id, folder_hook=hook, model=model,
                                                    effort=effort, context=context))
             await client.connect()
-            return await self._drive(client, text, on_event, ("follow-up", session_id))
+            return await self._drive(client, text, on_event, ("follow-up", session_id), ceiling=FOLLOW_UP_WAIT_S)
         except Exception as e:
             return StepResult(False, session_id, 0.0, 0, "", error=str(e))
         finally:

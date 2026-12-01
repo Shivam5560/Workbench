@@ -148,7 +148,7 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       patch(e.step_id, () => ({ output: d.text }))
       break
     case "subagent": {
-      if (d.status === "started") patch(e.step_id, x => ({ subagents: { ...x.subagents, [d.id]: d.name } }))
+      if (d.status === "started") patch(e.step_id, x => (x.status === "run" ? { subagents: { ...x.subagents, [d.id]: d.name } } : {}))
       else if (d.status !== "waiting") patch(e.step_id, x => { const { [d.id]: _, ...rest } = x.subagents ?? {}; return { subagents: rest } })
       feed({ kind: "ms", text: subagentText(d), ok: d.status !== "failed" && d.status !== "stopped" })
       break
