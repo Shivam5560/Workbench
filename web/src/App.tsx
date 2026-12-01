@@ -91,7 +91,8 @@ export function App() {
         : showProj
         ? <ProjectPage key={showProj.key} project={showProj} tick={tick} onStarted={choose} onEdit={openEditor} />
         : page === "run" && run && (runProject || !loaded)
-        ? runProject && <RunView key={run.id} runId={run.id} project={runProject} onYourTurn={noop} />
+        ? runProject && <RunView key={run.id} runId={run.id} project={runProject} onYourTurn={noop}
+            onOpenRun={id => choose(id, run.key)} />
         : home && <HomeView home={home}
             onOpenRun={(key, id) => choose(id, key)}
             onOpenProject={key => { setSelected(key); setPage("proj") }}

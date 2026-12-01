@@ -575,3 +575,27 @@ def test_run_budget_comes_from_the_project_unless_the_start_form_sets_one(api, p
     api.post(f"/api/runs/{first}/stop")
     second = start(api, project, budget_usd=2)["run_id"]
     assert api.get(f"/api/runs/{second}").json()["run"]["budget_usd"] == 2
+
+
+def test_rerun_route(api, project):
+    rid = start(api, project)["run_id"]
+    approve(api, rid)
+    r = api.post(f"/api/runs/{rid}/rerun", json={"from_step": "x"})
+    assert r.status_code == 200 and r.json()["run_id"] != rid and "queue_position" in r.json()
+    new = api.get(f"/api/runs/{r.json()['run_id']}").json()
+    assert (new["run"]["from_run"], new["run"]["from_step"]) == (rid, "x")
+    bad = api.post(f"/api/runs/{rid}/rerun", json={"from_step": "zz"})
+    assert bad.status_code == 409 and bad.json()["error"] == "Step zz is not in the pipeline any more."
+    assert api.post("/api/runs/999/rerun", json={"from_step": "x"}).status_code == 404
+
+
+def test_prompt_file_route(api, project):
+    key = open_project(api, project)["key"]
+    (project / ".claude/pipelines/prompts").mkdir()
+    (project / ".claude/pipelines/prompts/r.md").write_text("hello", encoding="utf-8")
+    (project.parent / "secret.md").write_text("no", encoding="utf-8")
+    q = {"pipeline": PIPE}
+    r = api.get(f"/api/projects/{key}/pipelines/prompt-file", params={**q, "path": "prompts/r.md"})
+    assert r.status_code == 200 and r.json() == {"text": "hello"}
+    assert api.get(f"/api/projects/{key}/pipelines/prompt-file", params={**q, "path": "../../../secret.md"}).status_code == 400
+    assert api.get(f"/api/projects/{key}/pipelines/prompt-file", params={**q, "path": "nope.md"}).status_code == 404

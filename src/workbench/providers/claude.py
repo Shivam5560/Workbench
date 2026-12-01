@@ -146,7 +146,7 @@ def result_to_step(msg, summary: str) -> StepResult:
     error = (msg.result or msg.subtype) if msg.is_error else (
         (msg.result or "The agent did not run: the session ended before any turn.") if msg.num_turns == 0 else None)
     tokens = usage.totals(rows)[1] if rows else sum(int(u.get(k) or 0) for k in _TOKEN_KEYS)
-    return StepResult(error is None, msg.session_id, msg.total_cost_usd or 0.0, tokens, summary[:500], error,
+    return StepResult(error is None, msg.session_id, msg.total_cost_usd or 0.0, tokens, summary, error,
                       rows, cumulative=bool(rows))
 
 
@@ -378,7 +378,7 @@ class ClaudeCodeProvider:
                         break
                     return result_to_step(msg, summary)
             else:  # stream ended with no result: the client was disconnected (cancel)
-                return StepResult(False, session_id, 0.0, 0, summary[:500], error="cancelled")
+                return StepResult(False, session_id, 0.0, 0, summary, error="cancelled")
 
     async def run_step(self, req: StepRequest, on_event: OnEvent, ask: Ask) -> StepResult:
         key = (req.run_id, req.step_id)

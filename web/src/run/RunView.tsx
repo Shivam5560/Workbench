@@ -1,6 +1,6 @@
 import { Usage, fmtTokens } from "./Usage"
 import { useEffect, useState } from "react"
-import { getPipelines, type PipelineInfo, type Project } from "../api"
+import { getPipelines, rerunFrom, type PipelineInfo, type Project } from "../api"
 import { RunGraph, type GraphLayout, type Overlay } from "../lineMap/RunGraph"
 import { PersonMark } from "../shell/Shell"
 import { KIND_SUB, type StationIn } from "../lineMap/layout"
@@ -48,9 +48,9 @@ function status(s: RunUI): [string, string] {
 
 const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
 
-type Props = { runId: number; project: Project; onYourTurn: (on: boolean) => void }
+type Props = { runId: number; project: Project; onYourTurn: (on: boolean) => void; onOpenRun?: (runId: number) => void }
 
-export function RunView({ runId, project, onYourTurn }: Props) {
+export function RunView({ runId, project, onYourTurn, onOpenRun }: Props) {
   const { state, error, answer, send, followUp, pause, resume, stop } = useRun(runId)
   const [now, setNow] = useState(() => Date.now() / 1000)
   const [sel, setSel] = useState<string | null>(null)
@@ -90,7 +90,7 @@ export function RunView({ runId, project, onYourTurn }: Props) {
   const key = (run.title.match(KEY) ?? run.branch?.match(KEY))?.[0]
   const agents = [...new Set(steps.filter(s => s.agent).map(s => agentName(s.agent)))].join(" + ")
   const stations: StationIn[] = steps.map(s => ({
-    id: s.id, no: s.no, name: s.name, type: s.type, parallelGroup: s.parallel_group, backTo: s.on_send_back, state: s.status, loopOn: state.reworking.includes(s.id),
+    id: s.id, no: s.no, name: s.name, type: s.type, parallelGroup: s.parallel_group, backTo: s.on_send_back ?? s.on_fail ?? null, state: s.status, loopOn: state.reworking.includes(s.id),
     stage: s.stage ?? null, secs: stepSecs(s, t), cost: s.cost, tokens: s.tokens,
     sub: s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t))
       : s.status === "done" ? (s.type === "gate" ? "Approved" : fmtT(stepSecs(s, t))) : s.status === "failed" ? "Failed" : s.machine ? `On ${s.machine}` : KIND_SUB[s.type],
@@ -122,7 +122,9 @@ export function RunView({ runId, project, onYourTurn }: Props) {
           </button>
           <button className="gbtn" type="button" disabled={ended} onClick={stop}><Icon n="stop" />Stop</button>
         </div>
-        <div className="title"><h2>{run.title}</h2>{key && <span className="key">{key}</span>}</div>
+        <div className="title"><h2>{run.title}</h2>{key && <span className="key">{key}</span>}
+          {run.from_run && <button type="button" className="gbtn" onClick={() => onOpenRun?.(run.from_run!)}>
+            From run {run.from_run}{run.from_step && ` at ${state.steps.find(x => x.id === run.from_step)?.name ?? run.from_step}`}</button>}</div>
         <div className="metaline">
           <span className={"status " + cls}><i className="lamp" /><span>{words}</span></span>
           {agents && <span><Icon n="run" />{agents}</span>}
@@ -156,6 +158,7 @@ export function RunView({ runId, project, onYourTurn }: Props) {
 
       <div className="low">
         {step && <StepPanel state={state} step={step} now={t} send={send} followUp={followUp}
+          onRerun={onOpenRun && (id => rerunFrom(runId, id).then(r => onOpenRun(r.run_id)))}
           turn={pending ? (
             <section className="panel" aria-label="Your turn">
               <div className="phead"><h3>Your turn</h3>

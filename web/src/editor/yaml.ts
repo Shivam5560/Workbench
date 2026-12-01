@@ -56,9 +56,14 @@ export function toYaml(m: EdModel, file: string): { text: string; lines: { text:
     if ((n.kind === "agent" || n.kind === "action") && n.context) add(`${p}  context: ${n.context}`, k)
     // side by side stations can't share a session
     if ((n.kind === "agent" || n.kind === "action") && n.session && !parallel) add(`${p}  session: ${n.session}`, k)
-    if (n.kind === "agent" || n.kind === "action") add(`${p}  prompt: ${scalar(n.prompt)}`, k)
+    if ((n.kind === "agent" || n.kind === "action") && n.promptFile) add(`${p}  prompt_file: ${scalar(n.promptFile)}`, k)
+    else if (n.kind === "agent" || n.kind === "action") add(`${p}  prompt: ${scalar(n.prompt)}`, k)
     if (n.kind === "check") add(`${p}  run: ${scalar(n.run)}`, k)
     if (n.kind === "check" && n.machine) add(`${p}  machine: ${scalar(n.machine)}`, k)
+    if (n.kind === "check" && n.back && ids[n.back]) {
+      add(`${p}  on_fail: ${scalar(ids[n.back])}`, k)
+      if (n.tries && n.tries !== 3) add(`${p}  max_attempts: ${n.tries}`, k)
+    }
     if (n.kind === "gate") {
       add(`${p}  approver: run-owner`, k)
       if (n.back && ids[n.back]) add(`${p}  on_send_back: ${scalar(ids[n.back])}`, k)

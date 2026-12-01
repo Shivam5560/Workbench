@@ -193,3 +193,126 @@ def test_model_rejected(tmp_path, yaml_text, msg):
     with pytest.raises(PipelineError) as e:
         load_pipeline(f)
     assert msg in e.value.message
+
+
+# ---- prompt_file, on_fail, output refs ----
+
+from workbench.pipeline import render_outputs, rework_range, step_prompt  # noqa: E402
+
+B = "  - id: b\n    name: B\n    type: agent\n    prompt: q\n"
+G = "  - id: g\n    name: G\n    type: gate\n"
+I = "  - id: i\n    name: I\n    type: input\n    fields:\n      - id: f\n        label: F\n        kind: text\n"
+
+
+def check(extra=""):
+    return "  - id: c\n    name: C\n    type: check\n    run: x\n" + extra
+
+
+def proj_pipe(tmp_path, text):
+    f = tmp_path / "proj" / ".claude" / "pipelines" / "p.yaml"
+    f.parent.mkdir(parents=True)
+    f.write_text(text)
+    return f
+
+
+def test_prompt_file_and_prompt_are_exclusive(tmp_path):
+    f = proj_pipe(tmp_path, doc("  - id: a\n    name: A\n    type: agent\n    prompt: p\n    prompt_file: r.md\n"))
+    (f.parent / "r.md").write_text("x")
+    with pytest.raises(PipelineError) as e:
+        load_pipeline(f)
+    assert "prompt or prompt_file, not both" in e.value.message
+
+
+def test_agent_needs_prompt_or_prompt_file(tmp_path):
+    f = tmp_path / "p.yaml"
+    f.write_text(doc("  - id: a\n    name: A\n    type: agent\n"))
+    with pytest.raises(PipelineError) as e:
+        load_pipeline(f)
+    assert "needs prompt or prompt_file" in e.value.message
+
+
+@pytest.mark.parametrize("rel, msg", [("../../../outside.md", "outside the project"), ("missing.md", "prompt_file not found")])
+def test_prompt_file_must_exist_and_stay_inside_project(tmp_path, rel, msg):
+    (tmp_path / "outside.md").write_text("x")
+    f = proj_pipe(tmp_path, doc(f"  - id: a\n    name: A\n    type: agent\n    prompt_file: {rel}\n"))
+    with pytest.raises(PipelineError) as e:
+        load_pipeline(f)
+    assert msg in e.value.message
+
+
+def test_step_prompt_reads_file_live(tmp_path):
+    f = proj_pipe(tmp_path, doc("  - id: a\n    name: A\n    type: agent\n    prompt_file: prompts/r.md\n"))
+    (f.parent / "prompts").mkdir()
+    (f.parent / "prompts" / "r.md").write_text("v1")
+    s = flat_steps(load_pipeline(f))[0]
+    assert step_prompt(s, f) == "v1"
+    (f.parent / "prompts" / "r.md").write_text("v2")
+    assert step_prompt(s, f) == "v2"
+    assert step_prompt(flat_steps(load_pipeline(FIXTURES / "jira-to-mr.yaml"))[0], f).startswith("Fetch the Jira")
+
+
+ON_FAIL_MSG = "on_fail of 'c' must point to an earlier agent or action step"
+
+
+@pytest.mark.parametrize("yaml_text, msg", [
+    (doc(check("    on_fail: b\n"), B), ON_FAIL_MSG),
+    (doc(A, G, check("    on_fail: g\n")), ON_FAIL_MSG),
+    (doc(A, I, check("    on_fail: i\n")), ON_FAIL_MSG),
+    (doc(A, check("    on_fail: zz\n")), ON_FAIL_MSG),
+    (doc(A, "  - parallel:\n" + "".join("  " + l + "\n" for l in (check("    on_fail: a\n") + B).splitlines())),
+     "a check in a parallel group cannot use on_fail"),
+    (doc(A, check("    max_attempts: 2\n")), "max_attempts needs on_fail"),
+    (doc(A, check("    on_fail: a\n    max_attempts: 0\n")), "greater than or equal to 1"),
+    (doc(A, check("    on_fail: a\n    max_attempts: 11\n")), "less than or equal to 10"),
+    (doc(A, "  - id: b\n    name: B\n    type: agent\n    prompt: q\n    on_fail: a\n"), "only check steps take on_fail"),
+    (doc("  - id: a\n    name: A\n    type: agent\n    prompt: '{{ b.output }}'\n", B),
+     "a refers to b.output, which must be an earlier step"),
+    (doc("  - parallel:\n" + "".join("  " + l + "\n" for l in (A + B.replace("prompt: q", "prompt: '{{a.output}}'")).splitlines())),
+     "b refers to a.output, which must be an earlier step"),
+    (doc(G, "  - id: a\n    name: A\n    type: agent\n    prompt: '{{ g.output }}'\n"), "g has no output"),
+    (doc("  - id: a\n    name: A\n    type: agent\n    prompt: '{{ zz.output }}'\n"), "a refers to zz.output, but there is no step zz"),
+])
+def test_on_fail_and_output_ref_rules(tmp_path, yaml_text, msg):
+    f = tmp_path / "p.yaml"
+    f.write_text(yaml_text)
+    with pytest.raises(PipelineError) as e:
+        load_pipeline(f)
+    assert msg in e.value.message
+
+
+def test_on_fail_defaults_to_three_tries(tmp_path):
+    f = tmp_path / "p.yaml"
+    f.write_text(doc(A, check("    on_fail: a\n")))
+    c = flat_steps(load_pipeline(f))[1]
+    assert (c.on_fail, c.max_attempts) == ("a", None)
+
+
+def test_output_refs_in_prompt_file_are_checked(tmp_path):
+    f = proj_pipe(tmp_path, doc("  - id: a\n    name: A\n    type: agent\n    prompt_file: r.md\n"))
+    (f.parent / "r.md").write_text("use {{ zz.output }}")
+    with pytest.raises(PipelineError) as e:
+        load_pipeline(f)
+    assert "a refers to zz.output, but there is no step zz" in e.value.message
+
+
+def test_render_outputs():
+    assert render_outputs("x {{a.output}} y {{ b.output }}", {"a": "A"}) == ("x A y (b has no output)", ["b"])
+    assert render_outputs("{{a.output}}", {"a": "{{a.output}}"}) == ("{{a.output}}", [])
+
+
+def test_rework_range(tmp_path):
+    f = tmp_path / "p.yaml"
+    f.write_text(doc(A, "  - parallel:\n" + "".join("  " + l + "\n" for l in (B + B.replace("id: b", "id: b2")).splitlines()),
+                     check(), G))
+    p = load_pipeline(f)
+    assert rework_range(p, "b2") == ["b", "b2", "c", "g"]
+    assert rework_range(p, "a", "c") == ["a", "b", "b2", "c"]
+
+
+def test_save_keeps_new_fields(tmp_path):
+    f = proj_pipe(tmp_path, doc("  - id: a\n    name: A\n    type: agent\n    prompt_file: r.md\n",
+                                check("    on_fail: a\n    max_attempts: 5\n")))
+    (f.parent / "r.md").write_text("x")
+    out = save_pipeline(tmp_path / "proj", load_pipeline(f), "q.yaml")
+    a, c = flat_steps(load_pipeline(out))
+    assert (a.prompt_file, a.prompt, c.on_fail, c.max_attempts) == ("r.md", None, "a", 5)

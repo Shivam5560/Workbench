@@ -183,3 +183,32 @@ test("when the agent can't be asked you can still type a model", async () => {
   await screen.findByText(/codex was not found on PATH/)
   expect(screen.getByLabelText("Model").tagName).toBe("INPUT")
 })
+
+const fixModel = () => fromPipeline({ name: "P", default: false, agent: "claude-code", steps: [
+  { id: "a", name: "A", type: "agent", agent: null, prompt: "p", run: null, on_send_back: null, linked_folders: [] },
+  { id: "g", name: "G", type: "gate", agent: null, prompt: null, run: null, on_send_back: null, linked_folders: [] },
+  { id: "f", name: "F", type: "agent", agent: null, prompt: null, prompt_file: "r.md", run: null, on_send_back: null, linked_folders: [] },
+  { id: "c", name: "C", type: "check", agent: null, prompt: null, run: "x", on_send_back: null, linked_folders: [] },
+] } as never)
+
+test("on fail lists only earlier agent and action stations, and tries show once one is picked", () => {
+  const m = fixModel(), onChange = vi.fn()
+  const { rerender } = render(<Inspector model={m} selectedKey={keyOf(m, "c")} agents={agents} onChange={onChange} onSelect={vi.fn()} />)
+  expect(labels("On fail, send to")).toEqual(["Nowhere (stop and ask me)", "01 A", "03 F"])
+  expect(screen.queryByLabelText("Tries")).toBeNull()
+  fireEvent.change(screen.getByLabelText("On fail, send to"), { target: { value: keyOf(m, "a") } })
+  const next = onChange.mock.calls[0][0]
+  expect(next.nodes[3].back).toBe(keyOf(m, "a"))
+  rerender(<Inspector model={next} selectedKey={keyOf(m, "c")} agents={agents} onChange={onChange} onSelect={vi.fn()} />)
+  expect((screen.getByLabelText("Tries") as HTMLInputElement).value).toBe("3")
+})
+
+test("prompt file shows read-only", async () => {
+  const m = fixModel()
+  render(<Inspector model={m} selectedKey={keyOf(m, "f")} agents={agents} onChange={vi.fn()} onSelect={vi.fn()}
+    readPromptFile={async (p) => `text of ${p}`} />)
+  const box = await screen.findByDisplayValue("text of r.md")
+  expect((box as HTMLTextAreaElement).readOnly).toBe(true)
+  expect(screen.getByLabelText("Instructions from r.md")).toBe(box)
+  screen.getByText("Edit this file to change the instructions.")
+})

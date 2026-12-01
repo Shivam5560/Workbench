@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 import { applyEvent, fromSnapshot } from "./reducer"
-import { ev, snapshot } from "./testData"
+import { ev, snapshot, step } from "./testData"
 
 const initial = fromSnapshot(snapshot())
 
@@ -94,4 +94,10 @@ test("a message sent while the step is asking is held, then delivered or reporte
   s = applyEvent(s, ev(4, "undelivered", "implement", { message: "Implement finished before your message reached it." }))
   expect(s.feed.filter(f => f.held)).toHaveLength(0)
   expect(s.feed.at(-1)).toMatchObject({ kind: "ms", ok: false, text: "Implement finished before your message reached it." })
+})
+
+test("step_status keeps carried_from", () => {
+  let s = fromSnapshot(snapshot([step("a", "01", "A", "agent")]))
+  s = applyEvent(s, ev(1, "step_status", "a", { status: "done", carried_from: 7 }))
+  expect(s.steps[0].carried_from).toBe(7)
 })

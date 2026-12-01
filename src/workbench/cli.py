@@ -1,12 +1,15 @@
 import argparse
+import json
 import os
 import socket
+import sys
 import threading
 import webbrowser
 from pathlib import Path
 
 import uvicorn
 
+from . import cli_run
 from .api import Services, create_app
 from .bus import EventBus
 from .engine.runner import Runner
@@ -52,8 +55,29 @@ def server_config(app, port: int) -> uvicorn.Config:
     return uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", loop="asyncio")
 
 
+def _write_server_file(port: int, token: str, cli_token: str) -> Path:
+    """Where `workbench run` finds this server. Only this user may read it: it holds both tokens."""
+    f = app_home() / cli_run.SERVER_FILE
+    f.unlink(missing_ok=True)  # a stale one from a crash may belong to another mode
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump({"url": f"http://127.0.0.1:{port}", "token": token, "cli_token": cli_token, "pid": os.getpid()}, fh)
+    return f
+
+
+def _remove_server_file(f: Path) -> None:
+    try:
+        if json.loads(f.read_text(encoding="utf-8")).get("pid") == os.getpid():  # never another server's
+            f.unlink()
+    except (OSError, ValueError):
+        pass
+
+
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(prog="workbench")
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["run"]:
+        sys.exit(cli_run.main(argv[1:]))
+    p = argparse.ArgumentParser(prog="workbench", epilog="Start a run from the terminal: workbench run --help")
     p.add_argument("path", nargs="?", help="project folder to open (leave out to start on home)")
     p.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"default {DEFAULT_PORT}")
     p.add_argument("--no-browser", action="store_true")
@@ -67,9 +91,13 @@ def main(argv: list[str] | None = None) -> None:
     services = build_services(app_home(), os.environ.get("WORKBENCH_FAKE") == "1")
     if folder:
         services.store.add_project(folder)  # most recently opened, so the page selects it
-    token = new_token()
+    token, cli_token = new_token(), new_token()
     url = f"http://127.0.0.1:{a.port}/?t={token}"
     print(url, flush=True)
     if not a.no_browser:
         threading.Timer(1.0, webbrowser.open, [url]).start()
-    uvicorn.Server(server_config(create_app(token, a.port, services), a.port)).run()
+    f = _write_server_file(a.port, token, cli_token)
+    try:
+        uvicorn.Server(server_config(create_app(token, a.port, services, cli_token=cli_token), a.port)).run()
+    finally:
+        _remove_server_file(f)

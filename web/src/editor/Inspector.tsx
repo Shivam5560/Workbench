@@ -70,6 +70,7 @@ type Props = {
   linked?: string[] // linked folder names for this project
   onChange: (m: EdModel) => void
   onSelect: (key: string | null) => void
+  readPromptFile?: (path: string) => Promise<string> // a prompt_file's text, relative to the pipeline's folder
 }
 
 const EFFORT_LABEL: Record<Effort, string> = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High",
@@ -134,7 +135,23 @@ const KINDS: [Kind, string][] = [["agent", "Agent"], ["gate", "Gate"], ["check",
 const KIND_LABEL: Record<Kind, string> = { agent: "Agent step", gate: "Gate", check: "Check", action: "Action", input: "Input" }
 const no = (i: number) => String(i + 1).padStart(2, "0")
 
-export function Inspector({ model, selectedKey, agents, linked = [], onChange, onSelect }: Props) {
+// Instructions kept in their own file: shown, not edited here.
+function PromptFile({ path, read }: { path: string; read?: (path: string) => Promise<string> }) {
+  const [text, setText] = useState("")
+  useEffect(() => {
+    let live = true
+    setText("")
+    read?.(path).then((t) => live && setText(t), (e: Error) => live && setText(`Can't read ${path}: ${e.message}`))
+    return () => { live = false }
+  }, [path, read])
+  return (
+    <div className="fld"><label htmlFor="f-prompt">Instructions from {path}</label>
+      <textarea id="f-prompt" readOnly value={text} />
+      <span className="lb">Edit this file to change the instructions.</span></div>
+  )
+}
+
+export function Inspector({ model, selectedKey, agents, linked = [], onChange, onSelect, readPromptFile }: Props) {
   const i = model.nodes.findIndex((n) => n.key === selectedKey)
   if (i < 0) return (
     <section className="panel insp" aria-label="Station inspector">
@@ -146,6 +163,7 @@ export function Inspector({ model, selectedKey, agents, linked = [], onChange, o
   const set = (patch: Partial<typeof n>) => onChange(updateNode(model, n.key, patch))
   // a pair is two stations: offer it unless a gate is involved or the station before already has another partner
   const pairOf = prev && stages(model).find((g) => g.includes(prev))!
+  const inPair = stages(model).some((g) => g.length === 2 && g.includes(n)) // a check here can't send its output back
   const canPar = !!prev && n.kind !== "gate" && n.kind !== "input" && prev.kind !== "gate" && prev.kind !== "input" && (pairOf!.length === 1 || pairOf!.includes(n))
   return (
     <section className="panel insp" aria-label="Station inspector">
@@ -174,7 +192,8 @@ export function Inspector({ model, selectedKey, agents, linked = [], onChange, o
           <ModelFields key={n.key} agent={n.agent ?? model.agent} model={n.model ?? null} effort={n.effort ?? null} onChange={set} />
         )}
         {(n.kind === "agent" || n.kind === "action") && <SessionFields model={model} node={n} onChange={set} />}
-        {(n.kind === "agent" || n.kind === "action") && (
+        {(n.kind === "agent" || n.kind === "action") && n.promptFile && <PromptFile path={n.promptFile} read={readPromptFile} />}
+        {(n.kind === "agent" || n.kind === "action") && !n.promptFile && (
           <div className="fld"><label htmlFor="f-prompt">Instructions</label>
             <textarea id="f-prompt" value={n.prompt} onChange={(e) => set({ prompt: e.target.value })}
               placeholder="What should the agent do? A slash command like /code-review works too." /></div>
@@ -190,6 +209,21 @@ export function Inspector({ model, selectedKey, agents, linked = [], onChange, o
             <span className="lb">Passes when the command exits with 0.</span></div>
         )}
         {n.kind === "check" && <RunsOn key={"m" + n.key} machine={n.machine ?? null} onChange={(machine) => set({ machine })} />}
+        {n.kind === "check" && !inPair && (
+          <div className="fld"><label htmlFor="f-onfail">On fail, send to</label>
+            <select id="f-onfail" value={n.back ?? ""} onChange={(e) => set({ back: e.target.value || null })}>
+              <option value="">Nowhere (stop and ask me)</option>
+              {model.nodes.slice(0, i).map((o, j) => (o.kind === "agent" || o.kind === "action") &&
+                <option key={o.key} value={o.key}>{no(j)} {o.name}</option>)}
+            </select>
+            <span className="lb">That station gets the end of the command's output and works again; then the check runs again.</span></div>
+        )}
+        {n.kind === "check" && !inPair && n.back && (
+          <div className="fld"><label htmlFor="f-tries">Tries</label>
+            <input id="f-tries" type="number" min={1} max={10} value={n.tries ?? 3}
+              onChange={(e) => set({ tries: Math.min(10, Math.max(1, Math.round(+e.target.value) || 3)) })} />
+            <span className="lb">Runs of the check, the first one included, before it stops and asks you.</span></div>
+        )}
         {n.kind === "gate" && (
           <div className="fld"><label htmlFor="f-back">If you send it back, go to</label>
             <select id="f-back" value={n.back ?? ""} onChange={(e) => set({ back: e.target.value || null })}>
@@ -201,7 +235,7 @@ export function Inspector({ model, selectedKey, agents, linked = [], onChange, o
           <FieldsEditor fields={n.fields} onChange={(fields) => set({ fields })} taken={fieldIds(model, n.fields)} idPrefix="f-fields" />
         )}
         {canPar && (
-          <label className="check"><input type="checkbox" checked={n.par} onChange={(e) => set({ par: e.target.checked })} />
+          <label className="check"><input type="checkbox" checked={n.par} onChange={(e) => set({ par: e.target.checked, ...(n.kind === "check" && e.target.checked ? { back: null } : {}) })} />
             <span>Run at the same time as the station before<small>Both must finish before the line continues.</small></span></label>
         )}
         <button type="button" className="danger" disabled={model.nodes.length < 2}

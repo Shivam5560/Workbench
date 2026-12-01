@@ -78,6 +78,38 @@ Codex reports no dollars for a ChatGPT sign-in, so its figure is what the tokens
 - Claude Code questions (AskUserQuestion) show as Your turn cards and the answer reaches the agent. A message sent to a step while it is asking you something is held, not used to cancel the ask: it reaches the agent once you have answered (or you are told the step finished first). Codex and Copilot can't ask.
 - Claude Code steps can invoke plugin skills (checked live with `ponytail:ponytail-help`).
 
+## Fix loop: send a failed check back
+
+```yaml
+- id: run-tests
+  type: check
+  run: mvn -q test
+  on_fail: implement   # an earlier agent or action step
+  max_attempts: 3      # runs of the check, the first included; default 3, at most 10
+```
+
+When the check fails and it has tries left, the `on_fail` step runs again. It continues its own session, and its prompt ends with `The check "<run>" failed (exit N, try k of max). End of its output:` and the last 8,000 characters of the output. Every step from the `on_fail` step to the check runs again, so a gate between them asks again. The feed says `Run tests failed (try 1 of 3). Sent to Implement with its output.` When no tries are left, you get the usual retry or stop card; Retry gives the loop its full count again. A check that runs at the same time as another station can't use `on_fail`. Each try costs money; the run budget still applies.
+
+## Re-run from a step
+
+Open an ended run (done, failed or stopped), pick a station and press **Re-run from here**. You get a new run of the same pipeline, with the same start inputs, budget, title and branch. Steps before that station (before its whole group, if it runs at the same time as another) are carried: they count as done at no cost, and their sessions, outputs and input answers are copied. The new run uses the pipeline file as it is now, so to change a prompt, save the pipeline first. Files are not rolled back. A step before the chosen one that is new, or that didn't finish in the old run, refuses the re-run. The new run's header links to the run it came from.
+
+## Step outputs in prompts
+
+`{{ step-id.output }}` in a prompt (or a prompt file) puts in that step's result: an agent or action step's last message, or the end of a check's command output, up to 20,000 characters each. The step must come earlier, and not at the same time. Gates and input steps have no output; input values are already at the top of every prompt. After a send-back or a fix loop the latest output is used. A step with no output yet becomes `(step-id has no output)`.
+
+## Prompt files
+
+`prompt_file: prompts/review.md` on an agent or action step keeps its instructions in a file, relative to the pipeline file's folder and inside the project. A step takes `prompt` or `prompt_file`, not both. The file is read when the step runs. The editor shows it read-only; edit the file itself.
+
+## Start a run from the terminal
+
+    workbench run <pipeline> [project] [--input key=value ...] [--title T] [--branch B] [--budget USD] [--wait]
+
+Workbench must be running. `<pipeline>` is a name (`jira-to-mr`) from the project's pipelines folders, or a `.yaml` path; `project` defaults to this folder. Repeat `--input` for a list field. A `files` field takes local paths, and a `yesno` field takes yes or no. It prints the run's link. With `--wait` it prints each step as it finishes, and the link again when the run needs you. Exit codes: 0 done, 1 failed or stopped, 2 couldn't start.
+
+The server writes its address and two tokens to `~/.workbench/server.json`, readable only by you, and deletes it on exit. The CLI uses its own token, which the web page never sees; only that token may pass local file paths.
+
 ## Run slots
 
 One run per folder at a time, or one per branch when each branch has its own worktree under `~/.workbench/worktrees`. A second run for the same slot queues until the first finishes.

@@ -5,14 +5,15 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from workbench.engine.state import RunState, StepRunner
-from workbench.pipeline import Pipeline, Step, flat_steps, groups as groups_of
+from workbench.pipeline import Pipeline, Step, flat_steps, groups as groups_of, rework_range, DEFAULT_TRIES
 
 
 def config_for(run_id: int) -> dict:
     return {"configurable": {"thread_id": str(run_id)}}
 
 
-def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer):
+def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer, start: str | None = None):
+    """start: a re-run's first step; the graph begins at its whole group (the steps before it were carried)."""
     groups = groups_of(p)
     order = flat_steps(p)
     by_id = {s.id: s for s in order}
@@ -25,10 +26,29 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer):
             return {**update, "status": {**update.get("status", {}), s.id: "done"}}
         return run
 
+    def tries_left(s: Step, state: RunState) -> bool:
+        return bool(s.on_fail) and (state.get("tries") or {}).get(s.id, 0) < (s.max_attempts or DEFAULT_TRIES)
+
     def check_node(s: Step):
         async def run(state: RunState):
-            ok = await steps.check(s, state)
-            return {"status": {s.id: "done" if ok else "failed"}}
+            code, _ = await steps.check(s, state)
+            if code == 0:
+                return {"status": {s.id: "done"}, **({"fixing": None, "fix_from": None} if s.on_fail else {})}
+            update: dict = {"status": {s.id: "failed"}}
+            if s.on_fail:
+                n = (state.get("tries") or {}).get(s.id, 0) + 1
+                update["tries"] = {s.id: n}
+                if n < (s.max_attempts or DEFAULT_TRIES):
+                    update.update(fixing=s.on_fail, fix_from=s.id, fix_code=code)
+            return update
+        return run
+
+    def check_fix_node(s: Step):
+        # the check failed with tries left: its output goes back to the on_fail step, which runs again
+        async def run(state: RunState):
+            ids = rework_range(p, s.on_fail, s.id)
+            await steps.sent_to_fix(s, state, s.on_fail, state["tries"][s.id], ids)
+            return Command(update={"status": {x: "wait" for x in ids}}, goto=[x.id for x in group_of[s.on_fail]])
         return run
 
     def check_failed_node(s: Step):
@@ -36,8 +56,8 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer):
         # when LangGraph re-executes this node on resume.
         async def run(state: RunState):
             answer = interrupt({"kind": "check_failed", "step": s.id})
-            if answer == "retry":
-                return Command(goto=s.id)
+            if answer == "retry":  # the fix loop gets its full count of tries again
+                return Command(update={"tries": {s.id: 0}} if s.on_fail else {}, goto=s.id)
             if answer == "stop":
                 return Command(goto=END)
             raise ValueError(f"check {s.id!r}: resume must be 'retry' or 'stop', got {answer!r}")
@@ -51,15 +71,13 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer):
                 return Command(update={"status": {s.id: "done"}, "note": None}, goto=nxt)
             if decision == "send_back" and s.on_send_back:
                 # R4: a target inside a parallel group sends back to every branch, or the join never fires
-                back = group_of[s.on_send_back]
-                start = order.index(back[0])
                 return Command(
                     update={
                         "rework": state["rework"] + 1,
                         "note": answer.get("note"),
-                        "status": {x.id: "wait" for x in order[start:]},
+                        "status": {x: "wait" for x in rework_range(p, s.on_send_back)},
                     },
-                    goto=[x.id for x in back],
+                    goto=[x.id for x in group_of[s.on_send_back]],
                 )
             raise ValueError(f"gate {s.id!r}: bad decision {answer!r}")
         return run
@@ -76,7 +94,10 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer):
 
     g = StateGraph(RunState)
     joins: list[tuple[list[str], str]] = []  # added last: a join edge needs its target node to exist
-    for h in heads[0]:
+    first = next((k for k, grp in enumerate(groups) if start is None or any(s.id == start for s in grp)), None)
+    if first is None:  # a re-run whose start step was removed from the pipeline since
+        raise ValueError(f"Step {start} is not in the pipeline any more.")
+    for h in heads[first]:
         g.add_edge(START, h)
     for k, grp in enumerate(groups):
         nxt = heads[k + 1]
@@ -88,6 +109,8 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer):
             if s.type == "check":
                 g.add_node(s.id, check_node(s))
                 g.add_node(f"{s.id}__failed", check_failed_node(s))
+                if s.on_fail:
+                    g.add_node(f"{s.id}__fix", check_fix_node(s))
                 # in a group the join barrier needs a node of its own to wait on
                 ok = nxt if len(grp) == 1 else [f"{s.id}__ok"]
                 if len(grp) > 1:
@@ -95,7 +118,8 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer):
                     exits.append(ok[0])
                 g.add_conditional_edges(
                     s.id,
-                    lambda state, s=s, ok=ok: ok if state["status"][s.id] == "done" else f"{s.id}__failed",
+                    lambda state, s=s, ok=ok: ok if state["status"][s.id] == "done"
+                    else f"{s.id}__fix" if tries_left(s, state) else f"{s.id}__failed",
                 )
                 continue
             g.add_node(s.id, agent_node(s))

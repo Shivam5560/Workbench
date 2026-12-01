@@ -199,7 +199,7 @@ class CliProvider:
             self._cancelled.discard(key)  # also when a task cancel re-raised above
         acc.session = acc.session or self.session_from(acc, err)
         if cancelled:
-            return StepResult(False, acc.session, 0.0, 0, acc.summary[:500], error="cancelled")
+            return StepResult(False, acc.session, 0.0, 0, acc.summary, error="cancelled")
         ok = code == 0 and acc.error is None
         why = None if ok else acc.error or _tail(err) or f"{self.exe} exited with code {code}"
-        return StepResult(ok, acc.session, 0.0, 0, acc.summary[:500], why)
+        return StepResult(ok, acc.session, 0.0, 0, acc.summary, why)

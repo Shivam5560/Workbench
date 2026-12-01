@@ -26,7 +26,7 @@ from .linked import LinkedFolder, check_folder, linked_folders, saved, set_acces
 from .engine.runner import Runner
 from .inputs import InputError
 from .pipeline import (AGENT_DIRS, AGENT_LABELS, AgentName, Parallel, PipelineError, Step, field_json, list_pipelines,
-                       parse_pipeline_text, slugify_filename, station_numbers)
+                       load_pipeline, parse_pipeline_text, slugify_filename, station_numbers)
 from .slots import file_diff, plan_slot
 from .store import _ACTIVE, TRANSCRIPT_DAYS, Event, Store, retention_loop
 
@@ -103,6 +103,7 @@ _PICKING = threading.Lock()
 
 
 DEFAULT_BUDGET_USD = 5.0
+PROMPT_FILE_MAX = 64 * 1024  # bytes of a prompt_file the editor shows
 
 
 class StartRun(BaseModel):
@@ -111,6 +112,11 @@ class StartRun(BaseModel):
     branch: str | None = None
     budget_usd: float | None = Field(None, gt=0)  # None: the project's default run budget
     inputs: dict[str, Any] = {}
+    files_from_cli: bool = False  # `workbench run` vouches for its files inputs; honoured only with the CLI token
+
+
+class Rerun(BaseModel):
+    from_step: str
 
 
 class Answer(BaseModel):
@@ -161,7 +167,9 @@ def _step_json(s: Step) -> dict:
     return {"id": s.id, "name": s.name, "type": s.type, "agent": s.agent, "model": s.model, "effort": s.effort, "prompt": s.prompt, "run": s.run,
             "on_send_back": s.on_send_back, "stage": s.stage, "linked_folders": s.linked_folders,
             "fields": [field_json(f) for f in s.fields],
-            **{k: v for k, v in (("context", s.context), ("session", s.session), ("machine", s.machine)) if v}}
+            **{k: v for k, v in (("context", s.context), ("session", s.session), ("machine", s.machine),
+                                         ("prompt_file", s.prompt_file), ("on_fail", s.on_fail),
+                                         ("max_attempts", s.max_attempts)) if v}}
 
 
 def _err(status: int, message: str) -> JSONResponse:
@@ -190,7 +198,9 @@ def _rel(project: Path, f: Path) -> str:
     return f.relative_to(project).as_posix()
 
 
-def create_app(token: str, port: int, services: Services | None = None, static_dir: Path | None = None) -> FastAPI:
+def create_app(token: str, port: int, services: Services | None = None, static_dir: Path | None = None,
+               cli_token: str | None = None) -> FastAPI:
+    """cli_token: `workbench run`'s own token (from server.json, never given to the page). It may name local files."""
     svc = services or Services()
 
     @asynccontextmanager
@@ -219,7 +229,8 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
             supplied = request.headers.get("x-workbench-token", "")
             if not supplied and _SSE_ROUTE.fullmatch(request.url.path):
                 supplied = request.query_params.get("t", "")
-            if not secrets.compare_digest(supplied.encode(), token.encode()):
+            request.state.cli = bool(cli_token) and secrets.compare_digest(supplied.encode(), cli_token.encode())
+            if not request.state.cli and not secrets.compare_digest(supplied.encode(), token.encode()):
                 return _err(401, "bad token")
         return await call_next(request)
 
@@ -342,6 +353,20 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
                 "pipeline": {"name": p.name, "default": p.default, "agent": p.agent,
                              **({} if p.context == "full" else {"context": p.context}),
                              "inputs": [field_json(f) for f in p.inputs], "steps": steps}}
+
+    @app.get("/api/projects/{key}/pipelines/prompt-file")
+    def prompt_file_get(key: str, pipeline: str, path: str):
+        """A step's prompt_file, for the editor to show: inside the project, text, at most 64 KB."""
+        project = project_path(key)
+        f, _ = pipeline_file(project, pipeline)
+        target = (f.parent / path).resolve()
+        if not target.is_relative_to(project.resolve()):
+            raise HTTPException(400, f"{path} is outside the project")
+        try:
+            raw = target.read_bytes()[:PROMPT_FILE_MAX]
+        except OSError:
+            raise HTTPException(404, f"prompt_file not found: {path}") from None
+        return {"text": raw.decode("utf-8", errors="replace")}
 
     @app.put("/api/projects/{key}/pipelines")
     def pipeline_save(key: str, body: SavePipeline):
@@ -468,11 +493,19 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
     # ---- runs ----
 
     @app.post("/api/projects/{key}/runs")
-    async def start_run(key: str, body: StartRun):
+    async def start_run(key: str, body: StartRun, request: Request):
         project = project_path(key)
         f = (project / body.pipeline_file).resolve()
         if not f.is_relative_to(project.resolve()) or f.suffix != ".yaml" or not f.is_file():
             raise HTTPException(404, f"no such pipeline: {body.pipeline_file}")
+        if body.files_from_cli and request.state.cli:  # the person typed these paths in their own terminal
+            try:
+                kinds = {fld.id: fld.kind for fld in load_pipeline(f).inputs}
+            except PipelineError as e:
+                raise HTTPException(400, e.message) from e
+            for fid, v in body.inputs.items():
+                if kinds.get(fid) == "files" and isinstance(v, list):
+                    svc.runner.picked.update(str(Path(x).resolve()) for x in v if isinstance(x, str))
         try:
             rid = await svc.runner.start(project, _rel(project.resolve(), f), body.title, body.branch,
                                          body.budget_usd or budget_of(key), body.inputs)
@@ -550,6 +583,15 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
         run_row(run_id)
         try:
             rid = await svc.runner.run_again(run_id)
+        except _REFUSED as e:
+            raise HTTPException(409, getattr(e, "message", None) or str(e)) from e
+        return {"run_id": rid, "queue_position": svc.runner.locks.position(rid)}
+
+    @app.post("/api/runs/{run_id}/rerun")
+    async def rerun(run_id: int, body: Rerun):
+        run_row(run_id)
+        try:
+            rid = await svc.runner.rerun_from(run_id, body.from_step)
         except _REFUSED as e:
             raise HTTPException(409, getattr(e, "message", None) or str(e)) from e
         return {"run_id": rid, "queue_position": svc.runner.locks.position(rid)}

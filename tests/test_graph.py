@@ -25,7 +25,11 @@ class Rec:
     async def check(self, step, state):
         self.calls.append(step.id)
         results = self.checks.get(step.id)
-        return results.pop(0) if results else True
+        ok = results.pop(0) if results else True
+        return (0 if ok else 1), ""
+
+    async def sent_to_fix(self, step, state, target, attempt, ids):
+        pass
 
 
 def small(*steps) -> Pipeline:
@@ -154,10 +158,11 @@ async def test_state_has_no_transcript_text():
     await resume(g, {"decision": "approve"})
     out = await resume(g, {"decision": "approve"})
     assert "__interrupt__" not in out
-    assert set(out) == {"run_id", "status", "sessions", "rework", "note", "values"}
+    assert set(out) == {"run_id", "status", "sessions", "rework", "note", "values", "tries", "fixing", "fix_from",
+                        "fix_code"}
     for v in out.values():
         assert v is None or isinstance(v, (int, str)) or (
-            isinstance(v, dict) and all(isinstance(k, str) and isinstance(x, str) for k, x in v.items())
+            isinstance(v, dict) and all(isinstance(k, str) and isinstance(x, (str, int)) for k, x in v.items())
         )
 
 

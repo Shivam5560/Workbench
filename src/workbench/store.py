@@ -44,6 +44,8 @@ class RunRow:
     budget_usd: float
     branch: str | None
     inputs: dict = field(default_factory=dict)
+    from_run: int | None = None  # a re-run: the run it was started from, and the step it started at
+    from_step: str | None = None
 
 
 _SCHEMA = """
@@ -86,9 +88,11 @@ class Store:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(_SCHEMA)
-        if "inputs" not in {c["name"] for c in self._db.execute("PRAGMA table_info(runs)")}:
-            with self._db:
-                self._db.execute("ALTER TABLE runs ADD COLUMN inputs TEXT")
+        cols = {c["name"] for c in self._db.execute("PRAGMA table_info(runs)")}
+        for col, kind in (("inputs", "TEXT"), ("from_run", "INTEGER"), ("from_step", "TEXT")):
+            if col not in cols:
+                with self._db:
+                    self._db.execute(f"ALTER TABLE runs ADD COLUMN {col} {kind}")
 
     def _q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self._lock, self._db:
@@ -124,12 +128,14 @@ class Store:
         return sorted(out, key=lambda p: -p["last_opened"])
 
     def create_run(self, project: Path, pipeline_file: str, title: str, slot_key: str,
-                   branch: str | None, budget_usd: float) -> int:
+                   branch: str | None, budget_usd: float, from_run: int | None = None,
+                   from_step: str | None = None) -> int:
         with self._lock, self._db:
             cur = self._db.execute(
-                "INSERT INTO runs(project_path,pipeline_file,title,slot_key,status,started_at,budget_usd,branch)"
-                " VALUES(?,?,?,?,?,?,?,?)",
-                (str(Path(project).resolve()), pipeline_file, title, slot_key, "queued", time.time(), budget_usd, branch))
+                "INSERT INTO runs(project_path,pipeline_file,title,slot_key,status,started_at,budget_usd,branch,"
+                "from_run,from_step) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (str(Path(project).resolve()), pipeline_file, title, slot_key, "queued", time.time(), budget_usd, branch,
+                 from_run, from_step))
             return cur.lastrowid
 
     def set_inputs(self, run_id: int, values: dict) -> None:

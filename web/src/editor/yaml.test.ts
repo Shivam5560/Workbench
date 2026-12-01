@@ -112,3 +112,16 @@ test("model is written right after agent, only for agent and action steps", () =
   expect(toYaml(updateNode(m, "n1", { model: null }), "f.yaml").text).not.toContain("model:")
   expect(toYaml(updateNode(m, "n1", { kind: "check", run: "x" }), "f.yaml").text).not.toContain("model:")
 })
+
+test("keeps prompt_file, on_fail and max_attempts on save", () => {
+  const m = fromPipeline({ name: "P", default: false, agent: "claude-code", steps: [
+    { id: "a", name: "A", type: "agent", agent: null, prompt: null, prompt_file: "prompts/a.md", run: null, on_send_back: null, linked_folders: [] },
+    { id: "c", name: "C", type: "check", agent: null, prompt: null, run: "x", on_fail: "a", max_attempts: 5, on_send_back: null, linked_folders: [] },
+    { id: "d", name: "D", type: "check", agent: null, prompt: null, run: "y", on_fail: "a", max_attempts: 3, on_send_back: null, linked_folders: [] },
+  ] } as never)
+  const [a, c, d] = parse(toYaml(m, "f.yaml").text).steps
+  expect(a.prompt_file).toBe("prompts/a.md")
+  expect("prompt" in a).toBe(false)
+  expect([c.on_fail, c.max_attempts]).toEqual(["a", 5])
+  expect([d.on_fail, "max_attempts" in d]).toEqual(["a", false]) // 3 is the default
+})

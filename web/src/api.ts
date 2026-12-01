@@ -57,6 +57,9 @@ const pk = (key: string) => `/api/projects/${encodeURIComponent(key)}`
 export type PipelineFile = { file: string; yaml: string; etag: string; pipeline: PipelineJson }
 export const getPipelineFile = (key: string, path: string) =>
   api<PipelineFile>(`${pk(key)}/pipelines/file?path=${encodeURIComponent(path)}`)
+export const getPromptFile = (key: string, pipeline: string, path: string) =>
+  api<{ text: string }>(`${pk(key)}/pipelines/prompt-file?pipeline=${encodeURIComponent(pipeline)}&path=${encodeURIComponent(path)}`)
+    .then((r) => r.text)
 export const savePipeline = (key: string, body: { file: string | null; yaml: string; etag: string | null }) =>
   api<{ file: string; etag: string }>(`${pk(key)}/pipelines`, { method: "PUT", body: JSON.stringify(body) })
 export const getAgents = () => api<AgentInfo[]>("/api/agents")
@@ -96,6 +99,8 @@ export const getHome = () => api<HomeJson>("/api/home")
 export const getSettings = () => api<Settings>("/api/settings")
 export const putSettings = (body: Settings) => api<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(body) })
 export const resumeFrom = (runId: number) => api<unknown>(`/api/runs/${runId}/resume-from`, { method: "POST" })
+export const rerunFrom = (runId: number, stepId: string) =>
+  api<{ run_id: number; queue_position: number }>(`/api/runs/${runId}/rerun`, { method: "POST", body: JSON.stringify({ from_step: stepId }) })
 export const runAgain = (runId: number) => api<{ run_id: number; queue_position: number }>(`/api/runs/${runId}/again`, { method: "POST" })
 
 // Project settings (D12, D13): the default agent and linked folders, saved on this machine.
