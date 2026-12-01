@@ -1413,3 +1413,44 @@ async def test_output_in_prompt_is_redacted(runner, project, fake):
     rid = await runner.start(project, PIPE, "t", None)
     await until(lambda: status(runner, rid) == "done")
     assert "sk-ant-xyz123" not in fake.requests[0].prompt
+
+
+
+
+NO_TURN = StepResult(False, "fake-a", 0.0, 0, "", error="The agent did not run: the session ended before any turn.",
+                     no_turn=True)
+
+
+async def test_fix_loop_starts_fresh_when_session_cannot_continue(runner, project, fake):
+    write_pipeline(project, agent("a"), fixcheck(max_attempts=2))
+    real = fake.run_step
+    calls = []
+
+    async def run_step(req, on_event, ask):
+        calls.append(req)
+        if len(calls) == 2:  # the fix-loop rerun: continuing its session fails before any turn
+            fake.requests.append(req)
+            return NO_TURN
+        return await real(req, on_event, ask)
+    fake.run_step = run_step
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) in ("done", "failed"))
+    assert status(runner, rid) == "done"
+    assert [r.resume_session for r in calls] == [None, "fake-a", None]
+    assert "boom" in calls[2].prompt
+    lines = [t.get("text") for t in runner.store.transcript(rid, "a")]
+    assert "Couldn't continue its earlier session, so it starts a new one with the check's output." in lines
+
+
+async def test_continue_step_with_no_turn_still_fails(runner, project, fake):
+    write_pipeline(project, agent("a"), agent("b", session="continue"))
+    real = fake.run_step
+
+    async def run_step(req, on_event, ask):
+        if req.step_id == "b":
+            return NO_TURN
+        return await real(req, on_event, ask)
+    fake.run_step = run_step
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) in ("done", "failed"))
+    assert status(runner, rid) == "failed"

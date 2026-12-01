@@ -67,6 +67,7 @@ class StepResult:
     error: str | None = None
     usage: list[dict] = field(default_factory=list)  # rows by model and rate (workbench.usage)
     cumulative: bool = False  # `usage` covers the whole session so far; the engine takes this call's share
+    no_turn: bool = False  # the session ended before any turn (e.g. it could not be continued)
 
 
 OnEvent = Callable[[AgentEvent], Awaitable[None]]

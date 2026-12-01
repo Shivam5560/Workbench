@@ -280,3 +280,100 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 
 .node.ask .ic { stroke: var(--on-human); }
 .feed li.me.held .bub { border-style: dashed; opacity: .8; }
+.tx-sub { color: var(--ink-3); font-size: 13px; }
+
+/* Your turn across the whole lower row: decision | what you're deciding on | files */
+.low.turn-on { display: block; }
+.turnrow { display: grid; grid-template-columns: 400px minmax(0, 1fr) 320px; gap: 14px; height: 100%; min-height: 440px; }
+.turnrow > section[aria-label="Your turn"] { border-color: var(--human-dim); }
+.turnrow .phead h3, .turnrow .tlink { white-space: nowrap; }
+.turnrow .tsub { font-size: 12.5px; color: var(--ink-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turnrow .tlink { margin-left: auto; flex: none; }
+.treview { padding: 6px 22px 18px; font-size: 14.5px; line-height: 1.6; }
+.treview pre { font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; margin: 0; }
+/* questions and input forms need room: wider decision column, options as cards, buttons always in view */
+.turnrow.form { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 280px; }
+.turnrow .ask .acts { position: sticky; bottom: -18px; background: var(--panel); padding: 10px 0 18px; margin-bottom: -18px; }
+/* a question or permission: the card takes the middle; the agent's last message is a quote in it */
+.turnrow.solo, .turnrow.solo.form { grid-template-columns: minmax(0, 1fr) 300px; }
+.turnrow > section[aria-label="Your turn"] { display: flex; flex-direction: column; min-height: 0; }
+.turnbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+@container (max-width: 1180px) { /* decision beside what it's about; files below */
+  .turnrow, .turnrow.form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); height: auto; }
+  .turnrow.solo, .turnrow.solo.form { grid-template-columns: minmax(0, 1fr) 260px; }
+  .turnrow:not(.solo) > section[aria-label="Files changed"] { grid-column: 1 / -1; }
+}
+@container (max-width: 760px) {
+  .turnrow, .turnrow.form, .turnrow.solo, .turnrow.solo.form { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Claude Code questions: a stepper, one question at a time */
+.qask .qcard { display: grid; gap: 8px; margin: 0 0 4px; animation: qin .28s var(--ease); }
+@keyframes qin { from { opacity: 0; transform: translateX(12px); } }
+.qcard legend { display: flex; align-items: baseline; gap: 10px; width: 100%; margin-bottom: 8px; padding: 0; }
+.qcard legend .qhint { margin-left: auto; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.qcount { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.qhint { font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
+.qask .fopt { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 11px; align-items: start; padding: 11px 13px;
+  border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--panel); cursor: pointer; font-size: 14px;
+  font-weight: 500; color: var(--ink); transition: border-color .15s, background .15s; }
+.qask .fopt:hover { border-color: var(--ink-3); }
+.qask .fopt:has(input:checked) { border-color: var(--human); background: var(--human-tint); }
+.qask .fopt:has(input:focus-visible) { outline: 2px solid var(--human); outline-offset: 2px; }
+.qask .fopt input[type=radio], .qask .fopt input[type=checkbox] { margin: 3px 0 0; accent-color: var(--human); }
+.qask .fopt kbd { grid-column: 3; grid-row: 1; font-family: var(--mono); font-size: 11px; line-height: 18px; padding: 0 6px;
+  border: 1px solid var(--rule-2); border-radius: 5px; color: var(--ink-3); }
+.qask .fopt:has(input:checked) kbd { border-color: var(--human); color: var(--human-text); }
+.qask .fopt small { grid-column: 2 / 4; margin-top: 3px; font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--ink-2); }
+.qask .fopt.other { display: flex; align-items: center; gap: 10px; cursor: text; color: var(--ink-3); font-weight: 500; }
+.qask .fopt.other input { flex: 1; min-width: 0; height: 30px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; outline: none; }
+.qask .fopt.other:has(input:focus) { border-color: var(--human); }
+
+.qnav { position: sticky; bottom: -18px; z-index: 1; display: flex; align-items: center; gap: 8px; margin-top: 14px;
+  padding: 12px 0 16px; border-top: 1px solid var(--rule); background: var(--panel); }
+.qnav .gbtn { height: 40px; }
+.qnav .gbtn .i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.qnav .gbtn.ghost { border-color: transparent; background: transparent; color: var(--ink-3); }
+.qnav .gbtn.ghost:hover { color: var(--ink); background: var(--sunk); }
+.qnav .gbtn.p { min-width: 148px; justify-content: center; background: var(--human); border-color: var(--human); color: var(--on-human); }
+.qnav .gbtn.p:hover { background: var(--human); opacity: .9; }
+.qnav .qleft { margin-left: auto; font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.turn .ask p.qkeys { margin-top: 4px; }
+.qkeys kbd { font-family: var(--mono); font-size: 10.5px; padding: 0 5px; border: 1px solid var(--rule-2); border-radius: 4px; color: var(--ink-2); }
+@media (prefers-reduced-motion: reduce) { .qask .qcard { animation: none; } }
+.qask .fopt { row-gap: 0; }
+
+/* the question card: questions on the left, the current one's answers on the right */
+.qlist { list-style: none; margin: 16px 0 6px; padding: 0; display: grid; gap: 6px; counter-reset: q; }
+.qlist button { width: 100%; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; align-items: start; padding: 12px 14px;
+  border: 1px solid transparent; border-radius: var(--r-lg); background: transparent; color: var(--ink-2); font: inherit; text-align: left;
+  cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.qlist button:hover { background: var(--sunk); color: var(--ink); }
+.qlist button[aria-current="step"] { background: var(--human-tint); border-color: var(--human-dim); color: var(--ink); }
+.qlist button:focus-visible { outline: 2px solid var(--human); outline-offset: 2px; }
+.qlist i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11.5px; font-weight: 700;
+  background: var(--sunk); color: var(--ink-2); transition: background .2s, color .2s; }
+.qlist .i { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.qlist .ok i { background: var(--accent-tint); color: var(--accent-text); }
+.qlist button[aria-current="step"] i { background: var(--human); color: var(--on-human); }
+.qlist span { display: grid; gap: 3px; min-width: 0; }
+.qlist small { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.qlist b { font-size: 14.5px; font-weight: 600; line-height: 1.4; }
+.qlist em { font-style: normal; font-size: 12.5px; color: var(--accent-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qsingle { display: grid; gap: 8px; justify-items: start; margin: 16px 0 6px; }
+.qsingle p { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.4; color: var(--ink); }
+
+/* side by side once there's room: the card takes the middle of the Your turn row */
+.turnrow.solo .turn:has(.qask) { overflow: hidden; padding-bottom: 0; }
+.turnrow.solo .qask { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(250px, 5fr) minmax(0, 7fr); gap: 0 28px; animation: none; }
+.turnrow.solo .qside { min-height: 0; overflow-y: auto; padding: 0 2px 16px 0; }
+.turnrow.solo .qmain { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 4px 2px 0 28px; margin-left: -1px; border-left: 1px solid var(--rule); }
+.turnrow.solo .qmain .qcard { flex: 1 0 auto; align-content: start; }
+.turnrow.solo .qnav { bottom: 0; }
+@container (max-width: 900px) {
+  .turnrow.solo .turn:has(.qask) { overflow: auto; }
+  .turnrow.solo .qask { display: block; }
+  .turnrow.solo .qmain { padding: 0; border: 0; }
+}
+.turnrow .phead .live + .tlink { margin-left: 4px; }

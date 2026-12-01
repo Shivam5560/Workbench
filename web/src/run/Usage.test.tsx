@@ -33,8 +33,9 @@ test("it opens upwards near the bottom of the window", () => {
   expect(screen.getByRole("tooltip").style.bottom).toBe("40px")
 })
 
-test("rows add up by model and rate", () => {
+test("rows add up by model; rates stay only when they all agree", () => {
   const long = row({ rates: { input: 0.2, cached: 0.02, write: 0.25, output: 0.75 } })
+  expect(addRows([row()], [row()]).map(r => [r.input, r.rates])).toEqual([[16732, row().rates]])
   const got = addRows([row()], [row(), long])
-  expect(got.map(r => [r.input, r.output])).toEqual([[16732, 118], [8366, 59]])
+  expect(got.map(r => [r.input, r.output, r.rates])).toEqual([[25098, 177, null]])
 })

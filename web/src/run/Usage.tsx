@@ -6,13 +6,14 @@ export const KINDS = [["input", "Input"], ["cached", "Cached input"], ["write", 
 type Kind = (typeof KINDS)[number][0]
 export type UsageRow = Record<Kind, number> & { model: string; usd: number | null; rates: Record<Kind, number> | null }
 
-// adds up rows that share a model and rates (the server's workbench.usage.merge)
+// adds up rows of the same model; rates stay only when they all agree (the server's workbench.usage.merge)
 export function addRows(have: UsageRow[], more: UsageRow[]): UsageRow[] {
   const out = new Map<string, UsageRow>()
   for (const r of [...have, ...more]) {
-    const key = JSON.stringify([r.model, r.rates]), was = out.get(key)
-    out.set(key, !was ? r : { ...r, input: was.input + r.input, cached: was.cached + r.cached, write: was.write + r.write,
-      output: was.output + r.output, usd: was.usd === null || r.usd === null ? null : was.usd + r.usd })
+    const was = out.get(r.model)
+    out.set(r.model, !was ? r : { ...r, input: was.input + r.input, cached: was.cached + r.cached, write: was.write + r.write,
+      output: was.output + r.output, usd: was.usd === null || r.usd === null ? null : was.usd + r.usd,
+      rates: JSON.stringify(was.rates) === JSON.stringify(r.rates) ? r.rates : null })
   }
   return [...out.values()]
 }
@@ -42,7 +43,7 @@ export function Usage({ rows = [], label, children }: { rows?: UsageRow[]; label
           <div className="ubox">
             {rows.length === 0 ? <p>No token breakdown recorded yet.</p> : <>
               {rows.map(r => (
-                <table key={JSON.stringify([r.model, r.rates])}>
+                <table key={r.model}>
                   <caption><code>{r.model}</code></caption>
                   <thead><tr><th scope="col">Tokens</th><th scope="col">Count</th><th scope="col">Rate per 1M</th><th scope="col">Cost</th></tr></thead>
                   <tbody>{KINDS.map(([k, name]) => (

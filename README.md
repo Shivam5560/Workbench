@@ -49,6 +49,8 @@ Codex loads the same at every level. For Copilot only `lean` differs: no built-i
 
 Claude Code steps run with Claude Code's own system prompt.
 
+**Subagents.** A Claude Code step that starts background subagents (for example with a subagent-driven skill) waits for them: it ends only when none is still running and the agent's last turn is over. The station shows how many are running (`Working · 2:10 · 2 subagents`), and the feed says when each starts and ends. Background shells, such as a dev server, don't hold a step open. If the fix loop can't continue a step's earlier session, the step starts a new one with the check's output.
+
 ## Machines: run a check somewhere else
 
 A check station can run on another computer, to verify a build on Linux, a larger box or a CI-like host.
@@ -61,7 +63,7 @@ At run time Workbench copies the run's files (tracked and untracked-not-ignored;
 
 ## Cost and tokens
 
-Hover (or tab to) a run's or a step's cost or tokens to see them per model: input, cached input, cache write and output, each with its rate per 1M tokens. Tokens count all four. Providers don't cache output, so there is no cached output.
+Hover (or tab to) a run's or a step's cost or tokens to see them per model, one row per model: input, cached input, cache write and output, each with its rate per 1M tokens. A rate shows as "–" when calls of that model were billed at different rates (Claude's cache-write rate depends on how much was cached for 5 minutes or 1 hour). Tokens count all four. Providers don't cache output, so there is no cached output.
 
 | Agent | Tokens from | Cost from |
 | --- | --- | --- |
@@ -72,6 +74,8 @@ Hover (or tab to) a run's or a step's cost or tokens to see them per model: inpu
 Codex reports no dollars for a ChatGPT sign-in, so its figure is what the tokens cost at API list prices, not a bill. The rates are built in (`src/workbench/usage.py`, checked 2026-12-01). To change or add one, put `{"model-id": {"short": [input, cached, write, output], "long": [...]}}` in `~/.workbench/prices.json`; a model with no price shows its tokens and a note in the transcript, and costs nothing against the budget. The run budget counts all three agents; only Claude Code can be stopped mid-step, so Codex and Copilot are checked between steps. Figures recorded before this version are not recalculated.
 
 ## Run inputs and questions
+
+While the run waits for you, the lower row is one Your turn panel. For a gate or input step it shows your decision, what you're deciding on (the last message of the station it reviews) and the files it changed; a failed check shows the end of its output instead. For a question or a permission the card takes the middle too. Claude Code's questions are listed on the left (with your answer under each one you've answered; click one to go to it) and the current question's options and your own answer are on the right, with Previous and Next. Keys 1–9 pick, arrows move, and a single-choice pick moves on by itself. **Full transcript** shows the usual panels for that station. Once you answer, they come back.
 
 - `inputs:` in a pipeline adds fields to the Start form (`text`, `longtext`, `choice`, `multichoice`, `links`, `files`, `yesno`). A `type: input` step (with `fields:`) stops the run and asks for them in a Your turn card. Every value is listed at the top of later agent prompts.
 - Picked files are copied into `~/.workbench/runs/<id>/inputs`. Claude Code steps can only read them; Copilot can write there, and Codex reads them through its sandbox.

@@ -94,3 +94,13 @@ def test_copilot_rows_use_the_rates_copilot_billed(tmp_path):
     assert rows[0]["rates"] == {"input": 0.1, "cached": 0.01, "write": 0.0, "output": 0.5}
     assert round(rows[0]["usd"], 9) == 0.00489114  # Copilot's own totalNanoAiu for these counts, at $0.01 a credit
     assert copilot_usage(tmp_path / "missing.jsonl", 0) == []
+
+
+def test_merge_clubs_one_model_whatever_its_rates():
+    a = U.row("claude-opus-5-5", 10, 100, 5, 2, 0.10, (4, .2, 5, 20))
+    b = U.row("claude-opus-5-5", 20, 200, 5, 3, 0.20, (4, .2, 6.1, 20))
+    [m] = U.merge([a, b])
+    assert (m["input"], m["cached"], m["write"], m["output"]) == (30, 300, 10, 5)
+    assert m["usd"] == __import__('pytest').approx(0.30) and m["rates"] is None
+    [same] = U.merge([a, dict(a)])
+    assert same["rates"] == a["rates"]

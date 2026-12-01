@@ -4,9 +4,10 @@ import { getPipelines, rerunFrom, type PipelineInfo, type Project } from "../api
 import { RunGraph, type GraphLayout, type Overlay } from "../lineMap/RunGraph"
 import { PersonMark } from "../shell/Shell"
 import { KIND_SUB, type StationIn } from "../lineMap/layout"
-import { agentName, ENDED, fmtT, stepSecs, usd, type RunUI } from "./reducer"
+import { agentName, ENDED, fmtT, plural, stepSecs, usd, type RunUI } from "./reducer"
 import { StationCard } from "./StationCard"
 import { defaultStep, StepPanel } from "./StepPanel"
+import { TurnPanel } from "./TurnPanel"
 import { useRun } from "./useRun"
 import { firstAsk, waitingFor, YourTurn } from "./YourTurn"
 import "./run.css"
@@ -58,6 +59,7 @@ export function RunView({ runId, project, onYourTurn, onOpenRun }: Props) {
   const [pipe, setPipe] = useState<PipelineInfo | null>(null)
   const [mode, setMode] = useState<GraphLayout>("topology")
   const [overlay, setOverlay] = useState<Overlay>("none")
+  const [peek, setPeek] = useState<string | null>(null) // the ask you opened the transcript for
   const ended = !!state && ENDED.includes(state.run.status)
   const pending = !!state && state.pending.length > 0
 
@@ -92,7 +94,7 @@ export function RunView({ runId, project, onYourTurn, onOpenRun }: Props) {
   const stations: StationIn[] = steps.map(s => ({
     id: s.id, no: s.no, name: s.name, type: s.type, parallelGroup: s.parallel_group, backTo: s.on_send_back ?? s.on_fail ?? null, state: s.status, loopOn: state.reworking.includes(s.id),
     stage: s.stage ?? null, secs: stepSecs(s, t), cost: s.cost, tokens: s.tokens,
-    sub: s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t))
+    sub: s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t)) + (Object.keys(s.subagents ?? {}).length ? " · " + plural(Object.keys(s.subagents!).length, "subagent") : "")
       : s.status === "done" ? (s.type === "gate" ? "Approved" : fmtT(stepSecs(s, t))) : s.status === "failed" ? "Failed" : s.machine ? `On ${s.machine}` : KIND_SUB[s.type],
   }))
   const asked = ask0 && pickedDuring !== ask0.ask_id ? steps.find(s => s.id === ask0.step_id) : undefined
@@ -156,16 +158,22 @@ export function RunView({ runId, project, onYourTurn, onOpenRun }: Props) {
         {tipStep && hover && <StationCard step={tipStep} el={hover.el} now={t} asking={state.pending.find(a => a.step_id === tipStep.id)?.kind} />}
       </section>
 
-      <div className="low">
-        {step && <StepPanel state={state} step={step} now={t} send={send} followUp={followUp}
-          onRerun={onOpenRun && (id => rerunFrom(runId, id).then(r => onOpenRun(r.run_id)))}
-          turn={pending ? (
-            <section className="panel" aria-label="Your turn">
-              <div className="phead"><h3>Your turn</h3>
-                <span className="live" style={ask ? { color: "var(--signal-red-text)" } : undefined}>{waitingFor(ask, now)}</span></div>
-              <YourTurn state={state} onAnswer={answer} />
-            </section>) : undefined} />}
-      </div>
+      {(() => {
+        const turn = pending ? (
+          <section className="panel" aria-label="Your turn">
+            <div className="phead"><h3>Your turn</h3>
+              <span className="live" style={ask ? { color: "var(--signal-red-text)" } : undefined}>{waitingFor(ask, now)}</span></div>
+            <YourTurn state={state} onAnswer={answer} />
+          </section>) : undefined
+        // while the run waits for you, Your turn takes the whole row, unless you asked for the transcript
+        if (ask && peek !== ask.ask_id)
+          return <div className="low turn-on"><TurnPanel state={state} ask={ask} waiting={waitingFor(ask, now)} onTranscript={id => { setPeek(ask.ask_id); if (id) { setSel(id); setPickedDuring(ask.ask_id) } }}>
+            <YourTurn state={state} onAnswer={answer} /></TurnPanel></div>
+        return <div className="low">
+          {step && <StepPanel state={state} step={step} now={t} send={send} followUp={followUp}
+            onRerun={onOpenRun && (id => rerunFrom(runId, id).then(r => onOpenRun(r.run_id)))} turn={turn} />}
+        </div>
+      })()}
     </div>
   )
 }

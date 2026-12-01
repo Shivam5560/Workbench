@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from langgraph.types import interrupt
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from workbench.engine.runner import Runner
 
 BUDGET_RAISE_USD = 5.0
+FRESH_FIX = "Couldn't continue its earlier session, so it starts a new one with the check's output."
 OUTPUT_LIMIT = 20000  # characters of a step's output kept for later prompts
 FIX_TAIL = 8000  # characters of a failed check's output sent back to its on_fail step
 
@@ -68,7 +70,8 @@ class Steps:
             R._emit(run.id, "text", step.id,
                     {"text": f"Linked folder {name} is not set up in project settings, so this step runs without it."})
         resume = run.resume.pop(step.id, None)
-        if resume is None and state.get("fixing") == step.id:  # sent a failed check's output: it remembers its work
+        fixing = resume is None and state.get("fixing") == step.id
+        if fixing:  # sent a failed check's output: it remembers its work
             resume = state["sessions"].get(step.id) or run.sessions.get(step.id)
         if resume is None and step.session == "continue":
             resume = R.session_before(run, step)
@@ -79,6 +82,11 @@ class Steps:
         run.running.add(step.id)
         try:
             res = await R._provider(run, step.id).run_step(req, R._mirror(run, step.id), self._asker(run, step.id))
+            if fixing and resume and res.no_turn and not run.stopping:  # the old session can't go on: the note is enough
+                R._usage(run, step.id, res)
+                R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "text", "text": FRESH_FIX})
+                res = await R._provider(run, step.id).run_step(replace(req, resume_session=None), R._mirror(run, step.id),
+                                                               self._asker(run, step.id))
         finally:
             run.running.discard(step.id)
         if run.held.pop(step.id, None):  # the step ended right after your answer, before it could hear the message
