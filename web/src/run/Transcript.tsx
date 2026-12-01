@@ -68,7 +68,7 @@ const Check = memo(function Check({ t }: { t: TranscriptRec }) {
 const Entry = memo(function Entry({ r }: { r: TranscriptRec }) {
   if (r.kind === "prompt") {
     const long = (r.text ?? "").length > 600
-    return <div className="tx-you"><small>You</small>{long ? <Fold label="Prompt sent to the agent"><Markdown text={r.text ?? ""} /></Fold> : <Markdown text={r.text ?? ""} />}</div>
+    return <div className="tx-you"><small>{r.steer ? "You → agent" : "You"}</small>{long ? <Fold label="Prompt sent to the agent"><Markdown text={r.text ?? ""} /></Fold> : <Markdown text={r.text ?? ""} />}</div>
   }
   if (r.kind === "text") return <div className="tx-msg"><Markdown text={r.text ?? ""} /></div>
   return <Fold label="Thinking"><div className="tx-think">{r.text}</div></Fold>
@@ -110,28 +110,87 @@ function useRecords(runId: number, step: string, tick: number): TranscriptRec[] 
   return got?.key === key ? got.recs : null
 }
 
-export function Transcript({ runId, step, tick, running }: { runId: number; step: string; tick: number; running?: boolean }) {
+export type Sub = { id: string; task: string; name: string; done: boolean; model?: string }
+// "claude-opus-5-5-20261001" -> "opus-5-5"
+export const shortModel = (m?: string) => m?.replace(/^claude-/, "").replace(/-\d{8}$/, "")
+
+// The subagents a step started, from their own records: the Agent call's id names whose records are whose,
+// and the first reply says which model each runs on.
+export function subagents(recs: TranscriptRec[]): Sub[] {
+  const by = new Map<string, Sub>(), task = new Map<string, string>()
+  for (const r of recs) {
+    if (r.agent && r.model) { const s = by.get(r.agent); if (s && !s.model) s.model = r.model }
+    if (r.kind !== "subagent" || !r.id) continue
+    if (r.status === "started" && r.tool_use_id) {
+      task.set(r.id, r.tool_use_id)
+      by.set(r.tool_use_id, { id: r.tool_use_id, task: r.id, name: r.name || "Subagent", done: false })
+    } else {
+      const s = by.get(task.get(r.id) ?? "")
+      if (s) s.done = true
+    }
+  }
+  return [...by.values()]
+}
+
+type Props = {
+  runId: number; step: string; tick: number; running?: boolean
+  onTarget?: (s: Sub | null) => void // the running subagent you are looking at, if any: where messages go
+  onStop?: (task: string) => void
+}
+
+export function Transcript({ runId, step, tick, running, onTarget, onStop }: Props) {
   const recs = useRecords(runId, step, tick)
+  const [view, setView] = useState("main") // "main", "all" or a subagent's Agent call id
+  useEffect(() => setView("main"), [step])
+  const subs = recs ? subagents(recs) : [], picked = subs.find(s => s.id === view)
+  const target = running && picked && !picked.done ? picked : null
+  useEffect(() => { onTarget?.(target) }, [target?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const end = useRef<HTMLDivElement>(null)
-  const seen = useRef(0)
-  // follow the newest record, unless you have scrolled up to read
+  const atEnd = useRef(true)
+  // follow the newest record, unless you have scrolled up to read. Where you are is noted on scroll, before
+  // new records land: measured after, one long record would look like you had scrolled away.
+  const box = () => end.current?.closest(".dbody") as HTMLElement | null | undefined
+  useEffect(() => {
+    const b = box()
+    if (!b) return
+    const on = () => { atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 80 }
+    b.addEventListener("scroll", on, { passive: true })
+    return () => b.removeEventListener("scroll", on)
+  }, [recs === null]) // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
-    const box = end.current?.closest(".dbody"), first = seen.current === 0
-    seen.current = recs?.length ?? 0
-    if (box && (first || box.scrollHeight - box.scrollTop - box.clientHeight < 240)) box.scrollTop = box.scrollHeight
+    const b = box()
+    if (b && atEnd.current) b.scrollTop = b.scrollHeight
   }, [recs])
   if (!recs) return <p className="tx-empty">Loading…</p>
   if (!recs.length) return <p className="tx-empty">{running ? "Running. The output shows when the command ends." : "This step hasn't started yet."}</p>
   const results = new Map(recs.filter(r => r.kind === "tool_result").map(r => [r.tool_use_id, r]))
+  const names = new Map(subs.map(s => [s.id, s.name]))
+  const mainModel = shortModel(recs.find(r => !r.agent && r.model)?.model)
+  const shown = view === "all" ? recs : recs.filter(r => (r.agent ?? "main") === view)
+  const draw = (r: TranscriptRec, n: number) => {
+    if (r.kind === "prompt" || r.kind === "text" || r.kind === "thinking") return <Entry key={n} r={r} />
+    if (r.kind === "tool") return <Tool key={n} t={r} r={results.get(r.id)} />
+    if (r.kind === "check") return <Check key={n} t={r} />
+    if (r.kind === "subagent") return <div key={n} className="tx-msg tx-sub">{subagentText(r)}</div>
+    return null
+  }
   return (
     <div className="txlog">
-      {recs.map((r, n) => {
-        if (r.kind === "prompt" || r.kind === "text" || r.kind === "thinking") return <Entry key={n} r={r} />
-        if (r.kind === "tool") return <Tool key={n} t={r} r={results.get(r.id)} />
-        if (r.kind === "check") return <Check key={n} t={r} />
-        if (r.kind === "subagent") return <div key={n} className="tx-msg tx-sub">{subagentText(r)}</div>
-        return null
-      })}
+      {subs.length > 0 && <div className="tx-tabs" role="group" aria-label="Whose transcript">
+        <button type="button" aria-pressed={view === "main"} onClick={() => setView("main")}>
+          Main agent{mainModel && <em>{mainModel}</em>}</button>
+        {subs.map(s => <button key={s.id} type="button" aria-pressed={view === s.id} onClick={() => setView(s.id)} title={s.name}>
+          <i className={s.done ? "done" : "live"} aria-label={s.done ? "finished" : "running"} />{s.name}
+          {s.model && <em>{shortModel(s.model)}</em>}</button>)}
+        <button type="button" aria-pressed={view === "all"} onClick={() => setView("all")}>All</button>
+      </div>}
+      {target && onStop && <div className="tx-subbar">
+        <span>{target.name} is running. Messages below go to it through the main agent.</span>
+        <button type="button" className="gbtn" onClick={() => onStop(target.task)}>Stop subagent</button>
+      </div>}
+      {shown.map((r, n) => view === "all" && r.agent
+        ? <div key={n} className="tx-nested"><small>{names.get(r.agent) ?? "Subagent"}</small>{draw(r, n)}</div>
+        : draw(r, n))}
       <div ref={end} />
     </div>
   )

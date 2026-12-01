@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from langgraph.types import interrupt
 
-from workbench import machines
+from workbench import limits, machines
 from workbench.engine.state import RunState
 from workbench.inputs import inputs_dir, prompt_head
 from workbench.linked import LinkedFolder, fenced, linked_folders, set_access, step_folders
@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 
 BUDGET_RAISE_USD = 5.0
 FRESH_FIX = "Couldn't continue its earlier session, so it starts a new one with the check's output."
+LIMIT_SLACK_S = 60  # after a plan limit resets: how long to wait before carrying on by itself
+LIMIT_GO_ON = ("Your plan's usage limit stopped you part-way through this step. It is available again: "
+               "carry on from where you stopped and finish the step.")
 OUTPUT_LIMIT = 20000  # characters of a step's output kept for later prompts
 FIX_TAIL = 8000  # characters of a failed check's output sent back to its on_fail step
 
@@ -80,13 +83,27 @@ class Steps:
         req = StepRequest(run.id, step.id, prompt, run.cwd, folders, resume, row.budget_usd - row.cost_usd,
                           fenced(every, folders), step.model, step.effort, step.context or run.pipeline.context)
         run.running.add(step.id)
+        agent = step.agent or run.pipeline.agent
         try:
-            res = await R._provider(run, step.id).run_step(req, R._mirror(run, step.id), self._asker(run, step.id))
-            if fixing and resume and res.no_turn and not run.stopping:  # the old session can't go on: the note is enough
+            while True:
+                res = await R._provider(run, step.id).run_step(req, R._mirror(run, step.id), self._asker(run, step.id))
+                if fixing and resume and res.no_turn and not run.stopping:  # the old session can't go on: the note is enough
+                    R._usage(run, step.id, res)
+                    R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "text", "text": FRESH_FIX})
+                    res = await R._provider(run, step.id).run_step(replace(req, resume_session=None),
+                                                                   R._mirror(run, step.id), self._asker(run, step.id))
+                limit = None if res.ok or run.stopping else limits.hit(agent, res.error)
+                if limit is None:
+                    break
+                # a used-up plan limit pauses the run instead of failing it; the step carries on in its own session
                 R._usage(run, step.id, res)
-                R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "text", "text": FRESH_FIX})
-                res = await R._provider(run, step.id).run_step(replace(req, resume_session=None), R._mirror(run, step.id),
-                                                               self._asker(run, step.id))
+                if res.session_id:
+                    R._session(run, step.id, res.session_id)
+                await self._limit_pause(run, step.id, limit)
+                if run.stopping:
+                    raise asyncio.CancelledError()
+                if res.session_id or req.resume_session:
+                    req = replace(req, resume_session=res.session_id or req.resume_session, prompt=LIMIT_GO_ON)
         finally:
             run.running.discard(step.id)
         if run.held.pop(step.id, None):  # the step ended right after your answer, before it could hear the message
@@ -99,10 +116,26 @@ class Steps:
             raise asyncio.CancelledError()
         if not res.ok:
             R._step(run, step.id, "failed")
-            raise StepFailed(f"{step.id}: {res.error or 'failed'}")
+            raise StepFailed(f"{step.id}: {limits.explain(step.agent or run.pipeline.agent, res.error) or 'failed'}")
         self._output(run, step.id, res.summary)
         R._step(run, step.id, "done")
         return {"sessions": {step.id: res.session_id}} if res.session_id else {}
+
+    async def _limit_pause(self, run, step_id: str, limit: dict) -> None:
+        """Pauses the run until you resume it, or by itself a minute after the limit resets."""
+        R = self.runner
+        at = limit.get("resets_at")
+        auto = f" It carries on by itself at {time.strftime('%H:%M', time.localtime(at + LIMIT_SLACK_S))}." if at else ""
+        R._emit(run.id, "limit", step_id, {"message": limit["message"] + auto + " Or press Resume to try now.",
+                                           "resets_at": at})
+        R.store.append_transcript(run.id, step_id, {"ts": time.time(), "kind": "text", "text": limit["message"] + auto})
+        run.may_run.clear()
+        R._run_status(run.id, "paused")
+        try:
+            await asyncio.wait_for(run.may_run.wait(), max(at + LIMIT_SLACK_S - time.time(), 1) if at else None)
+        except asyncio.TimeoutError:
+            run.may_run.set()
+            R._refresh(run)
 
     def _output(self, run, step_id: str, text: str) -> None:
         e = self.runner._emit(run.id, "output", step_id, {"text": text[-OUTPUT_LIMIT:]})

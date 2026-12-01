@@ -65,7 +65,9 @@ export function useRun(runId: number) {
   return {
     state, error,
     answer: (askId: string, decision: string, note?: string, values?: Values) => call("/answer", { ask_id: askId, decision, note: note ?? null, values: values ?? null }),
-    send: (stepId: string, text: string) => call(step(stepId) + "/messages", { text }).catch(() => {}),
+    // to: a running subagent's name; the step's main agent forwards it
+    send: (stepId: string, text: string, to?: string) => call(step(stepId) + "/messages", { text, to: to ?? null }).catch(() => {}),
+    stopSub: (stepId: string, task: string) => call(`${step(stepId)}/subagents/${encodeURIComponent(task)}/stop`).catch(() => {}),
     followUp: async (stepId: string, text: string) => {
       conn.current.busy++
       conn.current.open() // a follow-up on an ended run streams its reply on a reopened connection

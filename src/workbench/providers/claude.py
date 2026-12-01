@@ -49,10 +49,11 @@ import difflib
 import json
 import os
 import re
+import time
 from dataclasses import replace
 from pathlib import Path
 
-from workbench import usage
+from workbench import limits, usage
 from workbench.linked import LinkedFolder, folder_of
 from workbench.pipeline import AgentName
 from workbench.providers.base import (
@@ -63,7 +64,7 @@ from workbench.settings_local import rule_for
 
 try:
     from claude_agent_sdk import (
-        AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, CLINotFoundError, HookMatcher, ResultMessage,
+        AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, CLINotFoundError, HookMatcher, RateLimitEvent, ResultMessage,
         SystemMessage, TaskNotificationMessage, TaskStartedMessage, TaskUpdatedMessage, TextBlock, ThinkingBlock,
         ToolResultBlock, ToolUseBlock, UserMessage,
     )
@@ -76,6 +77,7 @@ except ImportError as _e:  # SDK missing: import must not crash; available() rep
     CLINotFoundError = Exception  # type: ignore[assignment,misc]
 
 SUBAGENT_TYPES = ("local_agent", "local_workflow")  # the SDK's own choice (_internal/query.py DEFERRING_TASK_TYPES)
+LIVE_EVERY_S = 2.0  # the closest two live cost estimates for one step may be
 WAKE_WAIT_S = 5.0  # after a turn in which a subagent ended: how long the wake-up turn may take to start
 FOLLOW_UP_WAIT_S = 600.0  # Stop can't reach a follow-up, so it waits this long for a quiet subagent at most
 VERBS = {"Read": "Read", "Edit": "Edited", "MultiEdit": "Edited", "Write": "Created",
@@ -119,8 +121,50 @@ def _trim(v, n: int = 4000):
 
 
 def to_events(msg) -> list[AgentEvent]:
+    """A subagent's records carry "agent": the id of the Agent call that started it, so its transcript can be
+    shown apart from the main agent's."""
+    out = _events(msg)
+    parent = getattr(msg, "parent_tool_use_id", None)
+    for e in out:
+        if parent:
+            e.data["agent"] = parent
+        if isinstance(msg, AssistantMessage) and e.kind != "subagent":
+            e.data["model"] = msg.model
+    return out
+
+
+class LiveUsage:
+    """Tokens and an estimated cost while the step runs, from each API response's usage. Claude Code splits one
+    response into a message per block, all carrying its usage, so each response counts once, at its latest.
+    The step's real totals replace this when it ends; a model without list rates adds tokens but no dollars."""
+
+    def __init__(self):
+        self.seen: dict[str, tuple[int, float]] = {}
+        self.at = 0.0
+
+    def add(self, msg) -> dict | None:
+        """The running {tokens, usd} when it is time to show it again, else None."""
+        u = getattr(msg, "usage", None) if isinstance(msg, AssistantMessage) else None
+        if not u:
+            return None
+        cc = u.get("cache_creation") or {}
+        w1 = int(cc.get("ephemeral_1h_input_tokens") or 0)
+        counts = [int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens",
+                                               "cache_creation_input_tokens", "output_tokens")]
+        rates = usage.claude_rates(msg.model, counts[2] - w1, w1)
+        r = dict(zip(usage.KINDS, counts))
+        self.seen[msg.message_id or str(id(msg))] = (sum(counts), usage.cost(r, rates) if rates else 0.0)
+        now = time.monotonic()
+        if now - self.at < LIVE_EVERY_S:
+            return None
+        self.at = now
+        return {"tokens": sum(t for t, _ in self.seen.values()), "usd": sum(d for _, d in self.seen.values())}
+
+
+def _events(msg) -> list[AgentEvent]:
     if isinstance(msg, TaskStartedMessage):  # background shells (local_bash) can run forever: not tracked
-        return [AgentEvent("subagent", {"id": msg.task_id, "name": msg.description, "status": "started"})] \
+        return [AgentEvent("subagent", {"id": msg.task_id, "name": msg.description, "status": "started",
+                                        "tool_use_id": msg.tool_use_id})] \
             if msg.task_type in SUBAGENT_TYPES else []
     if isinstance(msg, (TaskNotificationMessage, TaskUpdatedMessage)):
         status = msg.status if isinstance(msg, TaskNotificationMessage) else (msg.patch or {}).get("status")
@@ -350,6 +394,7 @@ class ClaudeCodeProvider:
         self._clients: dict[tuple[int, str], ClaudeSDKClient] = {}
         self._steers: dict[tuple[int, str], int] = {}  # steers whose interrupted turn is still draining
         self._in_turn: set = set()  # keys whose agent is mid-turn (not idle, waiting for a subagent)
+        self._subs: dict[tuple[int, str], dict] = {}  # each step's running subagents, by task id
         self._cancelled: set[tuple[int, str]] = set()
 
     def available(self) -> tuple[bool, str]:
@@ -373,13 +418,15 @@ class ClaudeCodeProvider:
         return ClaudeAgentOptions(
             **level, system_prompt=dict(SYSTEM_PROMPT), cwd=cwd, can_use_tool=can_use_tool,
             add_dirs=list(add_dirs), resume=resume, max_budget_usd=budget, permission_mode="auto", model=model, effort=effort,
+            forward_subagent_text=True,
             hooks={"PreToolUse": [HookMatcher(hooks=hooks, on_failure="block")]})
 
     async def _drive(self, client, prompt: str, on_event: OnEvent, key, ceiling: float | None = None) -> StepResult:
         """Reads turns until the step is over. A turn's result is not the end after a steer (the interrupted turn
         ends in its own result) or while a background subagent it started still runs: its end wakes the agent
         for another turn. A subagent that ended during the last turn may still wake one, so wait briefly for it."""
-        session_id, summary, running, last, grace, waiting = None, "", {}, None, False, False
+        session_id, summary, last, grace, waiting, live = None, "", None, False, False, LiveUsage()
+        running = self._subs.setdefault(key, {})
         self._in_turn.add(key)
         await client.query(prompt)
         while True:
@@ -394,11 +441,15 @@ class ClaudeCodeProvider:
                     return StepResult(False, session_id, 0.0, 0, summary, error="cancelled")
                 grace = waiting = False
                 self._in_turn.add(key)
-                talked = talked or isinstance(msg, AssistantMessage)
+                talked = talked or (isinstance(msg, AssistantMessage) and not msg.parent_tool_use_id)
+                if isinstance(msg, RateLimitEvent):
+                    limits.note_claude(msg.rate_limit_info.raw)
+                if (est := live.add(msg)) is not None:
+                    await on_event(AgentEvent("live", est))
                 for e in to_events(msg):
                     if e.kind == "session":
                         session_id = e.data["session_id"]
-                    elif e.kind == "text":
+                    elif e.kind == "text" and not e.data.get("agent"):  # the step's summary is the main agent's
                         summary = e.data["text"]
                     elif e.kind == "subagent":
                         if e.data["status"] != "started" and e.data["id"] not in running:
@@ -442,6 +493,7 @@ class ClaudeCodeProvider:
         finally:
             self._clients.pop(key, None)
             self._steers.pop(key, None)
+            self._subs.pop(key, None)
             self._in_turn.discard(key)
             try:
                 await client.disconnect()
@@ -457,11 +509,19 @@ class ClaudeCodeProvider:
         client = self._clients.get(key)
         if client is None:
             return
-        if key in self._in_turn:  # an idle agent has no turn to interrupt, so no interrupted result will come
+        # an interrupt stops the subagents too, so while any runs the message only queues for the main agent.
+        # ponytail: the queued turn is caught by _drive's wait for the subagents (or its grace after one ends)
+        if key in self._in_turn and not self._subs.get(key):  # an idle agent has no turn to interrupt
             self._steers[key] = self._steers.get(key, 0) + 1
             await client.interrupt()
         await client.query(f"A message from the person running this pipeline: {text}\n"
                            "Take it into account and continue the step.")
+
+    async def stop_subagent(self, run_id: int, step_id: str, task_id: str) -> None:
+        client = self._clients.get((run_id, step_id))
+        if client is None or task_id not in self._subs.get((run_id, step_id), {}):
+            raise ValueError("that subagent is not running")
+        await client.stop_task(task_id)
 
     async def models(self) -> list[dict]:
         return await list_models()
@@ -480,6 +540,7 @@ class ClaudeCodeProvider:
         except Exception as e:
             return StepResult(False, session_id, 0.0, 0, "", error=str(e))
         finally:
+            self._subs.pop(("follow-up", session_id), None)
             try:
                 await client.disconnect()
             except Exception:

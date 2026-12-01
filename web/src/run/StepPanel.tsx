@@ -3,7 +3,7 @@ import { MessageBox } from "./Composer"
 import { Diff } from "./Feed"
 import { DiffView, FileRow } from "./FileDiff"
 import { Usage, fmtTokens } from "./Usage"
-import { Transcript } from "./Transcript"
+import { Transcript, type Sub } from "./Transcript"
 import { agentName, ENDED, fmtT, stepSecs, usd, type RunUI, type Step } from "./reducer"
 
 const KIND = { agent: "Agent step", gate: "Gate", check: "Check", action: "Action", input: "Input step" }
@@ -50,14 +50,16 @@ export function defaultStep(s: RunUI): Step | undefined {
 
 type Props = {
   state: RunUI; step: Step; now: number
-  send: (id: string, text: string) => void; followUp: (id: string, text: string) => void
+  send: (id: string, text: string, to?: string) => void; followUp: (id: string, text: string) => void
   turn?: ReactNode // the Your turn panel; shown on the right only while something waits for you
   onRerun?: (stepId: string) => Promise<void> // start a new run from this station (an ended run only)
+  stopSub?: (stepId: string, task: string) => void
 }
 
 // The run view's lower row for the station picked on the graph: its details, its transcript, then
 // Your turn when the run needs you, else the files it changed and its instructions.
-export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun }: Props) {
+export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun, stopSub }: Props) {
+  const [target, setTarget] = useState<Sub | null>(null) // a running subagent picked in the transcript
   const [tab, setTab] = useState<"files" | "prompt">("files")
   const [rerunErr, setRerunErr] = useState("")
   useEffect(() => { setRerunErr("") }, [s.id])
@@ -77,8 +79,9 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun }
     : live && !steerable ? `${agentName(s.agent)} can't take messages during a step. Ask it a follow-up when it finishes.`
     : !can ? "Resume the run to send messages."
     : s.status === "done" ? `Ask ${s.name} a follow-up. Its session is resumed; the run doesn't change.`
+    : target ? `Message ${target.name}. The main agent forwards it.`
     : `Message ${agentName(s.agent)} in ${s.name}`
-  const secs = stepSecs(s, now), subs = Object.values(s.subagents ?? {})
+  const secs = stepSecs(s, now), subs = Object.values(s.subagents ?? {}), c = s.carried
   return <>
     <section className="panel sdet" aria-label="Step details">
       <div className="dhead">
@@ -97,11 +100,19 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun }
         {s.type === "check" && s.prompt && <><dt>Runs</dt><dd><code>{s.prompt}</code></dd></>}
         {s.type === "check" && <><dt>Machine</dt><dd>{s.machine ?? "This computer"}</dd></>}
         {!gate && <>
-          <dt>Time</dt><dd className="num">{secs ? fmtT(secs) : "–"}</dd>
-          <dt>Cost</dt><dd className="num">{s.cost || s.tokens
-            ? <Usage label={`Cost breakdown of ${s.name}`} rows={s.usage}>{s.cost ? usd(s.cost) : "–"}</Usage> : "–"}</dd>
-          <dt>Tokens</dt><dd className="num">{s.tokens
-            ? <Usage label={`Token breakdown of ${s.name}`} rows={s.usage}>{fmtTokens(s.tokens)}</Usage> : "–"}</dd>
+          {c ? <>
+            <dt>Time</dt><dd className="num">{c.secs ? fmtT(c.secs) : "–"} <small>in run {s.carried_from}</small></dd>
+            <dt>Cost</dt><dd className="num">{c.usd
+              ? <Usage label={`Cost breakdown of ${s.name} in run ${s.carried_from}`} rows={c.models}>{usd(c.usd)}</Usage> : "–"} <small>not counted again</small></dd>
+            <dt>Tokens</dt><dd className="num">{c.tokens
+              ? <Usage label={`Token breakdown of ${s.name} in run ${s.carried_from}`} rows={c.models}>{fmtTokens(c.tokens)}</Usage> : "–"}</dd>
+          </> : <>
+            <dt>Time</dt><dd className="num">{secs ? fmtT(secs) : "–"}</dd>
+            <dt>Cost</dt><dd className="num">{s.cost || s.tokens
+              ? <Usage label={`Cost breakdown of ${s.name}`} rows={s.usage}>{s.cost ? usd(s.cost) : "–"}</Usage> : "–"}</dd>
+            <dt>Tokens</dt><dd className="num">{s.tokens
+              ? <Usage label={`Token breakdown of ${s.name}`} rows={s.usage}>{fmtTokens(s.tokens)}</Usage> : "–"}</dd>
+          </>}
           <dt>Files changed</dt><dd className="num">{files.length || "–"}</dd>
           {subs.length > 0 && <><dt>Subagents running</dt><dd>{subs.map(n => <div key={n}>{n}</div>)}</dd></>}
         </>}
@@ -112,7 +123,7 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun }
         </>}
       </dl>
       {talks && <p className="dctx">{loads(s.agent, s.context)}. {s.session === "continue" ? "Continues the earlier session of this agent." : "Runs in its own session."}</p>}
-      {s.carried_from && <p className="dctx">Carried from run {s.carried_from}. It didn't run again.</p>}
+      {s.carried_from && <p className="dctx">Carried from run {s.carried_from}. It didn't run again: its transcript and figures are from that run.</p>}
       {onRerun && ENDED.includes(state.run.status) && <div className="dctx">
         <button type="button" className="gbtn" onClick={rerun}>Re-run from here</button>
         {rerunErr && <p role="alert">{rerunErr}</p>}
@@ -128,16 +139,17 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun }
         <div className="dbody"><DiffView runId={state.run.id} path={openFile} tick={items.length} /></div>
       </section>
     ) : <section className="panel" aria-label="Transcript">
-      <div className="phead"><h3>{live ? "Live transcript" : "Transcript"} · {s.no} {s.name}</h3></div>
+      <div className="phead"><h3>{live ? "Live transcript" : "Transcript"} · {s.no} {s.name}{s.carried_from ? ` · from run ${s.carried_from}` : ""}</h3></div>
       <div className="dbody">
         {gate
           ? <div className="gaterec"><div><span>Audit</span>Every decision and note is kept in the run's audit log.</div></div>
-          : <Transcript runId={state.run.id} step={s.id} tick={items.length} running={s.status === "run"} />}
+          : <Transcript runId={s.carried_from ?? state.run.id} step={s.id} tick={items.length} running={s.status === "run"}
+              onTarget={setTarget} onStop={stopSub && (task => stopSub(s.id, task))} />}
       </div>
       {talks && (
         <MessageBox key={s.id} enabled={can} placeholder={placeholder} label="Message to this step"
           hint={s.status === "done" ? "Follow-ups are kept in the audit log" : "Enter to send"}
-          onSend={t => (s.status === "done" ? followUp : send)(s.id, t)} />
+          onSend={t => (s.status === "done" ? followUp(s.id, t) : send(s.id, t, target?.name))} />
       )}
     </section>}
 
@@ -152,7 +164,8 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun }
           {tab === "files" ? (
             files.length ? <ul className="files">{files.map(([p, c]) => <FileRow key={p} path={p} counts={c} open={openFile === p}
                 onOpen={() => setOpenFile(openFile === p ? null : p)} />)}</ul>
-              : <p className="dnone">{gate ? "Gates and inputs don't change files." : "No files changed yet."}</p>
+              : <p className="dnone">{gate ? "Gates and inputs don't change files."
+                : s.carried_from ? `Its changes were made in run ${s.carried_from}. The transcript shows each edit.` : "No files changed yet."}</p>
           ) : s.prompt
             ? <div className="prompt"><h5>Instructions from {state.run.pipeline_file.split("/").pop()}</h5>{s.prompt}</div>
             : <p className="dnone">{gate ? "A gate has no instructions: you decide." : "No instructions."}</p>}

@@ -47,7 +47,7 @@ def test_tool_verbs_and_targets():
 
 def test_text_and_thinking_map():
     evs = to_events(assistant(TextBlock(text="hi"), ThinkingBlock(thinking="hmm", signature="s")))
-    assert [(e.kind, e.data) for e in evs] == [("text", {"text": "hi"}), ("thinking", {"text": "hmm"})]
+    assert [(e.kind, e.data) for e in evs] == [("text", {"text": "hi", "model": "m"}), ("thinking", {"text": "hmm", "model": "m"})]
 
 
 def test_init_system_message_maps_to_session():
@@ -604,3 +604,21 @@ async def test_untracked_or_repeated_ends_emit_nothing(monkeypatch):
         [finished("t1"), killed, assistant(TextBlock(text="ok")), result()],
     ])
     assert subs == ["started", "waiting", "completed"] and len(log) == 2
+
+
+def test_subagent_records_name_the_agent_call_that_started_them():
+    sub = AssistantMessage(content=[TextBlock("from the subagent")], model="m", parent_tool_use_id="toolu_1")
+    assert to_events(sub)[0].data["agent"] == "toolu_1"
+    assert "agent" not in to_events(assistant(TextBlock("main")))[0].data
+
+
+def test_live_usage_counts_each_response_once_at_its_latest():
+    from workbench.providers.claude import LiveUsage
+    lu = LiveUsage()
+    u = lambda out: {"input_tokens": 1000, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "output_tokens": out}
+    m = lambda mid, out: AssistantMessage(content=[], model="claude-sonnet-5-5", message_id=mid, usage=u(out))
+    assert lu.add(m("a", 10)) == {"tokens": 1010, "usd": pytest.approx((1000 * 2 + 10 * 10) / 1e6)}
+    assert lu.add(m("a", 50)) is None  # too soon to show again, but counted
+    lu.at = 0
+    got = lu.add(m("b", 0))
+    assert got["tokens"] == 1050 + 1000  # "a" once, at 50 output tokens

@@ -94,3 +94,21 @@ svg.person circle, svg.person path { fill: var(--on-human); }
   .main button { min-height: 34px; }
   .toast { left: 12px; right: 12px; top: 64px; width: auto; max-width: none; }
 }
+
+/* plan limits: the agents in view, under the nav; the rail has no room for them */
+.limits { margin-top: auto; padding: 8px 10px 4px; border-top: 1px solid var(--rule); }
+.limits + .nav.fold { margin-top: 4px; }
+.limits .grp { padding-left: 0; padding-right: 0; }
+.lim-agent { display: grid; gap: 8px; padding: 2px 0 10px; }
+.lim-agent h6 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.lim { display: grid; gap: 4px; }
+.lim > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--ink-3); }
+.lim b { color: var(--ink); font-size: 12.5px; font-weight: 600; }
+.lim small, .lim-none { font-size: 11.5px; color: var(--ink-3); }
+.lim .meter { display: block; width: auto; margin: 0; height: 4px; border-radius: 2px; background: var(--sunk); overflow: hidden; }
+.lim .meter i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform .6s var(--ease); }
+.lim.warn .meter i { background: var(--accent-text); }
+.lim.full b, .lim.full small { color: var(--danger-text); }
+.lim.full .meter i { background: var(--danger); }
+.app.rail .limits { display: none; }
+@media (prefers-reduced-motion: reduce) { .lim .meter i { transition: none; } }

@@ -74,13 +74,13 @@ export function ShellFoot({ conn, agents, agent = "claude-code" }: { conn: Conn;
   </>
 }
 
-type Props = { lines: Line[]; current: Place; onNavigate: (to: Place) => void; foot?: ReactNode; children?: ReactNode }
+type Props = { lines: Line[]; current: Place; onNavigate: (to: Place) => void; foot?: ReactNode; limits?: ReactNode; children?: ReactNode }
 
 // The sidebar folds to its icon rail; the choice is kept per browser (a convenience, so storage may fail).
 const RAIL_KEY = "wb.sidebar"
 const savedRail = () => { try { return localStorage.getItem(RAIL_KEY) === "rail" } catch { return false } }
 
-export function Shell({ lines, current, onNavigate, foot, children }: Props) {
+export function Shell({ lines, current, onNavigate, foot, limits, children }: Props) {
   const project = lines.find(l => l.key === current.key)
   const needYou = lines.filter(l => l.yourTurn).length
   const [rail, setRail] = useState(savedRail)
@@ -145,6 +145,7 @@ export function Shell({ lines, current, onNavigate, foot, children }: Props) {
               )
             })}
           </>}
+          {limits}
           <button className="nav fold" type="button" aria-expanded={!rail} aria-label={rail ? "Expand sidebar" : "Collapse sidebar"}
             title={rail ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"} onClick={() => fold(!rail)}>
             <Icon name="panel" /><span>Collapse sidebar</span><kbd>Ctrl B</kbd>

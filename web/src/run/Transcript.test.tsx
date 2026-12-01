@@ -62,3 +62,34 @@ test("a check shows where it ran, its exit code and the end of its output", asyn
   fireEvent.click(screen.getByRole("button", { name: "Show 16 earlier lines" }))
   expect(screen.getByText(/line 30/).textContent).toContain("line 1\n")
 })
+
+test("subagent records show under their own tab, the main agent's by default", async () => {
+  await show([
+    { kind: "text", text: "main says" },
+    { kind: "subagent", id: "k1", tool_use_id: "a1", name: "Scan repo", status: "started" },
+    { kind: "text", text: "sub says", agent: "a1" },
+  ])
+  expect(screen.queryByText("sub says")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: /Scan repo/ }))
+  expect(screen.getByText("sub says")).toBeTruthy()
+  expect(screen.queryByText("main says")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "All" }))
+  expect(screen.getByText("main says")).toBeTruthy()
+  expect(document.querySelector(".tx-nested")!.textContent).toContain("Scan repo")
+})
+
+test("tabs name each agent's model; a running subagent can be stopped and messaged", async () => {
+  const onStop = vi.fn(), onTarget = vi.fn()
+  recs.list = [
+    { kind: "text", text: "main", model: "claude-sonnet-5-5" },
+    { kind: "subagent", id: "k1", tool_use_id: "a1", name: "Task 1", status: "started" },
+    { kind: "text", text: "sub", agent: "a1", model: "claude-opus-5-5-20261001" },
+  ]
+  render(<Transcript runId={1} step="a" tick={0} running onStop={onStop} onTarget={onTarget} />)
+  await waitFor(() => expect(screen.getByText("sonnet-5-5")).toBeTruthy())
+  expect(screen.getByText("opus-5-5")).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: /Task 1/ }))
+  expect(onTarget).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Task 1", task: "k1" }))
+  fireEvent.click(screen.getByRole("button", { name: "Stop subagent" }))
+  expect(onStop).toHaveBeenCalledWith("k1")
+})

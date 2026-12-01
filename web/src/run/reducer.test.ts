@@ -128,3 +128,20 @@ test("a subagent started by a follow-up on a done step is not listed as running"
   s = applyEvent(s, ev(2, "subagent", "implement", { id: "t1", name: "A", status: "started" }, "agent"))
   expect(s.steps[0].subagents ?? {}).toEqual({})
 })
+
+test("live estimates count at once and the step's real usage replaces them", () => {
+  const cost = (s: typeof initial) => [s.run.cost_usd, s.steps.find(x => x.id === "implement")!.cost]
+  const [run0, step0] = cost(initial)
+  let s = applyEvent(initial, ev(1, "live", "implement", { usd: 0.1, tokens: 500 }))
+  s = applyEvent(s, ev(2, "live", "implement", { usd: 0.3, tokens: 900 }))
+  expect(cost(s)[0]).toBeCloseTo(run0 + 0.3)
+  expect(cost(s)[1]).toBeCloseTo(step0 + 0.3)
+  s = applyEvent(s, ev(3, "usage", "implement", { usd: 0.25, tokens: 1200 }))
+  expect(cost(s).map(v => +v.toFixed(6))).toEqual([+(run0 + 0.25).toFixed(6), +(step0 + 0.25).toFixed(6)])
+  expect(s.steps.find(x => x.id === "implement")!.live).toBeUndefined()
+})
+
+test("a used-up plan limit shows in the feed", () => {
+  const s = applyEvent(initial, ev(1, "limit", "implement", { message: "Claude Code's 5-hour limit is used up.", resets_at: 1 }))
+  expect(s.feed.at(-1)).toMatchObject({ kind: "ms", ok: false, text: "Claude Code's 5-hour limit is used up." })
+})

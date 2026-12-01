@@ -177,16 +177,33 @@ class Runner:
             Path(x).unlink(missing_ok=True)
         return {f.id: copied.get(f.id) for f in step.fields}  # None = cleared; replaces the old value
 
-    async def message(self, run_id: int, step_id: str, text: str) -> None:
+    async def message(self, run_id: int, step_id: str, text: str, to: str | None = None) -> None:
+        """`to`: a running subagent's name. Nothing can write to a subagent directly, so the main agent is asked
+        to forward it with SendMessage."""
         r = self._runs.get(run_id)
         if r is None or step_id not in r.running:
             raise ValueError("step is not running")
+        self.store.append_transcript(run_id, step_id, {"ts": time.time(), "kind": "prompt", "text": text, "steer": True,
+                                                       **({"to": to} if to else {})})
+        shown = {"text": text, **({"to": to} if to else {})}
+        if to:
+            text = (f'For your running subagent "{to}": {text}\n'
+                    "Forward this to it with SendMessage if you can; otherwise act on it once it finishes.")
         if self._asking(r, step_id):  # never cancel a question or permission you have not answered: hold the message
             r.held.setdefault(step_id, []).append(text)
-            self._emit(run_id, "message", step_id, {"text": text, "held": True}, "you")
+            self._emit(run_id, "message", step_id, {**shown, "held": True}, "you")
             return
-        self._emit(run_id, "message", step_id, {"text": text}, "you")
+        self._emit(run_id, "message", step_id, shown, "you")
         await self._provider(r, step_id).steer(run_id, step_id, text)
+
+    async def stop_subagent(self, run_id: int, step_id: str, task_id: str) -> None:
+        r = self._runs.get(run_id)
+        if r is None or step_id not in r.running:
+            raise ValueError("step is not running")
+        stop = getattr(self._provider(r, step_id), "stop_subagent", None)
+        if stop is None:
+            raise ValueError("this agent has no subagents to stop")
+        await stop(run_id, step_id, task_id)
 
     def _asking(self, r: _Run, step_id: str) -> bool:
         return any(a["kind"] in LIVE_KINDS and a["step_id"] == step_id for a in self.asks.pending(r.id))
@@ -221,6 +238,7 @@ class Runner:
         if any(r.sessions.get(s) == sid for s in r.running):
             raise ValueError("A later step is using this session right now. Ask when it finishes.")
         self._emit(run_id, "message", step_id, {"text": text}, "you")
+        self.store.append_transcript(run_id, step_id, {"ts": time.time(), "kind": "prompt", "text": text, "steer": True})
         step = next(s for s in flat_steps(r.pipeline) if s.id == step_id)
         res = await self._provider(r, step_id).follow_up(sid, r.cwd, text, self._mirror(r, step_id),
                                                          fenced(linked_folders(self.store, r.project), []),
@@ -333,11 +351,20 @@ class Runner:
     def _carry(self, rid: int, src: int, carried: list) -> None:
         """Copy each carried step's state into the new run as events: done, its session, output and input values."""
         last: dict[tuple[str, str], dict] = {}
+        spent: dict[str, dict] = {}  # what each step cost in the run it ran in: shown, not added to this run
         for e in self.store.events(src):
             if e.kind in ("session", "output", "input") and e.step_id:
                 last[(e.kind, e.step_id)] = e.data
+            elif e.kind == "usage" and e.step_id:
+                x = spent.setdefault(e.step_id, {"usd": 0.0, "tokens": 0, "models": []})
+                x["usd"] += e.data["usd"]
+                x["tokens"] += e.data["tokens"]
+                x["models"] = usage.merge(x["models"] + e.data.get("models", []))
+        f = self.fold(src)
         for s in carried:
-            self._emit(rid, "step_status", s.id, {"status": "done", "carried_from": src})
+            was = {**spent.get(s.id, {"usd": 0.0, "tokens": 0, "models": []}),
+                   "secs": round(f.end[s.id] - f.start[s.id]) if s.id in f.start and s.id in f.end else 0}
+            self._emit(rid, "step_status", s.id, {"status": "done", "carried_from": src, "carried": was})
             for kind in ("session", "output", "input"):
                 if (kind, s.id) in last:
                     self._emit(rid, kind, s.id, last[(kind, s.id)])
@@ -718,8 +745,11 @@ class Runner:
         async def on_event(ev: AgentEvent) -> None:
             if ev.kind == "session":
                 return self._session(r, step_id, ev.data["session_id"])
+            if ev.kind == "live":  # a running estimate: the step's usage event replaces it
+                return self._emit(r.id, "live", step_id, ev.data)
             self.store.append_transcript(r.id, step_id, {"ts": time.time(), "kind": ev.kind, **ev.data})
-            if ev.kind != "tool_result":  # results live in the transcript only
+            # results, and what a subagent says or thinks, live in the transcript only
+            if ev.kind != "tool_result" and not (ev.data.get("agent") and ev.kind in ("text", "thinking")):
                 self._emit(r.id, ev.kind, step_id, ev.data, "agent")
             if r.held.get(step_id) and not self._asking(r, step_id):
                 self._release_held(r, step_id)
