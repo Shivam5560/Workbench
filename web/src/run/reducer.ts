@@ -18,7 +18,9 @@ export type SnapStep = {
 }
 export type AskKind = "permission" | "folder" | "gate" | "check_failed" | "budget" | "question" | "input"
 export type Ask = { ask_id: string; kind: AskKind; step_id: string; payload: Record<string, any>; at: number }
-export type Snapshot = { run: RunRow; steps: SnapStep[]; pending: unknown[]; queue_position: number }
+// earlier: what the runs this one was re-run or iterated from spent, all the way back
+export type Earlier = { runs: number; usd: number; tokens: number }
+export type Snapshot = { run: RunRow; steps: SnapStep[]; pending: unknown[]; queue_position: number; earlier?: Earlier | null }
 export type ServerEvent = {
   seq: number; ts: number; actor: "you" | "workbench" | "agent"; kind: string; step_id: string | null
   data: Record<string, any>
@@ -39,6 +41,8 @@ export type FeedItem = {
 export type RunUI = {
   run: RunRow; steps: Step[]; pending: Ask[]; feed: FeedItem[]; lastSeq: number; sentBack: number
   reworking: string[] // gates whose send-back is being worked on (until their target finishes)
+  iterates?: number // this run is another round of that finished run, with what testing found
+  earlier?: Earlier | null
   queuePosition: number
   usage?: UsageRow[] // the run's tokens and cost by model and rate
 }
@@ -67,7 +71,7 @@ export function fromSnapshot(snap: Snapshot): RunUI {
   return {
     run: { ...snap.run, cost_usd: 0, tokens: 0 },
     steps: snap.steps.map(({ status: _, secs: __, ...s }) => ({ ...s, status: "wait", cost: 0, tokens: 0, start: null, end: null })),
-    pending: [], feed: [], lastSeq: 0, sentBack: 0, reworking: [], queuePosition: snap.queue_position,
+    pending: [], feed: [], lastSeq: 0, sentBack: 0, reworking: [], queuePosition: snap.queue_position, earlier: snap.earlier,
   }
 }
 
@@ -164,6 +168,10 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
     case "undelivered":
       n.feed = [...s.feed.map(f => (f.held && f.step === e.step_id ? { ...f, held: false } : f)),
         { id: e.seq, step: e.step_id, kind: "ms", text: d.message, ok: false }]
+      break
+    case "iterate":
+      n.iterates = d.from
+      feed({ kind: "me", to: "every step that runs again", text: d.note })
       break
     case "error":
     case "limit": // a plan limit paused the run; the message says when it carries on

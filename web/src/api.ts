@@ -99,8 +99,9 @@ export const getHome = () => api<HomeJson>("/api/home")
 export const getSettings = () => api<Settings>("/api/settings")
 export const putSettings = (body: Settings) => api<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(body) })
 export const resumeFrom = (runId: number) => api<unknown>(`/api/runs/${runId}/resume-from`, { method: "POST" })
-export const rerunFrom = (runId: number, stepId: string) =>
-  api<{ run_id: number; queue_position: number }>(`/api/runs/${runId}/rerun`, { method: "POST", body: JSON.stringify({ from_step: stepId }) })
+// note: an iteration — what testing the finished run found; the steps that run again continue their sessions
+export const rerunFrom = (runId: number, stepId: string, note?: string) =>
+  api<{ run_id: number; queue_position: number }>(`/api/runs/${runId}/rerun`, { method: "POST", body: JSON.stringify({ from_step: stepId, note }) })
 export const runAgain = (runId: number) => api<{ run_id: number; queue_position: number }>(`/api/runs/${runId}/again`, { method: "POST" })
 
 // Project settings (D12, D13): the default agent and linked folders, saved on this machine.

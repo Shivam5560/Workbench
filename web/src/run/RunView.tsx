@@ -118,6 +118,8 @@ export function RunView({ runId, project, onYourTurn, onOpenRun, onAgents }: Pro
             <span className="meter" title={`The run pauses and asks you before it goes over ${usd(run.budget_usd)}`}>
               <i style={{ transform: `scaleX(${Math.min(1, run.cost_usd / run.budget_usd)})` }} /></span></Usage>
           <Usage label="Run token breakdown" rows={state.usage}><span>Tokens</span><b className="num">{fmtTokens(run.tokens)}</b></Usage>
+          {state.earlier && <div title={`This run plus the ${state.earlier.runs} it was started from: ${usd(state.earlier.usd)} and ${fmtTokens(state.earlier.tokens)} tokens before it`}>
+            <span>All {state.earlier.runs + 1} rounds</span><b className="num">{usd(state.earlier.usd + run.cost_usd)}</b></div>}
           <div><span>Sent back</span><b className="num">{state.sentBack}</b></div>
           <div title={`Started at ${clock(run.started_at)}`}><span><Icon n="clock" />Since {clock(run.started_at)}</span><b className="num">{fmtT(t - run.started_at)}</b></div>
         </div>
@@ -128,8 +130,9 @@ export function RunView({ runId, project, onYourTurn, onOpenRun, onAgents }: Pro
           <button className="gbtn" type="button" disabled={ended} onClick={stop}><Icon n="stop" />Stop</button>
         </div>
         <div className="title"><h2>{run.title}</h2>{key && <span className="key">{key}</span>}
-          {run.from_run && <button type="button" className="gbtn" onClick={() => onOpenRun?.(run.from_run!)}>
-            From run {run.from_run}{run.from_step && ` at ${state.steps.find(x => x.id === run.from_step)?.name ?? run.from_step}`}</button>}</div>
+          {run.from_run && <button type="button" className="gbtn from" onClick={() => onOpenRun?.(run.from_run!)}
+            title={`${state.iterates ? "Another round of" : "Started from"} run ${run.from_run}${run.from_step ? ` at ${state.steps.find(x => x.id === run.from_step)?.name ?? run.from_step}` : ""}`}>
+            {state.iterates ? "Round after" : "From"} run {run.from_run}</button>}</div>
         <div className="metaline">
           <span className={"status " + cls}><i className="lamp" /><span>{words}</span></span>
           {agents && <span><Icon n="run" />{agents}</span>}
@@ -174,7 +177,7 @@ export function RunView({ runId, project, onYourTurn, onOpenRun, onAgents }: Pro
             <YourTurn state={state} onAnswer={answer} /></TurnPanel></div>
         return <div className="low">
           {step && <StepPanel state={state} step={step} now={t} send={send} followUp={followUp} stopSub={stopSub}
-            onRerun={onOpenRun && (id => rerunFrom(runId, id).then(r => onOpenRun(r.run_id)))} turn={turn} />}
+            onRerun={onOpenRun && ((id, note) => rerunFrom(runId, id, note).then(r => onOpenRun(r.run_id)))} turn={turn} />}
         </div>
       })()}
     </div>

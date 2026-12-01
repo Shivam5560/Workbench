@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 BUDGET_RAISE_USD = 5.0
 FRESH_FIX = "Couldn't continue its earlier session, so it starts a new one with the check's output."
+FRESH_NOTE = "Couldn't continue its earlier session, so it starts a new one with the note."
 LIMIT_SLACK_S = 60  # after a plan limit resets: how long to wait before carrying on by itself
 LIMIT_GO_ON = ("Your plan's usage limit stopped you part-way through this step. It is available again: "
                "carry on from where you stopped and finish the step.")
@@ -76,6 +77,9 @@ class Steps:
         fixing = resume is None and state.get("fixing") == step.id
         if fixing:  # sent a failed check's output: it remembers its work
             resume = state["sessions"].get(step.id) or run.sessions.get(step.id)
+        noted = resume is None and not fixing and bool(state["note"])
+        if noted:  # sent back from a gate, or an iteration: a step that ran before continues its own session
+            resume = state["sessions"].get(step.id)
         if resume is None and step.session == "continue":
             resume = R.session_before(run, step)
             if resume:  # known from the start: a follow-up elsewhere must see the session is busy
@@ -87,9 +91,11 @@ class Steps:
         try:
             while True:
                 res = await R._provider(run, step.id).run_step(req, R._mirror(run, step.id), self._asker(run, step.id))
-                if fixing and resume and res.no_turn and not run.stopping:  # the old session can't go on: the note is enough
+                if (fixing or noted) and resume and res.no_turn and not run.stopping:  # the old session can't go on: the note is enough
+                    fixing = noted = False
                     R._usage(run, step.id, res)
-                    R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "text", "text": FRESH_FIX})
+                    R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "text",
+                                                                "text": FRESH_FIX if state.get("fix_from") else FRESH_NOTE})
                     res = await R._provider(run, step.id).run_step(replace(req, resume_session=None),
                                                                    R._mirror(run, step.id), self._asker(run, step.id))
                 limit = None if res.ok or run.stopping else limits.hit(agent, res.error)

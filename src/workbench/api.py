@@ -117,6 +117,7 @@ class StartRun(BaseModel):
 
 class Rerun(BaseModel):
     from_step: str
+    note: str | None = Field(None, max_length=20000)  # an iteration: what testing the finished run found
 
 
 class Answer(BaseModel):
@@ -600,7 +601,7 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
     async def rerun(run_id: int, body: Rerun):
         run_row(run_id)
         try:
-            rid = await svc.runner.rerun_from(run_id, body.from_step)
+            rid = await svc.runner.rerun_from(run_id, body.from_step, body.note)
         except _REFUSED as e:
             raise HTTPException(409, getattr(e, "message", None) or str(e)) from e
         return {"run_id": rid, "queue_position": svc.runner.locks.position(rid)}

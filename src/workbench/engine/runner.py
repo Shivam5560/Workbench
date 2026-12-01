@@ -30,6 +30,9 @@ from workbench.slots import SlotLocks, ensure_slot, plan_slot
 from workbench.store import Actor, Event, RunStatus, Store
 
 _ENDED = ("done", "failed", "stopped")
+ITERATE_NOTE = ("Run {run} finished, then testing it found more to do:\n{note}\n"
+                "This is another round of the same work. Build on what is already there: the same branch and pull "
+                "request, a new commit, a new comment rather than repeating an earlier one.")
 _FAILED = object()  # _await_answer: end the run failed without resuming the graph (the interrupt stays for resume_from)
 
 
@@ -63,6 +66,7 @@ class _Run:
     ended: bool = False
     stopping: bool = False  # Stop pressed: a step cut short is stopped, not failed
     held: dict[str, list[str]] = field(default_factory=dict)  # messages waiting until you answer the step's ask
+    note: str | None = None  # an iteration's findings: every step it runs sees them and continues its own session
 
 
 class Runner:
@@ -82,8 +86,10 @@ class Runner:
     # ---- public API ----
 
     async def start(self, project: Path, pipeline_file: str, title: str, branch: str | None,
-                    budget_usd: float = 5.0, inputs: dict | None = None, carry: tuple[int, str] | None = None) -> int:
-        """carry: (source run, step) for a re-run: the steps before that step's group are carried, not run."""
+                    budget_usd: float = 5.0, inputs: dict | None = None, carry: tuple[int, str] | None = None,
+                    note: str | None = None) -> int:
+        """carry: (source run, step) for a re-run: the steps before that step's group are carried, not run.
+        note: an iteration's findings (with carry): the steps that run again see them and continue their sessions."""
         project = Path(project).resolve()
         p = load_pipeline(project / pipeline_file)  # refuse a broken pipeline before creating the run
         for name in {s.agent or p.agent for s in flat_steps(p) if s.type in ("agent", "action")}:
@@ -104,7 +110,7 @@ class Runner:
         rid = self.store.create_run(project, pipeline_file, title, slot.key, slot.branch, budget_usd,
                                     *(carry or (None, None)))
         if carry:
-            self._carry(rid, carry[0], carried)
+            self._carry(rid, carry[0], carried, note)
         d = inputs_dir(self.store.home, rid)
         try:
             self.store.set_inputs(rid, await asyncio.to_thread(copy_files, p.inputs, clean, d))
@@ -327,14 +333,17 @@ class Runner:
         return await self.start(Path(row.project_path), row.pipeline_file, row.title, row.branch,
                                 inputs=row.inputs)
 
-    async def rerun_from(self, run_id: int, step_id: str) -> int:
-        """A new run of the same pipeline (as the file is now) that starts at step_id's group."""
+    async def rerun_from(self, run_id: int, step_id: str, note: str | None = None) -> int:
+        """A new run of the same pipeline (as the file is now) that starts at step_id's group.
+        note: what testing the run found (an iteration): on the same branch, each step continues its session."""
         row = self.store.get_run(run_id)
         if row.status not in _ENDED:
             raise ValueError("The run is still going.")
+        if note is not None and not note.strip():
+            raise ValueError("Say what testing found, so the agents know what to change.")
         self._pick_own_inputs(run_id, row)
         return await self.start(Path(row.project_path), row.pipeline_file, row.title, row.branch, row.budget_usd,
-                                row.inputs, carry=(run_id, step_id))
+                                row.inputs, carry=(run_id, step_id), note=note and note.strip())
 
     def _carried(self, p: Pipeline, src: int, step_id: str) -> list:
         grps = groups(p)
@@ -348,8 +357,9 @@ class Runner:
                 raise ValueError(f"{s.name} did not finish in run {src}, so this run can't start after it.")
         return carried
 
-    def _carry(self, rid: int, src: int, carried: list) -> None:
-        """Copy each carried step's state into the new run as events: done, its session, output and input values."""
+    def _carry(self, rid: int, src: int, carried: list, note: str | None = None) -> None:
+        """Copy each carried step's state into the new run as events: done, its session, output and input values.
+        An iteration (note) also gets the sessions of the steps that run again, so each one continues its own."""
         last: dict[tuple[str, str], dict] = {}
         spent: dict[str, dict] = {}  # what each step cost in the run it ran in: shown, not added to this run
         for e in self.store.events(src):
@@ -368,6 +378,12 @@ class Runner:
             for kind in ("session", "output", "input"):
                 if (kind, s.id) in last:
                     self._emit(rid, kind, s.id, last[(kind, s.id)])
+        if note:
+            self._emit(rid, "iterate", None, {"from": src, "note": ITERATE_NOTE.format(run=src, note=note)}, "you")
+            done = {s.id for s in carried}
+            for (kind, sid), data in last.items():
+                if kind == "session" and sid not in done:
+                    self._emit(rid, "session", sid, data)
 
     def _pick_own_inputs(self, run_id: int, row) -> None:
         own = inputs_dir(self.store.home, run_id).resolve()
@@ -440,7 +456,22 @@ class Runner:
                         "carried_from": f.carried.get(s.id),
                     })
         return {"run": asdict(row), "steps": steps, "pending": self.asks.pending(run_id),
-                "queue_position": self.locks.position(run_id)}
+                "queue_position": self.locks.position(run_id), "earlier": self._earlier(row)}
+
+    def _earlier(self, row) -> dict | None:
+        """What the runs this one was re-run or iterated from spent, all the way back: each counts only its own steps."""
+        out, seen, src = {"runs": 0, "usd": 0.0, "tokens": 0}, {row.id}, row.from_run
+        while src and src not in seen:
+            seen.add(src)
+            try:
+                r = self.store.get_run(src)
+            except KeyError:  # deleted
+                break
+            out["runs"] += 1
+            out["usd"] += r.cost_usd
+            out["tokens"] += r.tokens
+            src = r.from_run
+        return out if out["runs"] else None
 
     def summary(self, run_id: int) -> dict:
         snap = self.snapshot(run_id)
@@ -501,6 +532,8 @@ class Runner:
                 r.outputs[e.step_id] = e.data["text"]
             elif e.kind == "input":
                 r.values.update(e.data["values"])
+            elif e.kind == "iterate":
+                r.note = e.data["note"]
         self._runs[run_id] = r
         return r
 
@@ -519,7 +552,7 @@ class Runner:
     def _first_state(r: _Run) -> dict:
         """A re-run starts with its carried steps done, their sessions and input values; for others these are empty."""
         return {**initial_state(r.id), "status": {s: "done" for s, st in r.status.items() if st == "done"},
-                "sessions": dict(r.sessions), "values": dict(r.values)}
+                "sessions": dict(r.sessions), "values": dict(r.values), "note": r.note}
 
     async def _recover(self, row) -> None:
         r = await self._open(row.id)

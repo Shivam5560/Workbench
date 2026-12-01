@@ -1468,3 +1468,57 @@ async def test_used_up_plan_limit_pauses_the_run_and_the_step_carries_on(runner,
     await until(lambda: status(runner, rid) == "done")
     again = [r for r in fake.requests if r.step_id == "b"][1]
     assert again.resume_session == "s-b" and "carry on from where you stopped" in again.prompt
+
+
+# ---- iterate: another round of a finished run, with what testing found ----
+
+async def test_iterate_runs_on_with_the_findings_in_each_steps_own_session(runner, project, fake):
+    rid1 = await done_run(runner, project, agent("a"), agent("b"), agent("d"))
+    rid2 = await runner.rerun_from(rid1, "b", "  the login page 500s  ")
+    await until(lambda: status(runner, rid2) == "done")
+    assert reqs(fake, rid2) == ["b", "d"]
+    b, d = [r for r in fake.requests if r.run_id == rid2]
+    assert (b.resume_session, d.resume_session) == ("fake-b", "fake-d")
+    for r in (b, d):
+        assert f"Run {rid1} finished, then testing it found more to do:\nthe login page 500s" in r.prompt
+    row1, row2 = runner.store.get_run(rid1), runner.store.get_run(rid2)
+    assert row2.branch == row1.branch
+    assert any(e.kind == "iterate" and e.data["from"] == rid1 for e in runner.store.events(rid2))
+
+
+async def test_iterate_needs_findings(runner, project, fake):
+    rid1 = await done_run(runner, project, agent("a"), agent("b"))
+    with pytest.raises(ValueError, match="Say what testing found"):
+        await runner.rerun_from(rid1, "b", "  ")
+
+
+async def test_plain_rerun_still_starts_fresh_sessions(runner, project, fake):
+    rid1 = await done_run(runner, project, agent("a"), agent("b"))
+    rid2 = await runner.rerun_from(rid1, "b")
+    await until(lambda: status(runner, rid2) == "done")
+    assert fake.requests[-1].resume_session is None
+
+
+async def test_send_back_continues_the_targets_own_session(runner, project, fake):
+    write_pipeline(project, agent("a"), agent("b"), GATE, ACTION)
+    rid = await runner.start(project, PIPE, "t", None)
+    gate = await until(lambda: ask_of(runner, rid, "gate"))
+    await runner.answer(rid, gate["ask_id"], "send_back", "the button is blue")
+    gate2 = await until(lambda: ask_of(runner, rid, "gate"))
+    await runner.answer(rid, gate2["ask_id"], "approve")
+    await until(lambda: status(runner, rid) == "done")
+    a2, b2, m = fake.requests[2:]
+    assert (a2.resume_session, b2.resume_session, m.resume_session) == ("fake-a", "fake-b", None)
+    assert "Note from review: the button is blue" in a2.prompt
+
+
+async def test_snapshot_adds_up_what_earlier_rounds_spent(runner, project, fake):
+    rid1 = await done_run(runner, project, agent("a"), agent("b"))
+    assert runner.snapshot(rid1)["earlier"] is None
+    rid2 = await runner.rerun_from(rid1, "b", "x")
+    await until(lambda: status(runner, rid2) == "done")
+    rid3 = await runner.rerun_from(rid2, "b", "y")
+    await until(lambda: status(runner, rid3) == "done")
+    r1, r2 = runner.store.get_run(rid1), runner.store.get_run(rid2)
+    e = runner.snapshot(rid3)["earlier"]
+    assert e == {"runs": 2, "usd": pytest.approx(r1.cost_usd + r2.cost_usd), "tokens": r1.tokens + r2.tokens}
