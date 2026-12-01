@@ -284,8 +284,8 @@ class Runner:
             checks = [it for it in state.interrupts if it.value["kind"] == "check_failed"]
             if checks:  # answered stop: the interrupt is still pending
                 inp = Command(resume={it.id: "retry" for it in checks})
-            elif not state.values:  # the launch failed
-                inp = initial_state(run_id)
+            elif not state.values:  # the launch failed (a re-run keeps its carried steps)
+                inp = self._first_state(r)
             elif state.next:  # a node raised: LangGraph re-runs it and keeps its siblings' writes
                 inp = None
             else:

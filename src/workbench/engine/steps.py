@@ -97,9 +97,8 @@ class Steps:
         return {"sessions": {step.id: res.session_id}} if res.session_id else {}
 
     def _output(self, run, step_id: str, text: str) -> None:
-        text = text[-OUTPUT_LIMIT:]
-        run.outputs[step_id] = text
-        self.runner._emit(run.id, "output", step_id, {"text": text})
+        e = self.runner._emit(run.id, "output", step_id, {"text": text[-OUTPUT_LIMIT:]})
+        run.outputs[step_id] = e.data["text"]  # the stored copy: redacted, as after a restart
 
     def _asker(self, run, step_id: str):
         R = self.runner

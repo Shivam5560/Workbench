@@ -94,7 +94,9 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer, start: str | 
 
     g = StateGraph(RunState)
     joins: list[tuple[list[str], str]] = []  # added last: a join edge needs its target node to exist
-    first = next(k for k, grp in enumerate(groups) if start is None or any(s.id == start for s in grp))
+    first = next((k for k, grp in enumerate(groups) if start is None or any(s.id == start for s in grp)), None)
+    if first is None:  # a re-run whose start step was removed from the pipeline since
+        raise ValueError(f"Step {start} is not in the pipeline any more.")
     for h in heads[first]:
         g.add_edge(START, h)
     for k, grp in enumerate(groups):

@@ -1362,3 +1362,54 @@ async def test_rerun_survives_restart(tmp_home, project, fake):
         assert reqs(fake, rid2) == ["b", "d"]
     finally:
         await r2.close()
+
+
+# ---- final review fixes ----
+
+async def test_resume_of_failed_rerun_launch_keeps_carried_state(runner, project, fake, monkeypatch):
+    inp = {"id": "i", "name": "I", "type": "input", "fields": [{"id": "ticket", "label": "T", "kind": "text"}]}
+    write_pipeline(project, inp, agent("b"))
+    rid1 = await runner.start(project, PIPE, "t", None)
+    ask = await until(lambda: ask_of(runner, rid1, "input"))
+    await runner.answer(rid1, ask["ask_id"], "submit", values={"ticket": "PROJ-9"})
+    await until(lambda: status(runner, rid1) == "done")
+    import workbench.engine.runner as rmod
+    real = rmod.ensure_slot
+    calls = {"n": 0}
+
+    def flaky(*a):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("worktree failed")
+        return real(*a)
+
+    monkeypatch.setattr(rmod, "ensure_slot", flaky)
+    rid2 = await runner.rerun_from(rid1, "b")
+    await until(lambda: status(runner, rid2) == "failed")
+    await runner.resume_from(rid2)
+    await until(lambda: status(runner, rid2) == "done")
+    assert runner.snapshot(rid2)["steps"][0]["status"] == "done"
+    assert "PROJ-9" in fake.requests[-1].prompt
+
+
+async def test_rerun_with_removed_start_step_says_why(tmp_home, project, fake):
+    r1 = make_runner(tmp_home, fake)
+    rid1 = await done_run(r1, project, agent("a"), agent("b"))
+    rid2 = await r1.rerun_from(rid1, "b")
+    await until(lambda: status(r1, rid2) == "done")
+    await r1.close()
+    write_pipeline(project, agent("a"), agent("c"))
+    r2 = make_runner(tmp_home, fake)  # after a restart the run is opened from the pipeline file as it is now
+    try:
+        with pytest.raises(ValueError, match="Step b is not in the pipeline any more."):
+            await r2.follow_up(rid2, "a", "hi")
+    finally:
+        await r2.close()
+
+
+async def test_output_in_prompt_is_redacted(runner, project, fake):
+    write_pipeline(project, {"id": "c", "name": "C", "type": "check", "run": "echo ANTHROPIC_API_KEY=sk-ant-xyz123"},
+                   agent("b", prompt="saw {{ c.output }}"))
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) == "done")
+    assert "sk-ant-xyz123" not in fake.requests[0].prompt
