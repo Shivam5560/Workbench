@@ -93,12 +93,16 @@ class Step(BaseModel):
     # a check only: the name of a machine set up on this computer (workbench.machines); None = here
     machine: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
     prompt: str | None = None
+    prompt_file: str | None = None  # relative to the pipeline file's folder; read when the step runs
     run: str | None = None
     approver: Literal["run-owner"] = "run-owner"
     on_send_back: str | None = None
     stage: str | None = Field(default=None, min_length=1, max_length=40)  # a label grouping steps on the run graph
     linked_folders: list[str] = []
     fields: list[InputField] = []
+    # a check only: send its output to this earlier agent or action step and run again, up to max_attempts runs
+    on_fail: str | None = None
+    max_attempts: int | None = Field(default=None, ge=1, le=10)  # None = 3
 
     @model_validator(mode="after")
     def _needs(self):
@@ -119,8 +123,16 @@ class Step(BaseModel):
             raise ValueError(f"only agent and action steps take a context or session (step {self.id!r})")
         if self.machine is not None and self.type != "check":
             raise ValueError(f"only check steps run on another machine for now (step {self.id!r})")
-        if self.type in ("agent", "action") and not self.prompt:
-            raise ValueError(f"{self.type} step {self.id!r} needs prompt")
+        if self.prompt is not None and self.prompt_file is not None:
+            raise ValueError(f"step {self.id!r} takes prompt or prompt_file, not both")
+        if self.prompt_file is not None and self.type not in ("agent", "action"):
+            raise ValueError(f"only agent and action steps take a prompt_file (step {self.id!r})")
+        if self.type in ("agent", "action") and not (self.prompt or self.prompt_file):
+            raise ValueError(f"{self.type} step {self.id!r} needs prompt or prompt_file")
+        if self.on_fail is not None and self.type != "check":
+            raise ValueError(f"only check steps take on_fail (step {self.id!r})")
+        if self.max_attempts is not None and self.on_fail is None:
+            raise ValueError(f"max_attempts needs on_fail (step {self.id!r})")
         if self.type == "check" and not self.run:
             raise ValueError(f"check needs run (step {self.id!r})")
         return self
@@ -138,6 +150,8 @@ class Parallel(BaseModel):
             raise ValueError("gate cannot run in parallel")
         if any(s.type == "input" for s in self.parallel):
             raise ValueError("input cannot run in parallel")
+        if any(s.on_fail for s in self.parallel):  # a loop back would reset the group from its middle
+            raise ValueError("a check in a parallel group cannot use on_fail")
         if any(s.session == "continue" for s in self.parallel):  # two steps would write one session at once
             raise ValueError("a step in a parallel group cannot continue a session")
         return self
@@ -184,7 +198,74 @@ class Pipeline(BaseModel):
             seen[s.id] = i
             if s.on_send_back is not None and seen.get(s.on_send_back, i) >= i:
                 raise ValueError(f"on_send_back of {s.id!r} must point to an earlier step")
+        steps = {s.id: s for s in flat_steps(self)}
+        group = {s.id: gi for gi, grp in enumerate(groups(self)) for s in grp}
+        for s in steps.values():
+            t = steps.get(s.on_fail) if s.on_fail else None
+            if s.on_fail and (t is None or t.type not in ("agent", "action") or group[t.id] >= group[s.id]):
+                raise ValueError(f"on_fail of {s.id!r} must point to an earlier agent or action step")
+            check_output_refs(self, s, s.prompt or "")
         return self
+
+
+OUTPUT_REF = re.compile(r"\{\{\s*([A-Za-z0-9][A-Za-z0-9._-]*)\.output\s*\}\}")
+DEFAULT_TRIES = 3
+
+
+def output_refs(text: str) -> list[str]:
+    return OUTPUT_REF.findall(text)
+
+
+def check_output_refs(p: Pipeline, s: Step, text: str) -> None:
+    """Each {{ x.output }} in a step's prompt names an earlier step, outside its own group, that has an output."""
+    steps = {x.id: x for x in flat_steps(p)}
+    group = {x.id: gi for gi, grp in enumerate(groups(p)) for x in grp}
+    for ref in output_refs(text):
+        t = steps.get(ref)
+        if t is None:
+            raise ValueError(f"{s.id} refers to {ref}.output, but there is no step {ref}")
+        if t.type in ("gate", "input"):
+            raise ValueError(f"{s.id} refers to {ref}.output, but {ref} has no output")
+        if group[ref] >= group[s.id]:
+            raise ValueError(f"{s.id} refers to {ref}.output, which must be an earlier step")
+
+
+def render_outputs(text: str, outputs: dict[str, str]) -> tuple[str, list[str]]:
+    """Put each referenced step's output in, in one pass (an output holding {{ }} is not expanded again)."""
+    missing: list[str] = []
+
+    def sub(m: re.Match) -> str:
+        if m.group(1) in outputs:
+            return outputs[m.group(1)]
+        missing.append(m.group(1))
+        return f"({m.group(1)} has no output)"
+
+    return OUTPUT_REF.sub(sub, text), missing
+
+
+def project_of(pipeline_path: Path) -> Path:
+    """<project>/<agent dir>/pipelines/x.yaml -> <project>; a file kept elsewhere: its own folder."""
+    f = Path(pipeline_path).resolve()
+    return f.parents[2] if f.parent.name == "pipelines" and len(f.parents) > 2 else f.parent
+
+
+def prompt_path(step: Step, pipeline_path: Path) -> Path:
+    return (Path(pipeline_path).resolve().parent / step.prompt_file).resolve()
+
+
+def step_prompt(step: Step, pipeline_path: Path) -> str:
+    """The step's instructions: its prompt, or its prompt file as it is now."""
+    if step.prompt_file is None:
+        return step.prompt or ""
+    return prompt_path(step, pipeline_path).read_text(encoding="utf-8")
+
+
+def rework_range(p: Pipeline, target: str, through: str | None = None) -> list[str]:
+    """Step ids from the target's whole group (a send-back must reach every branch) up to `through`, inclusive."""
+    order = flat_steps(p)
+    grp = next(g for g in groups(p) if any(s.id == target for s in g))
+    ids = [s.id for s in order[order.index(grp[0]):]]
+    return ids[:ids.index(through) + 1] if through else ids
 
 
 def all_fields(p: Pipeline) -> list[InputField]:
@@ -233,7 +314,27 @@ def load_pipeline(path: Path) -> Pipeline:
         text = Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
         raise PipelineError(path, f"cannot read file: {e}", None) from e
-    return _parsed(text, Path(path))
+    p = _parsed(text, Path(path))
+    _check_prompt_files(p, Path(path))  # not cached: a prompt file can appear or vanish while the YAML stays the same
+    return p
+
+
+def _check_prompt_files(p: Pipeline, path: Path) -> None:
+    root = project_of(path)
+    for s in flat_steps(p):
+        if s.prompt_file is None:
+            continue
+        f = prompt_path(s, path)
+        if not f.is_relative_to(root):
+            raise PipelineError(path, f"step {s.id}: prompt_file {s.prompt_file} is outside the project")
+        try:
+            text = f.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            raise PipelineError(path, f"step {s.id}: prompt_file not found: {s.prompt_file}") from None
+        try:
+            check_output_refs(p, s, text)
+        except ValueError as e:
+            raise PipelineError(path, f"step {s.id}: {e}") from None
 
 
 @lru_cache(maxsize=256)  # keyed by the text itself, so an edited file is read afresh; a broken one is not kept

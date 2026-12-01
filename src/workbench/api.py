@@ -161,7 +161,9 @@ def _step_json(s: Step) -> dict:
     return {"id": s.id, "name": s.name, "type": s.type, "agent": s.agent, "model": s.model, "effort": s.effort, "prompt": s.prompt, "run": s.run,
             "on_send_back": s.on_send_back, "stage": s.stage, "linked_folders": s.linked_folders,
             "fields": [field_json(f) for f in s.fields],
-            **{k: v for k, v in (("context", s.context), ("session", s.session), ("machine", s.machine)) if v}}
+            **{k: v for k, v in (("context", s.context), ("session", s.session), ("machine", s.machine),
+                                         ("prompt_file", s.prompt_file), ("on_fail", s.on_fail),
+                                         ("max_attempts", s.max_attempts)) if v}}
 
 
 def _err(status: int, message: str) -> JSONResponse:

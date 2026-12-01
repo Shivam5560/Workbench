@@ -24,7 +24,7 @@ from workbench.engine.steps import Steps
 from workbench.inputs import RUN_LIMIT, InputError, check_values, copy_files, inputs_dir
 from workbench.linked import fenced, linked_folders
 from workbench.pipeline import (AGENT_LABELS, AgentName, Parallel, Pipeline, field_json, flat_steps, groups,
-                                load_pipeline, station_numbers)
+                                load_pipeline, rework_range, station_numbers)
 from workbench.providers.base import AgentEvent, Provider, StepResult
 from workbench.slots import SlotLocks, ensure_slot, plan_slot
 from workbench.store import Actor, Event, RunStatus, Store
@@ -130,9 +130,7 @@ class Runner:
             target = next(s for s in order if s.id == a["step_id"]).on_send_back
             if not target:
                 raise ValueError("this gate has nowhere to send the work back to")
-            # same range the graph resets (graph.gate_node): the target's whole group onwards
-            grp = next(g for g in groups(r.pipeline) if any(s.id == target for s in g))
-            reset = [s.id for s in order[order.index(grp[0]):]]
+            reset = rework_range(r.pipeline, target)  # the same range the graph resets (graph.gate_node)
         extra = note
         if a["kind"] == "question" and decision == "answer":  # a ValueError leaves the ask open
             qs = [q["question"] for q in a["payload"]["questions"]]

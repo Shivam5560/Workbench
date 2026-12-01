@@ -5,7 +5,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from workbench.engine.state import RunState, StepRunner
-from workbench.pipeline import Pipeline, Step, flat_steps, groups as groups_of
+from workbench.pipeline import Pipeline, Step, flat_steps, groups as groups_of, rework_range
 
 
 def config_for(run_id: int) -> dict:
@@ -51,15 +51,13 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer):
                 return Command(update={"status": {s.id: "done"}, "note": None}, goto=nxt)
             if decision == "send_back" and s.on_send_back:
                 # R4: a target inside a parallel group sends back to every branch, or the join never fires
-                back = group_of[s.on_send_back]
-                start = order.index(back[0])
                 return Command(
                     update={
                         "rework": state["rework"] + 1,
                         "note": answer.get("note"),
-                        "status": {x.id: "wait" for x in order[start:]},
+                        "status": {x: "wait" for x in rework_range(p, s.on_send_back)},
                     },
-                    goto=[x.id for x in back],
+                    goto=[x.id for x in group_of[s.on_send_back]],
                 )
             raise ValueError(f"gate {s.id!r}: bad decision {answer!r}")
         return run
