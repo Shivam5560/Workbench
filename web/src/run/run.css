@@ -293,13 +293,6 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 .treview pre { font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; margin: 0; }
 /* questions and input forms need room: wider decision column, options as cards, buttons always in view */
 .turnrow.form { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 280px; }
-.turnrow .ask .fgroup { gap: 8px; margin-bottom: 18px; }
-.turnrow .ask .fopt { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 10px 12px;
-  border: 1px solid var(--rule-2); border-radius: var(--r-md); cursor: pointer; font-weight: 500; }
-.turnrow .ask .fopt:has(input:checked) { border-color: var(--human); background: var(--human-tint); }
-.turnrow .ask .fopt small { grid-column: 2; font-weight: 400; color: var(--ink-2); font-size: 13px; margin-top: 2px; }
-.turnrow .ask .fopt input { margin-top: 3px; accent-color: var(--human); }
-.turnrow .ask .fopt:has(input[aria-label="Other"]) { display: flex; align-items: center; cursor: text; }
 .turnrow .ask .acts { position: sticky; bottom: -18px; background: var(--panel); padding: 10px 0 18px; margin-bottom: -18px; }
 @container (max-width: 1180px) { /* decision beside what it's about; files below */
   .turnrow, .turnrow.form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); height: auto; }
@@ -308,3 +301,52 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 @container (max-width: 760px) {
   .turnrow, .turnrow.form { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Claude Code questions: a stepper, one question at a time */
+.qask .qprog { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 16px; }
+.qchip { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 5px; border-radius: var(--r-pill);
+  border: 1px solid var(--rule-2); background: transparent; color: var(--ink-3); font: inherit; font-size: 12.5px; font-weight: 500;
+  cursor: pointer; transition: border-color .15s, color .15s, background .15s; }
+.qchip:hover { color: var(--ink); border-color: var(--ink-3); }
+.qchip i { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px;
+  font-weight: 700; background: var(--sunk); color: var(--ink-2); transition: background .2s, color .2s; }
+.qchip .i { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.qchip.ok i { background: var(--accent-tint); color: var(--accent-text); }
+.qchip[aria-current="step"] { border-color: var(--human); background: var(--human-tint); color: var(--ink); }
+.qchip[aria-current="step"] i { background: var(--human); color: var(--on-human); }
+.qchip:focus-visible { outline: 2px solid var(--human); outline-offset: 2px; }
+
+.qask .qcard { display: grid; gap: 8px; margin: 0 0 4px; animation: qin .28s var(--ease); }
+@keyframes qin { from { opacity: 0; transform: translateX(12px); } }
+.qcard legend { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 10px; padding: 0; }
+.qcount { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.qtext { font-size: 18px; font-weight: 600; line-height: 1.32; letter-spacing: -.01em; color: var(--ink); }
+.qhint { font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
+.qask .fopt { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 11px; align-items: start; padding: 11px 13px;
+  border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--panel); cursor: pointer; font-size: 14px;
+  font-weight: 500; color: var(--ink); transition: border-color .15s, background .15s; }
+.qask .fopt:hover { border-color: var(--ink-3); }
+.qask .fopt:has(input:checked) { border-color: var(--human); background: var(--human-tint); }
+.qask .fopt:has(input:focus-visible) { outline: 2px solid var(--human); outline-offset: 2px; }
+.qask .fopt input[type=radio], .qask .fopt input[type=checkbox] { margin: 3px 0 0; accent-color: var(--human); }
+.qask .fopt kbd { grid-column: 3; grid-row: 1; font-family: var(--mono); font-size: 11px; line-height: 18px; padding: 0 6px;
+  border: 1px solid var(--rule-2); border-radius: 5px; color: var(--ink-3); }
+.qask .fopt:has(input:checked) kbd { border-color: var(--human); color: var(--human-text); }
+.qask .fopt small { grid-column: 2 / 4; margin-top: 3px; font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--ink-2); }
+.qask .fopt.other { display: flex; align-items: center; gap: 10px; cursor: text; color: var(--ink-3); font-weight: 500; }
+.qask .fopt.other input { flex: 1; min-width: 0; height: 30px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; outline: none; }
+.qask .fopt.other:has(input:focus) { border-color: var(--human); }
+
+.qnav { position: sticky; bottom: -18px; z-index: 1; display: flex; align-items: center; gap: 8px; margin-top: 14px;
+  padding: 12px 0 16px; border-top: 1px solid var(--rule); background: var(--panel); }
+.qnav .gbtn { height: 40px; }
+.qnav .gbtn .i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.qnav .gbtn.ghost { border-color: transparent; background: transparent; color: var(--ink-3); }
+.qnav .gbtn.ghost:hover { color: var(--ink); background: var(--sunk); }
+.qnav .gbtn.p { min-width: 148px; justify-content: center; background: var(--human); border-color: var(--human); color: var(--on-human); }
+.qnav .gbtn.p:hover { background: var(--human); opacity: .9; }
+.qnav .qleft { margin-left: auto; font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.turn .ask p.qkeys { margin-top: 4px; }
+.qkeys kbd { font-family: var(--mono); font-size: 10.5px; padding: 0 5px; border: 1px solid var(--rule-2); border-radius: 4px; color: var(--ink-2); }
+@media (prefers-reduced-motion: reduce) { .qask .qcard { animation: none; } }
+.qask .fopt { row-gap: 0; }

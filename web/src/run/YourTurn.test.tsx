@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { applyEvent, fromSnapshot } from "./reducer"
 import { ev, snapshot, step } from "./testData"
 import { YourTurn } from "./YourTurn"
@@ -105,33 +105,62 @@ test("input card blocks Submit while a required field is empty", () => {
   expect((screen.getByRole("button", { name: "Submit" }) as HTMLButtonElement).disabled).toBe(true)
 })
 
-test("question card shows header chips, descriptions and radios or checkboxes", () => {
+test("several questions show one at a time, with a chip per question", () => {
   render(<YourTurn state={asking({ ask_id: "q1", kind: "question", payload: { questions } }, "implement")} onAnswer={() => {}} />)
   screen.getByRole("heading", { name: "Claude Code has 2 questions" })
-  screen.getByText("DB"); screen.getByText("solid")
+  screen.getByText("Question 1 of 2")
+  screen.getByRole("button", { name: "Question 1: DB" }); screen.getByRole("button", { name: "Question 2: Extras" })
+  screen.getByText("Which db?"); screen.getByText("solid")
+  expect(screen.queryByText("Which extras?")).toBeNull()
   expect(screen.getAllByRole("radio").length).toBe(2)
+  expect((screen.getByRole("button", { name: "Previous question" }) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(screen.getByRole("button", { name: "Next question" }))
+  screen.getByText("Which extras?")
   expect(screen.getAllByRole("checkbox").length).toBe(2)
-  expect(screen.getAllByText(/Recommended/).length).toBe(1)
+  fireEvent.click(screen.getByRole("button", { name: "Question 1: DB" }))
+  screen.getByText("Which db?")
   screen.getByText("Skip lets the agent go on with its recommended option.")
 })
 
-test("question card needs one answer per question and sends other text", () => {
+test("Submit answers waits for every question and sends other text", () => {
   const onAnswer = vi.fn()
   render(<YourTurn state={asking({ ask_id: "q2", kind: "question", payload: { questions } }, "implement")} onAnswer={onAnswer} />)
-  const submit = screen.getByRole("button", { name: "Submit" }) as HTMLButtonElement
-  expect(submit.disabled).toBe(true)
   fireEvent.click(screen.getByLabelText(/SQLite/))
+  fireEvent.click(screen.getByRole("button", { name: "Next question" }))
+  const submit = screen.getByRole("button", { name: "Submit answers" }) as HTMLButtonElement
   expect(submit.disabled).toBe(true)
+  screen.getByText("1 question left")
   fireEvent.click(screen.getByLabelText(/^A/)); fireEvent.click(screen.getByLabelText(/^B/))
   fireEvent.click(submit)
   expect(onAnswer).toHaveBeenLastCalledWith("q2", "answer", undefined, { "Which db?": "SQLite", "Which extras?": "A, B" })
   cleanup()
   render(<YourTurn state={asking({ ask_id: "q4", kind: "question", payload: { questions } }, "implement")} onAnswer={onAnswer} />)
-  fireEvent.click(screen.getByLabelText(/SQLite/)); fireEvent.click(screen.getByLabelText(/^A/))
-  const others = screen.getAllByRole("textbox")
-  fireEvent.change(others[0], { target: { value: "Green" } })
-  fireEvent.click(screen.getByRole("button", { name: "Submit" }))
+  fireEvent.change(screen.getByRole("textbox", { name: "Other" }), { target: { value: "Green" } })
+  fireEvent.click(screen.getByRole("button", { name: "Next question" }))
+  fireEvent.click(screen.getByLabelText(/^A/))
+  fireEvent.click(screen.getByRole("button", { name: "Submit answers" }))
   expect(onAnswer).toHaveBeenLastCalledWith("q4", "answer", undefined, { "Which db?": "Green", "Which extras?": "A" })
+})
+
+test("picking a single-choice option moves on; keys pick and move", () => {
+  vi.useFakeTimers()
+  render(<YourTurn state={asking({ ask_id: "q5", kind: "question", payload: { questions } }, "implement")} onAnswer={() => {}} />)
+  fireEvent.click(screen.getByLabelText(/SQLite/))
+  act(() => { vi.advanceTimersByTime(400) })
+  screen.getByText("Which extras?")
+  const card = screen.getByRole("group", { name: /Which extras/ })
+  fireEvent.keyDown(card, { key: "2" })
+  expect((screen.getByLabelText(/^B/) as HTMLInputElement).checked).toBe(true)
+  fireEvent.keyDown(card, { key: "ArrowLeft" })
+  screen.getByText("Which db?")
+  vi.useRealTimers()
+})
+
+test("one question has no stepper", () => {
+  render(<YourTurn state={asking({ ask_id: "q6", kind: "question", payload: { questions: [questions[0]] } }, "implement")} onAnswer={() => {}} />)
+  expect(screen.queryByText("Question 1 of 1")).toBeNull()
+  expect(screen.queryByRole("button", { name: "Next question" })).toBeNull()
+  screen.getByRole("button", { name: "Submit answers" })
 })
 
 test("question card Skip sends skip", () => {

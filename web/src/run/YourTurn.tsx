@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState, type KeyboardEvent } from "react"
 import { PersonMark } from "../shell/Shell"
 import { cleanValues, FieldInputs, initialValues, missingRequired, type FieldJson, type Values } from "../fields/Fields"
 import { pickFiles } from "../api"
@@ -161,40 +161,81 @@ const answerOf = (q: Q, p: Pick) => {
     : p.labels[0] ?? other
 }
 
+const Arrow = ({ back }: { back?: boolean }) => (
+  <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><path d={back ? "M10 3.5L5.5 8l4.5 4.5" : "M6 3.5L10.5 8 6 12.5"} /></svg>
+)
+const Tick = () => <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
+const NEXT_MS = 260 // a single-choice pick moves on after this, so you see what you picked
+
+// Claude Code's AskUserQuestion: one question at a time, chips to jump, keys 1-9 to pick and arrows to move.
 function QuestionCard({ ask, step, busy, answer }: { ask: Ask; step: Step; busy: boolean; answer: Answer }) {
   const qs: Q[] = ask.payload.questions ?? []
   const [picks, setPicks] = useState<Pick[]>(() => qs.map(() => ({ labels: [], other: "" })))
+  const [cur, setCur] = useState(0)
+  const timer = useRef<number>()
+  useEffect(() => () => window.clearTimeout(timer.current), [])
   const set = (i: number, f: (p: Pick) => Pick) => setPicks(ps => ps.map((p, j) => (j === i ? f(p) : p)))
   const answers = qs.map((q, i) => answerOf(q, picks[i]))
-  const ready = answers.every(Boolean)
+  const left = answers.filter(a => !a).length
+  const many = qs.length > 1, last = cur === qs.length - 1
+  const go = (i: number) => { window.clearTimeout(timer.current); setCur(Math.max(0, Math.min(qs.length - 1, i))) }
+  const submit = () => { if (!left && !busy) answer(ask.ask_id, "answer", undefined, Object.fromEntries(qs.map((q, i) => [q.question, answers[i]]))) }
+  const q = qs[cur], p = picks[cur], kind = q.multiSelect ? "checkbox" : "radio"
+  const pick = (label: string, on: boolean) => {
+    set(cur, x => ({ other: q.multiSelect ? x.other : "", labels: q.multiSelect ? (on ? [...x.labels, label] : x.labels.filter(l => l !== label)) : [label] }))
+    if (!q.multiSelect && on && !last) { const to = cur + 1; window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setCur(to), NEXT_MS) }
+  }
+  const keys = (e: KeyboardEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement).matches("input:not([type=radio]):not([type=checkbox]), textarea")) {
+      if (e.key === "Enter") { e.preventDefault(); last ? submit() : go(cur + 1) }
+      return
+    }
+    const n = Number(e.key)
+    if (n >= 1 && n <= q.options.length) { const o = q.options[n - 1]; pick(o.label, !(q.multiSelect && p.labels.includes(o.label))); e.preventDefault() }
+    else if (e.key === "ArrowRight" && many) { go(cur + 1); e.preventDefault() }
+    else if (e.key === "ArrowLeft" && many) { go(cur - 1); e.preventDefault() }
+    else if (e.key === "Enter") { last ? submit() : go(cur + 1); e.preventDefault() }
+  }
   return (
-    <div className="ask">
+    <div className="ask qask">
       <h4>{agentName(step.agent)} {qs.length === 1 ? "has a question" : `has ${qs.length} questions`}</h4>
       <Head step={step} kind="question" />
-      {qs.map((q, i) => {
-        const p = picks[i], kind = q.multiSelect ? "checkbox" : "radio"
-        return (
-          <fieldset key={i} className="fgroup">
-            <legend><span className="chip">{q.header}</span> {q.question}</legend>
-            {q.options.map(o => (
-              <label key={o.label} className="fopt">
-                <input type={kind} name={`${ask.ask_id}-${i}`} checked={p.labels.includes(o.label)}
-                  onChange={e => set(i, x => ({ ...x, other: q.multiSelect ? x.other : "",
-                    labels: q.multiSelect ? (e.target.checked ? [...x.labels, o.label] : x.labels.filter(l => l !== o.label)) : [o.label] }))} />
-                {o.label}{o.description && <small> {o.description}</small>}
-              </label>))}
-            <label className="fopt">Other
-              <input aria-label="Other" value={p.other}
-                onChange={e => set(i, x => ({ labels: q.multiSelect ? x.labels : [], other: e.target.value }))} />
-            </label>
-          </fieldset>)
-      })}
-      <div className="acts two">
-        <button type="button" className="p" disabled={busy || !ready}
-          onClick={() => answer(ask.ask_id, "answer", undefined, Object.fromEntries(qs.map((q, i) => [q.question, answers[i]])))}>Submit</button>
-        <button type="button" disabled={busy} onClick={() => answer(ask.ask_id, "skip")}>Skip</button>
+      {many && <nav className="qprog" aria-label="Questions">
+        {qs.map((x, i) => (
+          <button key={i} type="button" className={"qchip" + (answers[i] ? " ok" : "")} aria-current={i === cur ? "step" : undefined}
+            aria-label={`Question ${i + 1}: ${x.header}`} onClick={() => go(i)}>
+            <i>{answers[i] ? <Tick /> : i + 1}</i>{x.header}
+          </button>))}
+      </nav>}
+      <fieldset key={cur} className="fgroup qcard" onKeyDown={keys}>
+        <legend>
+          {many && <small className="qcount">Question {cur + 1} of {qs.length}</small>}
+          {!many && <span className="chip">{q.header}</span>}
+          <span className="qtext">{q.question}</span>
+          {q.multiSelect && <small className="qhint">Pick any that apply</small>}
+        </legend>
+        {q.options.map((o, n) => (
+          <label key={o.label} className="fopt">
+            <input type={kind} name={`${ask.ask_id}-${cur}`} checked={p.labels.includes(o.label)} onChange={e => pick(o.label, e.target.checked)} />
+            <span className="olabel">{o.label}</span>
+            {n < 9 && <kbd aria-hidden="true">{n + 1}</kbd>}
+            {o.description && <small> {o.description}</small>}
+          </label>))}
+        <label className="fopt other">Other
+          <input aria-label="Other" placeholder="Type your own answer" value={p.other}
+            onChange={e => set(cur, x => ({ labels: q.multiSelect ? x.labels : [], other: e.target.value }))} />
+        </label>
+      </fieldset>
+      <div className="qnav">
+        {many && <button type="button" className="gbtn" aria-label="Previous question" disabled={cur === 0} onClick={() => go(cur - 1)}><Arrow back />Previous</button>}
+        <button type="button" className="gbtn ghost" disabled={busy} onClick={() => answer(ask.ask_id, "skip")}>Skip</button>
+        <span className="qleft">{last && left ? `${left} question${left === 1 ? "" : "s"} left` : ""}</span>
+        {many && !last
+          ? <button type="button" className="gbtn p" aria-label="Next question" onClick={() => go(cur + 1)}>Next<Arrow /></button>
+          : <button type="button" className="gbtn p" disabled={busy || left > 0} onClick={submit}>Submit answers</button>}
       </div>
       <p className="small">Skip lets the agent go on with its recommended option.</p>
+      <p className="small qkeys" aria-hidden="true"><kbd>1</kbd>–<kbd>9</kbd> pick{many && <> · <kbd>←</kbd> <kbd>→</kbd> move</>} · <kbd>Enter</kbd> {many ? "next" : "submit"}</p>
     </div>
   )
 }
