@@ -57,6 +57,9 @@ const pk = (key: string) => `/api/projects/${encodeURIComponent(key)}`
 export type PipelineFile = { file: string; yaml: string; etag: string; pipeline: PipelineJson }
 export const getPipelineFile = (key: string, path: string) =>
   api<PipelineFile>(`${pk(key)}/pipelines/file?path=${encodeURIComponent(path)}`)
+export const getPromptFile = (key: string, pipeline: string, path: string) =>
+  api<{ text: string }>(`${pk(key)}/pipelines/prompt-file?pipeline=${encodeURIComponent(pipeline)}&path=${encodeURIComponent(path)}`)
+    .then((r) => r.text)
 export const savePipeline = (key: string, body: { file: string | null; yaml: string; etag: string | null }) =>
   api<{ file: string; etag: string }>(`${pk(key)}/pipelines`, { method: "PUT", body: JSON.stringify(body) })
 export const getAgents = () => api<AgentInfo[]>("/api/agents")

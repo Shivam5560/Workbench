@@ -408,8 +408,8 @@ class Runner:
                         "status": status.get(s.id, "wait"),
                         "secs": round(end.get(s.id, now) - start[s.id]) if s.id in start else 0,
                         "cost": round(cost[s.id], 4),
-                        "parallel_group": gi if par else None, "on_send_back": s.on_send_back, "stage": s.stage,
-                        "prompt": s.prompt or s.run,  # the step panel's Instructions (a check's command)
+                        "parallel_group": gi if par else None, "on_send_back": s.on_send_back, "on_fail": s.on_fail,
+                        "stage": s.stage, "prompt": s.prompt or s.run,  # the step panel's Instructions (a check's command)
                         "carried_from": f.carried.get(s.id),
                     })
         return {"run": asdict(row), "steps": steps, "pending": self.asks.pending(run_id),

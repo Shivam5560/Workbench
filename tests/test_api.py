@@ -587,3 +587,15 @@ def test_rerun_route(api, project):
     bad = api.post(f"/api/runs/{rid}/rerun", json={"from_step": "zz"})
     assert bad.status_code == 409 and bad.json()["error"] == "Step zz is not in the pipeline any more."
     assert api.post("/api/runs/999/rerun", json={"from_step": "x"}).status_code == 404
+
+
+def test_prompt_file_route(api, project):
+    key = open_project(api, project)["key"]
+    (project / ".claude/pipelines/prompts").mkdir()
+    (project / ".claude/pipelines/prompts/r.md").write_text("hello", encoding="utf-8")
+    (project.parent / "secret.md").write_text("no", encoding="utf-8")
+    q = {"pipeline": PIPE}
+    r = api.get(f"/api/projects/{key}/pipelines/prompt-file", params={**q, "path": "prompts/r.md"})
+    assert r.status_code == 200 and r.json() == {"text": "hello"}
+    assert api.get(f"/api/projects/{key}/pipelines/prompt-file", params={**q, "path": "../../../secret.md"}).status_code == 400
+    assert api.get(f"/api/projects/{key}/pipelines/prompt-file", params={**q, "path": "nope.md"}).status_code == 404

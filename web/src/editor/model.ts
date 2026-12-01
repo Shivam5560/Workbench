@@ -16,8 +16,10 @@ export type EdNode = {
   session?: "fresh" | "continue" | null // continue: carry on the last same-agent step's session
   machine?: string | null // checks only: a machine set up on this computer; null = here
   prompt: string
+  promptFile?: string | null // agent and action steps: instructions kept in this file (relative to the pipeline's folder)
   run: string
-  back: string | null // a node key
+  back: string | null // a node key: a gate's send-back target, or a check's on-fail target
+  tries?: number | null // a check with an on-fail target: runs before it stops and asks; null = 3
   par: boolean
   linkedFolders: string[]
   fields: FieldJson[]
@@ -31,6 +33,7 @@ export type StepJson = {
   id: string; name: string; type: Kind; agent: AgentName | null; model?: string | null; effort?: Effort | null; prompt: string | null
   context?: Context | null; session?: "fresh" | "continue" | null; machine?: string | null
   run: string | null; on_send_back: string | null; linked_folders: string[]; fields?: FieldJson[]; stage?: string | null
+  prompt_file?: string | null; on_fail?: string | null; max_attempts?: number | null
 }
 export type PipelineJson = { name: string; default: boolean; agent: AgentName; context?: Context; inputs?: FieldJson[]; steps: (StepJson | { parallel: StepJson[] })[] }
 
@@ -38,7 +41,7 @@ export const AGENT_LABEL: Record<AgentName, string> = { "claude-code": "Claude C
 const DEFAULT_NAME: Record<Kind, string> = { agent: "New agent step", gate: "New gate", check: "New check", action: "New action", input: "New input" }
 
 const newNode = (key: string, kind: Kind, back: string | null): EdNode => ({
-  key, id: null, name: DEFAULT_NAME[kind], kind, agent: null, model: null, effort: null, prompt: "", run: kind === "check" ? "npm test" : "", back, par: false, linkedFolders: [], fields: [], stage: null, context: null, session: null, machine: null,
+  key, id: null, name: DEFAULT_NAME[kind], kind, agent: null, model: null, effort: null, prompt: "", promptFile: null, run: kind === "check" ? "npm test" : "", back, tries: null, par: false, linkedFolders: [], fields: [], stage: null, context: null, session: null, machine: null,
 })
 const nextKey = (m: EdModel) => "n" + (Math.max(0, ...m.nodes.map((n) => +n.key.slice(1))) + 1)
 
@@ -54,7 +57,8 @@ export function fromPipeline(p: PipelineJson): EdModel {
     name: p.name, isDefault: p.default, agent: p.agent, context: p.context ?? "full", inputs: p.inputs ?? [],
     nodes: flat.map(({ s, par }, i) => ({
       key: "n" + (i + 1), id: s.id, name: s.name, kind: s.type, agent: s.agent, model: s.model ?? null, effort: s.effort ?? null, prompt: s.prompt ?? "", run: s.run ?? "",
-      back: s.on_send_back ? idKey[s.on_send_back] ?? null : null, par, linkedFolders: s.linked_folders ?? [], fields: s.fields ?? [], stage: s.stage ?? null,
+      back: (s.on_send_back ?? s.on_fail) ? idKey[(s.on_send_back ?? s.on_fail)!] ?? null : null, par,
+      promptFile: s.prompt_file ?? null, tries: s.max_attempts ?? null, linkedFolders: s.linked_folders ?? [], fields: s.fields ?? [], stage: s.stage ?? null,
       context: s.context ?? null, session: s.session ?? null, machine: s.machine ?? null,
     })),
   }
@@ -175,8 +179,10 @@ export function toPipelineJson(m: EdModel): PipelineJson {
     id: ids[n.key], name: n.name, type: n.kind, agent: n.kind === "agent" ? n.agent : null,
     model: n.kind === "agent" || n.kind === "action" ? n.model : null,
     effort: n.kind === "agent" || n.kind === "action" ? n.effort ?? null : null,
-    prompt: n.kind === "agent" || n.kind === "action" ? n.prompt : null, run: n.kind === "check" ? n.run : null,
+    prompt: talks(n) && !n.promptFile ? n.prompt : null, run: n.kind === "check" ? n.run : null,
     on_send_back: n.kind === "gate" && n.back ? ids[n.back] ?? null : null, linked_folders: n.linkedFolders,
+    ...(talks(n) && n.promptFile ? { prompt_file: n.promptFile } : {}),
+    ...(n.kind === "check" && n.back ? { on_fail: ids[n.back] ?? null, ...(n.tries && n.tries !== 3 ? { max_attempts: n.tries } : {}) } : {}),
     fields: n.kind === "input" ? n.fields : [], stage: n.stage,
     ...(n.kind === "check" && n.machine ? { machine: n.machine } : {}),
     ...(talks(n) && n.context ? { context: n.context } : {}), ...(talks(n) && n.session ? { session: n.session } : {}),

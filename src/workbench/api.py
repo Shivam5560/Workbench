@@ -103,6 +103,7 @@ _PICKING = threading.Lock()
 
 
 DEFAULT_BUDGET_USD = 5.0
+PROMPT_FILE_MAX = 64 * 1024  # bytes of a prompt_file the editor shows
 
 
 class StartRun(BaseModel):
@@ -352,6 +353,20 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
                 "pipeline": {"name": p.name, "default": p.default, "agent": p.agent,
                              **({} if p.context == "full" else {"context": p.context}),
                              "inputs": [field_json(f) for f in p.inputs], "steps": steps}}
+
+    @app.get("/api/projects/{key}/pipelines/prompt-file")
+    def prompt_file_get(key: str, pipeline: str, path: str):
+        """A step's prompt_file, for the editor to show: inside the project, text, at most 64 KB."""
+        project = project_path(key)
+        f, _ = pipeline_file(project, pipeline)
+        target = (f.parent / path).resolve()
+        if not target.is_relative_to(project.resolve()):
+            raise HTTPException(400, f"{path} is outside the project")
+        try:
+            raw = target.read_bytes()[:PROMPT_FILE_MAX]
+        except OSError:
+            raise HTTPException(404, f"prompt_file not found: {path}") from None
+        return {"text": raw.decode("utf-8", errors="replace")}
 
     @app.put("/api/projects/{key}/pipelines")
     def pipeline_save(key: str, body: SavePipeline):

@@ -90,7 +90,7 @@ export function RunView({ runId, project, onYourTurn }: Props) {
   const key = (run.title.match(KEY) ?? run.branch?.match(KEY))?.[0]
   const agents = [...new Set(steps.filter(s => s.agent).map(s => agentName(s.agent)))].join(" + ")
   const stations: StationIn[] = steps.map(s => ({
-    id: s.id, no: s.no, name: s.name, type: s.type, parallelGroup: s.parallel_group, backTo: s.on_send_back, state: s.status, loopOn: state.reworking.includes(s.id),
+    id: s.id, no: s.no, name: s.name, type: s.type, parallelGroup: s.parallel_group, backTo: s.on_send_back ?? s.on_fail ?? null, state: s.status, loopOn: state.reworking.includes(s.id),
     stage: s.stage ?? null, secs: stepSecs(s, t), cost: s.cost, tokens: s.tokens,
     sub: s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t))
       : s.status === "done" ? (s.type === "gate" ? "Approved" : fmtT(stepSecs(s, t))) : s.status === "failed" ? "Failed" : s.machine ? `On ${s.machine}` : KIND_SUB[s.type],

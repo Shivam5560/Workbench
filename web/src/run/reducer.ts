@@ -12,7 +12,7 @@ export type RunRow = {
 export type StepType = "agent" | "gate" | "check" | "action" | "input"
 export type SnapStep = {
   id: string; no: string; name: string; type: StepType; agent: string | null; model?: string | null; effort?: string | null; context?: string | null; session?: string | null; machine?: string | null; status: string; secs: number; cost: number
-  parallel_group: number | null; on_send_back: string | null; prompt: string | null; stage?: string | null
+  parallel_group: number | null; on_send_back: string | null; on_fail?: string | null; prompt: string | null; stage?: string | null
 }
 export type AskKind = "permission" | "folder" | "gate" | "check_failed" | "budget" | "question" | "input"
 export type Ask = { ask_id: string; kind: AskKind; step_id: string; payload: Record<string, any>; at: number }
