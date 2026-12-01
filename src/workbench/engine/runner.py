@@ -416,6 +416,7 @@ class Runner:
         if self._saver is None:
             self._conn = await aiosqlite.connect(self.checkpoint_path)
             self._saver = AsyncSqliteSaver(self._conn)
+            await self._sweep_checkpoints()
         r = _Run(run_id, project, pipeline, slot.cwd, row.slot_key, compile_pipeline(pipeline, self._steps, self._saver))
         r.may_run.set()
         for e in self.store.events(run_id):
@@ -537,23 +538,39 @@ class Runner:
         for ask_id in self.asks.drop(r.id):
             self._emit(r.id, "answer", None, {"ask_id": ask_id, "decision": status, "note": None})
         try:  # before the status change: no await may sit between "ended" and the slot release
-            await self._prune_checkpoints(r.id)
+            await self._clean_checkpoints(r.id, status)
         except Exception:
             logging.getLogger(__name__).exception("checkpoint prune failed for run %s", r.id)
         self._run_status(r.id, status)
         await self._next_in(r.slot_key)
 
-    async def _prune_checkpoints(self, run_id: int) -> None:
-        """Keep only the latest checkpoint (and its writes) of a finished run; that is all resume_from needs."""
-        if self._conn is None:
+    async def _clean_checkpoints(self, run_id: int, status: RunStatus) -> None:
+        """Cleanup policy for an ended run. A failed run keeps its latest checkpoint: Resume needs it.
+        A done or stopped run can never resume, so it keeps none. Active runs are never cleaned."""
+        if self._conn is None or status not in _ENDED:
             return
         tid = str(run_id)
+        keep = " AND checkpoint_id <> (SELECT MAX(checkpoint_id) FROM checkpoints WHERE thread_id=?)"
+        args = (tid, tid) if status == "failed" else (tid,)
+        await self._saver.setup()  # takes the lock itself
         async with self._saver.lock:  # the saver's writers share this connection
             for table in ("checkpoints", "writes"):
                 await self._conn.execute(
-                    f"DELETE FROM {table} WHERE thread_id=? AND checkpoint_id <> "
-                    "(SELECT MAX(checkpoint_id) FROM checkpoints WHERE thread_id=?)", (tid, tid))
+                    f"DELETE FROM {table} WHERE thread_id=?" + (keep if status == "failed" else ""), args)
             await self._conn.commit()
+
+    async def _sweep_checkpoints(self) -> None:
+        """Apply the policy to runs that ended before it existed (or before a crash)."""
+        await self._saver.setup()
+        async with self._conn.execute("SELECT DISTINCT thread_id FROM checkpoints") as cur:
+            tids = [t for (t,) in await cur.fetchall()]
+        for tid in tids:
+            try:
+                st = self.store.get_run(int(tid)).status
+            except (KeyError, ValueError):
+                continue  # not ours to judge: leave it
+            if st in _ENDED and int(tid) not in self._runs:
+                await self._clean_checkpoints(int(tid), st)
 
     def _expire(self, r: _Run, ask_id: str, value: Any = None) -> None:
         """Close an ask nobody can answer any more; `value` is handed to whoever still waits on it."""

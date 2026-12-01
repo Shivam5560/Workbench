@@ -446,12 +446,33 @@ def _checkpoints(home, rid):
         return c.execute("SELECT COUNT(*) FROM checkpoints WHERE thread_id=?", (str(rid),)).fetchone()[0]
 
 
-async def test_finished_run_keeps_only_latest_checkpoint(runner, project, fake, tmp_home):
+async def test_active_run_keeps_every_checkpoint_and_done_run_keeps_none(runner, project, fake, tmp_home):
     rid = await runner.start(project, PIPE, "t", None)
     gate = await until(lambda: ask_of(runner, rid, "gate"))
+    held = _checkpoints(tmp_home, rid)
+    assert held > 1
+    await runner._sweep_checkpoints()  # never touches an active run
+    assert _checkpoints(tmp_home, rid) == held
     await runner.answer(rid, gate["ask_id"], "approve")
     await until(lambda: status(runner, rid) == "done")
-    await until(lambda: _checkpoints(tmp_home, rid) == 1)  # pruned before the status flips
+    assert _checkpoints(tmp_home, rid) == 0  # cleaned before the status flips
+
+
+async def test_sweep_cleans_runs_that_ended_without_cleanup(runner, project, fake, tmp_home, monkeypatch):
+    async def skip(run_id, status):
+        pass
+
+    clean = runner._clean_checkpoints
+    monkeypatch.setattr(runner, "_clean_checkpoints", skip)
+    write_pipeline(project, agent("a"), agent("b"), ACTION)
+    fake.script = {"b": [StepResult(False, "s-b", 0.01, 5, "", error="boom")]}
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) == "failed")
+    assert _checkpoints(tmp_home, rid) > 1
+    monkeypatch.setattr(runner, "_clean_checkpoints", clean)
+    runner._runs.pop(rid, None)
+    await runner._sweep_checkpoints()
+    assert _checkpoints(tmp_home, rid) == 1  # failed: the latest stays for Resume
 
 
 async def test_failed_run_resumes_after_prune(runner, project, fake, tmp_home):
@@ -459,7 +480,7 @@ async def test_failed_run_resumes_after_prune(runner, project, fake, tmp_home):
     fake.script = {"b": [StepResult(False, "s-b", 0.01, 5, "", error="boom")]}
     rid = await runner.start(project, PIPE, "t", None)
     await until(lambda: status(runner, rid) == "failed")
-    await until(lambda: _checkpoints(tmp_home, rid) == 1)  # pruned before the status flips
+    assert _checkpoints(tmp_home, rid) == 1  # failed keeps its latest
     fake.script = {}
     await runner.resume_from(rid)
     await until(lambda: status(runner, rid) == "done")
@@ -467,10 +488,10 @@ async def test_failed_run_resumes_after_prune(runner, project, fake, tmp_home):
 
 
 async def test_a_failing_prune_still_releases_the_slot(runner, project, fake, monkeypatch):
-    async def boom(run_id):
+    async def boom(run_id, status):
         raise OSError("database is locked")
 
-    monkeypatch.setattr(runner, "_prune_checkpoints", boom)
+    monkeypatch.setattr(runner, "_clean_checkpoints", boom)
     write_pipeline(project, agent("a"), agent("b"), ACTION)
     fake.script = {"b": [StepResult(False, "s-b", 0.01, 5, "", error="boom")]}
     rid = await runner.start(project, PIPE, "t", None)
