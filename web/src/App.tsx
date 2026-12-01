@@ -10,6 +10,7 @@ import { SettingsView } from "./settings/SettingsView"
 import { useHome } from "./home/useHome"
 import { RunView } from "./run/RunView"
 import { Shell, ShellFoot, lineName, type Place } from "./shell/Shell"
+import { Limits } from "./run/Limits"
 import { Toast } from "./shell/Toast"
 import { useAlerts } from "./shell/useAlerts"
 import { useTabAlert } from "./shell/useTabAlert"
@@ -73,11 +74,17 @@ export function App() {
     key: page === "home" && !editProject ? undefined : selected ?? undefined }
 
   const onRunView = page === "run" && !!runProject && !editProject
+  // plan limits for the agents in view: the open run's steps, else the picked project's pipelines, else every line's
+  const [runAgents, setRunAgents] = useState<string[]>([])
+  const pipelineAgents = (ls = home?.lines ?? []) => [...new Set(ls.flatMap(l => l.pipelines.flatMap(p => p.agents ?? [p.agent ?? l.agent])))]
+  const limitAgents = onRunView ? runAgents
+    : selected && page !== "home" ? pipelineAgents(home?.lines.filter(l => l.key === selected)) : pipelineAgents()
   const { toast, review } = useAlerts({ lines: home?.lines, onRunView, openRun: (key, id) => navigate({ view: "run", key, run: id }) })
   useTabAlert(askKeys.size, onRunView && run ? `${home?.lines.find(l => l.key === run.key)?.run?.status === "done" ? "Done · " : ""}Run ${run.id} · Workbench` : "Workbench")
 
   return (
-    <Shell lines={lines} current={current} onNavigate={navigate} foot={<ShellFoot conn={conn} agents={agents} agent={home?.lines.find(l => l.key === selected)?.agent} />}>
+    <Shell lines={lines} current={current} onNavigate={navigate} foot={<ShellFoot conn={conn} agents={agents} agent={home?.lines.find(l => l.key === selected)?.agent} />}
+      limits={<Limits agents={limitAgents} />}>
       <Toast toast={toast} onReview={review} />
       {error && <p className="err" role="alert">{error}</p>}
       {pending && <ConfirmBar message="You have unsaved changes." onDiscard={() => go(pending)} onKeep={() => setPending(null)} />}
@@ -91,7 +98,7 @@ export function App() {
         : showProj
         ? <ProjectPage key={showProj.key} project={showProj} tick={tick} onStarted={choose} onEdit={openEditor} />
         : page === "run" && run && (runProject || !loaded)
-        ? runProject && <RunView key={run.id} runId={run.id} project={runProject} onYourTurn={noop}
+        ? runProject && <RunView key={run.id} runId={run.id} project={runProject} onYourTurn={noop} onAgents={setRunAgents}
             onOpenRun={id => choose(id, run.key)} />
         : home && <HomeView home={home}
             onOpenRun={(key, id) => choose(id, key)}

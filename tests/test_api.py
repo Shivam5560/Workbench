@@ -367,7 +367,8 @@ def test_home_prefers_waiting_run_and_counts_line_once(api, git_repo):
     home = api.get("/api/home").json()
     [line] = home["lines"]
     assert (line["key"], line["name"], line["git"], line["line_index"]) == (key, "my repo", True, 0)
-    assert line["pipelines"] == [{"file": PIPE, "name": "Jira to MR", "default": True, "agent": "claude-code"}]
+    assert line["pipelines"] == [{"file": PIPE, "name": "Jira to MR", "default": True, "agent": "claude-code",
+                                  "agents": ["claude-code"]}]
     assert line["run"]["id"] == r1 and line["run"]["ask"]["kind"] == "gate" and line["run"]["branch"] == "b1"
 
 

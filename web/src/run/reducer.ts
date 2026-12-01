@@ -28,6 +28,8 @@ export type Step = Omit<SnapStep, "status" | "secs"> & {
   status: StationState; tokens: number; start: number | null; end: number | null; usage?: UsageRow[]
   subagents?: Record<string, string> // background subagents still running: id -> name
   output?: string // its result: an agent's last message, a check's command output
+  carried?: { usd: number; tokens: number; secs: number; models: UsageRow[] } // what it took in the run it came from
+  live?: { usd: number; tokens: number } // the running estimate already in cost and tokens, until its usage comes
 }
 export type FeedItem = {
   id: number; kind: "tool" | "think" | "ms" | "me" | "reply"; step: string | null; text?: string
@@ -108,7 +110,7 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       const st = STATION[d.status] ?? "wait"
       patch(e.step_id, x => st === "wait" ? { status: st, start: null, end: null, subagents: {} }
         : st === "run" || st === "ask" ? { status: st, start: x.start === null || x.end !== null ? e.ts : x.start, end: null }
-        : { status: st, end: e.ts, subagents: {}, ...(d.carried_from ? { carried_from: d.carried_from } : {}) })
+        : { status: st, end: e.ts, subagents: {}, ...(d.carried_from ? { carried_from: d.carried_from, carried: d.carried } : {}) })
       if (st === "done" || st === "failed")
         n.reworking = s.reworking.filter(g => s.steps.find(x => x.id === g)?.on_send_back !== e.step_id)
       if (step && step.type !== "gate" && (st === "done" || st === "failed"))
@@ -154,7 +156,7 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       break
     }
     case "message":
-      feed({ kind: "me", to: label(), text: d.text, held: !!d.held })
+      feed({ kind: "me", to: d.to ? `${d.to} (via ${label()})` : label(), text: d.text, held: !!d.held })
       break
     case "delivered": // held messages went out once the agent had your answer
       n.feed = s.feed.map(f => (f.held && f.step === e.step_id ? { ...f, held: false } : f))
@@ -164,13 +166,23 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
         { id: e.seq, step: e.step_id, kind: "ms", text: d.message, ok: false }]
       break
     case "error":
+    case "limit": // a plan limit paused the run; the message says when it carries on
       feed({ kind: "ms", text: d.message, ok: false })
       break
-    case "usage":
-      n.run = { ...s.run, cost_usd: s.run.cost_usd + d.usd, tokens: s.run.tokens + d.tokens }
-      n.usage = addRows(s.usage ?? [], d.models ?? [])
-      patch(e.step_id, x => ({ cost: x.cost + d.usd, tokens: x.tokens + d.tokens, usage: addRows(x.usage ?? [], d.models ?? []) }))
+    case "live": { // swap the step's last estimate for this one, in the step and in the run
+      const was = s.steps.find(x => x.id === e.step_id)?.live ?? { usd: 0, tokens: 0 }
+      n.run = { ...s.run, cost_usd: s.run.cost_usd + d.usd - was.usd, tokens: s.run.tokens + d.tokens - was.tokens }
+      patch(e.step_id, x => ({ cost: x.cost + d.usd - was.usd, tokens: x.tokens + d.tokens - was.tokens, live: { usd: d.usd, tokens: d.tokens } }))
       break
+    }
+    case "usage": { // the real figures replace the estimate
+      const was = s.steps.find(x => x.id === e.step_id)?.live ?? { usd: 0, tokens: 0 }
+      n.run = { ...s.run, cost_usd: s.run.cost_usd + d.usd - was.usd, tokens: s.run.tokens + d.tokens - was.tokens }
+      n.usage = addRows(s.usage ?? [], d.models ?? [])
+      patch(e.step_id, x => ({ cost: x.cost + d.usd - was.usd, tokens: x.tokens + d.tokens - was.tokens, live: undefined,
+        usage: addRows(x.usage ?? [], d.models ?? []) }))
+      break
+    }
     case "run_status": {
       const ended = ENDED.includes(d.status)
       n.run = { ...s.run, status: d.status, ended_at: ended ? e.ts : null }

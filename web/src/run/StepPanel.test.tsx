@@ -106,7 +106,17 @@ test("clicking re-run calls onRerun with the station, and shows a refusal", asyn
 test("carried station says where it came from", () => {
   const s = fromSnapshot(snapshot([step("implement", "06", "Implement", "agent", "done", { carried_from: 40 })]))
   render(panel(s))
-  screen.getByText("Carried from run 40. It didn't run again.")
+  screen.getByText(/Carried from run 40. It didn't run again/)
+})
+
+test("carried station shows what it took in the run it came from", () => {
+  let s = fromSnapshot(snapshot([step("implement", "06", "Implement", "agent", "wait")]))
+  s = applyEvent(s, ev(1, "step_status", "implement",
+    { status: "done", carried_from: 40, carried: { usd: 1.25, tokens: 42000, secs: 125, models: [] } }))
+  render(panel(s))
+  screen.getByText("$1.25")
+  expect(screen.getAllByText(/in run 40/).length).toBeGreaterThan(0)
+  screen.getByText(/2:05/)
 })
 
 test("step panel lists the subagents still running", () => {

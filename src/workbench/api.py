@@ -20,12 +20,12 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import machines
+from . import limits, machines
 from .audit import audit_lines
 from .linked import LinkedFolder, check_folder, linked_folders, saved, set_access
 from .engine.runner import Runner
 from .inputs import InputError
-from .pipeline import (AGENT_DIRS, AGENT_LABELS, AgentName, Parallel, PipelineError, Step, field_json, list_pipelines,
+from .pipeline import (AGENT_DIRS, AGENT_LABELS, AgentName, Parallel, PipelineError, Step, field_json, flat_steps, list_pipelines,
                        load_pipeline, parse_pipeline_text, slugify_filename, station_numbers)
 from .slots import file_diff, plan_slot
 from .store import _ACTIVE, TRANSCRIPT_DAYS, Event, Store, retention_loop
@@ -132,6 +132,10 @@ class Budget(BaseModel):
 
 class Text(BaseModel):
     text: str
+
+
+class Message(Text):
+    to: str | None = None  # a running subagent's name: the main agent forwards it
 
 
 class Settings(BaseModel):
@@ -564,9 +568,14 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
         return {"ok": True}
 
     @app.post("/api/runs/{run_id}/steps/{step}/messages")
-    async def message(run_id: int, step: str, body: Text):
+    async def message(run_id: int, step: str, body: Message):
         run_row(run_id)
-        return await ok(svc.runner.message(run_id, step, body.text))
+        return await ok(svc.runner.message(run_id, step, body.text, body.to))
+
+    @app.post("/api/runs/{run_id}/steps/{step}/subagents/{task}/stop")
+    async def stop_subagent(run_id: int, step: str, task: str):
+        run_row(run_id)
+        return await ok(svc.runner.stop_subagent(run_id, step, task))
 
     @app.post("/api/runs/{run_id}/steps/{step}/follow-up")
     async def follow_up(run_id: int, step: str, body: Text):
@@ -621,6 +630,11 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
 
         return EventSourceResponse(stream(), ping=15)
 
+    @app.get("/api/limits")
+    async def plan_limits(agents: str | None = None):
+        """?agents=claude-code,codex: only those (a pipeline's agents); otherwise every agent."""
+        return await asyncio.to_thread(limits.read, agents.split(",") if agents else None)
+
     @app.get("/api/settings")
     def get_settings():
         return {"transcript_days": svc.store.get_setting(TRANSCRIPT_DAYS, 30)}
@@ -655,7 +669,9 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
             lines.append({"key": p["key"], "name": names[p["path"]], "path": p["path"], "line_index": p["line_index"],
                           "git": git[p["path"]], "agent": agent_of(p["key"]),
                           "pipelines": [{"file": _rel(path, f), "name": pl.name, "default": pl.default,
-                                         "agent": pl.agent} for f, pl in ok_],
+                                         "agent": pl.agent, "agents": sorted({  # every agent its steps use
+                                             st.agent or pl.agent or agent_of(p["key"]) for st in flat_steps(pl)
+                                             if st.type in ("agent", "action")})} for f, pl in ok_],
                           "run": svc.runner.summary(pick.id) if pick else None})
         recent = []
         for r in svc.store.recent_runs(10):

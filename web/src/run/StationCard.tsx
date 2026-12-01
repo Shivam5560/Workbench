@@ -15,9 +15,16 @@ export function StationCard({ step: s, el, now, asking }: { step: Step; el: Elem
       <dl>
         <dt>Kind</dt><dd>{KIND[s.type]}</dd>
         {(s.type === "agent" || s.type === "action") && <><dt>Agent</dt><dd>{agentName(s.agent)}</dd>{s.model && <><dt>Model</dt><dd>{s.model}</dd></>}{s.effort && <><dt>Effort</dt><dd>{s.effort}</dd></>}</>}
-        <dt>Time</dt><dd>{secs ? fmtT(secs) : "–"}</dd>
-        <dt>Cost</dt><dd>{s.cost ? usd(s.cost) : "–"}</dd>
-        <dt>Tokens</dt><dd>{s.tokens ? (s.tokens / 1000).toFixed(1) + "k" : "–"}</dd>
+        {s.carried ? <>
+          <dt>Ran in</dt><dd>Run {s.carried_from}</dd>
+          <dt>Time</dt><dd>{s.carried.secs ? fmtT(s.carried.secs) : "–"}</dd>
+          <dt>Cost</dt><dd>{s.carried.usd ? usd(s.carried.usd) : "–"}</dd>
+          <dt>Tokens</dt><dd>{s.carried.tokens ? (s.carried.tokens / 1000).toFixed(1) + "k" : "–"}</dd>
+        </> : <>
+          <dt>Time</dt><dd>{secs ? fmtT(secs) : "–"}</dd>
+          <dt>Cost</dt><dd>{s.cost ? usd(s.cost) : "–"}</dd>
+          <dt>Tokens</dt><dd>{s.tokens ? (s.tokens / 1000).toFixed(1) + "k" : "–"}</dd>
+        </>}
       </dl>
       <p className="hintl">Click to open this step</p>
     </div>

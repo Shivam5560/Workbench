@@ -88,7 +88,7 @@ export type RunSummary = {
 export type AuditLine = { ts: number; cls: "sys" | "you" | "agent" | "bad"; who: string; text: string; note: string | null; project?: string | null }
 export type HomeJson = {
   lines: { key: string; name: string; path: string; line_index: number; git: boolean; agent: AgentName
-    pipelines: { file: string; name: string; default: boolean; agent: string }[]; run: RunSummary | null }[]
+    pipelines: { file: string; name: string; default: boolean; agent: string; agents?: string[] }[]; run: RunSummary | null }[]
   recent: AuditLine[]
 }
 export type Settings = { transcript_days: number }
@@ -117,7 +117,7 @@ export const setLinkedFolder = (key: string, path: string, access: Access) =>
 
 // One record of a step's stored transcript: the agent's own events plus the prompt it was given.
 export type TranscriptRec = { ts: number; kind: string; text?: string; id?: string; name?: string; verb?: string; target?: string
-  input?: Record<string, unknown>; tool_use_id?: string; is_error?: boolean
+  input?: Record<string, unknown>; tool_use_id?: string; is_error?: boolean; steer?: boolean; agent?: string; status?: string; model?: string; to?: string
   run?: string; exit?: number; output?: string; machine?: string } // a check's record
 export const getDiff = (runId: number, path: string) => api<{ path: string; diff: string }>(`/api/runs/${runId}/diff?path=${encodeURIComponent(path)}`)
 export const getTranscript = (runId: number, step: string, after = 0) =>

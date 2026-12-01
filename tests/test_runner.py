@@ -1454,3 +1454,17 @@ async def test_continue_step_with_no_turn_still_fails(runner, project, fake):
     rid = await runner.start(project, PIPE, "t", None)
     await until(lambda: status(runner, rid) in ("done", "failed"))
     assert status(runner, rid) == "failed"
+
+
+async def test_used_up_plan_limit_pauses_the_run_and_the_step_carries_on(runner, project, fake):
+    write_pipeline(project, agent("a"), agent("b"))
+    fake.script = {"b": [StepResult(False, "s-b", 0.0, 0, "", error="Claude AI usage limit reached")]}
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) == "paused")
+    limit = next(e for e in runner.store.events(rid) if e.kind == "limit")
+    assert "plan limit is used up" in limit.data["message"] and "press Resume" in limit.data["message"]
+    fake.script = {}
+    await runner.resume(rid)
+    await until(lambda: status(runner, rid) == "done")
+    again = [r for r in fake.requests if r.step_id == "b"][1]
+    assert again.resume_session == "s-b" and "carry on from where you stopped" in again.prompt

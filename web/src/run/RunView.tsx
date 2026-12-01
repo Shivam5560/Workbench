@@ -49,10 +49,11 @@ function status(s: RunUI): [string, string] {
 
 const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
 
-type Props = { runId: number; project: Project; onYourTurn: (on: boolean) => void; onOpenRun?: (runId: number) => void }
+type Props = { runId: number; project: Project; onYourTurn: (on: boolean) => void; onOpenRun?: (runId: number) => void
+  onAgents?: (agents: string[]) => void } // the agents this run's steps use, for the sidebar's plan limits
 
-export function RunView({ runId, project, onYourTurn, onOpenRun }: Props) {
-  const { state, error, answer, send, followUp, pause, resume, stop } = useRun(runId)
+export function RunView({ runId, project, onYourTurn, onOpenRun, onAgents }: Props) {
+  const { state, error, answer, send, followUp, pause, resume, stop, stopSub } = useRun(runId)
   const [now, setNow] = useState(() => Date.now() / 1000)
   const [sel, setSel] = useState<string | null>(null)
   const [hover, setHover] = useState<{ id: string; el: SVGGElement } | null>(null)
@@ -73,6 +74,8 @@ export function RunView({ runId, project, onYourTurn, onOpenRun }: Props) {
     if (file) getPipelines(project.key).then(r => setPipe(r.pipelines.find(p => p.file === file) ?? null)).catch(() => {})
   }, [project.key, file])
   useEffect(() => { onYourTurn(pending) }, [pending, onYourTurn])
+  const agentsKey = [...new Set(state?.steps.map(s => s.agent).filter(Boolean))].sort().join(",")
+  useEffect(() => { if (state) onAgents?.(agentsKey ? agentsKey.split(",") : []) }, [agentsKey, !!state]) // eslint-disable-line react-hooks/exhaustive-deps
   // An open ask shows its step, unless you picked a station after that ask appeared. Derived, not stored:
   // replaying a finished run's history passes through old asks and must leave nothing picked.
   const ask0 = state?.pending[0]
@@ -170,7 +173,7 @@ export function RunView({ runId, project, onYourTurn, onOpenRun }: Props) {
           return <div className="low turn-on"><TurnPanel state={state} ask={ask} waiting={waitingFor(ask, now)} onTranscript={id => { setPeek(ask.ask_id); if (id) { setSel(id); setPickedDuring(ask.ask_id) } }}>
             <YourTurn state={state} onAnswer={answer} /></TurnPanel></div>
         return <div className="low">
-          {step && <StepPanel state={state} step={step} now={t} send={send} followUp={followUp}
+          {step && <StepPanel state={state} step={step} now={t} send={send} followUp={followUp} stopSub={stopSub}
             onRerun={onOpenRun && (id => rerunFrom(runId, id).then(r => onOpenRun(r.run_id)))} turn={turn} />}
         </div>
       })()}

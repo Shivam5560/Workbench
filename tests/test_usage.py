@@ -104,3 +104,43 @@ def test_merge_clubs_one_model_whatever_its_rates():
     assert m["usd"] == __import__('pytest').approx(0.30) and m["rates"] is None
     [same] = U.merge([a, dict(a)])
     assert same["rates"] == a["rates"]
+
+
+def test_limits_keep_claude_windows_and_explain_a_used_up_limit(tmp_path, monkeypatch):
+    from workbench import limits
+    monkeypatch.setattr(limits, "_file", lambda: tmp_path / "limits.json")
+    limits.note_claude({"status": "rejected", "unifiedWindows": {
+        "five_hour": {"utilization": 1.0, "resetsAt": 1796139000, "status": "rejected"},
+        "seven_day": {"utilization": 0.26, "resetsAt": 1796662800, "status": "allowed"}}})
+    snap = limits.claude()
+    assert [(w["name"], w["used"]) for w in snap["windows"]] == [("5-hour", 1.0), ("Weekly", 0.26)]
+    msg = limits.explain("claude-code", "usage limit reached")
+    assert msg.startswith("Claude Code's 5-hour limit is used up. It resets ") and msg.endswith("(usage limit reached)")
+    assert limits.explain("github-copilot", "boom") == "boom"
+
+
+def test_limits_read_codex_from_its_newest_log(tmp_path, monkeypatch):
+    from workbench import limits
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    d = tmp_path / "sessions/2026/12/01"
+    d.mkdir(parents=True)
+    rl = {"primary": {"used_percent": 4.0, "window_minutes": 300, "resets_at": 1},
+          "secondary": {"used_percent": 100.0, "window_minutes": 10080, "resets_at": 2}, "plan_type": "plus"}
+    (d / "rollout-x.jsonl").write_text(json.dumps({"payload": {"type": "token_count", "rate_limits": rl}}) + "\n")
+    got = limits.codex()
+    assert [(w["name"], w["used"], w["status"]) for w in got["windows"]] == [
+        ("5-hour", 0.04, "allowed"), ("Weekly", 1.0, "rejected")]
+
+
+def test_limits_count_copilot_premium_requests_this_month(tmp_path, monkeypatch):
+    from workbench import limits
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path))
+    for sid, reqs in (("a", 1.0), ("b", 2.5)):
+        d = tmp_path / "session-state" / sid
+        d.mkdir(parents=True)
+        (d / "events.jsonl").write_text(json.dumps({"type": "session.shutdown", "data": {"accountingSnapshot": {
+            "totalPremiumRequestCost": reqs, "totalNanoAiu": 1e9}}}) + "\n")
+    w = limits.copilot()["windows"][0]
+    assert (w["count"], w["credits"]) == (3.5, 2.0)
+    assert "premium requests look used up" in limits.explain("github-copilot", "Quota exceeded")
+    assert limits.explain("github-copilot", "network down") == "network down"
