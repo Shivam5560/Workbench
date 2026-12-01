@@ -27,6 +27,7 @@ export type ServerEvent = {
 export type Step = Omit<SnapStep, "status" | "secs"> & {
   status: StationState; tokens: number; start: number | null; end: number | null; usage?: UsageRow[]
   subagents?: Record<string, string> // background subagents still running: id -> name
+  output?: string // its result: an agent's last message, a check's command output
 }
 export type FeedItem = {
   id: number; kind: "tool" | "think" | "ms" | "me" | "reply"; step: string | null; text?: string
@@ -143,6 +144,9 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       if (!(last?.kind === "reply" && last.text === d.text)) feed({ kind: "reply", text: d.text })
       break
     }
+    case "output":
+      patch(e.step_id, () => ({ output: d.text }))
+      break
     case "subagent": {
       if (d.status === "started") patch(e.step_id, x => ({ subagents: { ...x.subagents, [d.id]: d.name } }))
       else if (d.status !== "waiting") patch(e.step_id, x => { const { [d.id]: _, ...rest } = x.subagents ?? {}; return { subagents: rest } })

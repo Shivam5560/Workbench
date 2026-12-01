@@ -31,7 +31,7 @@ const WROTE = /^(edit|creat|wr|sav)/i // tool verbs that change a file
 type Changed = [path: string, counts: [number, number] | null] // null: the agent didn't say (Codex)
 
 // Files a step touched, from its tool rows: Claude Code gives line counts, Codex only names the file.
-function filesOf(s: RunUI, id: string): Changed[] {
+export function filesOf(s: RunUI, id: string): Changed[] {
   const m = new Map<string, [number, number] | null>()
   for (const f of s.feed) if (f.step === id && f.target && (f.diff || WROTE.test(f.verb ?? ""))) {
     const k = inWorktree(f.target), was = m.get(k)

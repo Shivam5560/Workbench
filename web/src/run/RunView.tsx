@@ -7,6 +7,7 @@ import { KIND_SUB, type StationIn } from "../lineMap/layout"
 import { agentName, ENDED, fmtT, plural, stepSecs, usd, type RunUI } from "./reducer"
 import { StationCard } from "./StationCard"
 import { defaultStep, StepPanel } from "./StepPanel"
+import { TurnPanel } from "./TurnPanel"
 import { useRun } from "./useRun"
 import { firstAsk, waitingFor, YourTurn } from "./YourTurn"
 import "./run.css"
@@ -58,6 +59,7 @@ export function RunView({ runId, project, onYourTurn, onOpenRun }: Props) {
   const [pipe, setPipe] = useState<PipelineInfo | null>(null)
   const [mode, setMode] = useState<GraphLayout>("topology")
   const [overlay, setOverlay] = useState<Overlay>("none")
+  const [peek, setPeek] = useState<string | null>(null) // the ask you opened the transcript for
   const ended = !!state && ENDED.includes(state.run.status)
   const pending = !!state && state.pending.length > 0
 
@@ -156,16 +158,21 @@ export function RunView({ runId, project, onYourTurn, onOpenRun }: Props) {
         {tipStep && hover && <StationCard step={tipStep} el={hover.el} now={t} asking={state.pending.find(a => a.step_id === tipStep.id)?.kind} />}
       </section>
 
-      <div className="low">
-        {step && <StepPanel state={state} step={step} now={t} send={send} followUp={followUp}
-          onRerun={onOpenRun && (id => rerunFrom(runId, id).then(r => onOpenRun(r.run_id)))}
-          turn={pending ? (
-            <section className="panel" aria-label="Your turn">
-              <div className="phead"><h3>Your turn</h3>
-                <span className="live" style={ask ? { color: "var(--signal-red-text)" } : undefined}>{waitingFor(ask, now)}</span></div>
-              <YourTurn state={state} onAnswer={answer} />
-            </section>) : undefined} />}
-      </div>
+      {(() => {
+        const turn = pending ? (
+          <section className="panel" aria-label="Your turn">
+            <div className="phead"><h3>Your turn</h3>
+              <span className="live" style={ask ? { color: "var(--signal-red-text)" } : undefined}>{waitingFor(ask, now)}</span></div>
+            <YourTurn state={state} onAnswer={answer} />
+          </section>) : undefined
+        // while the run waits for you, Your turn takes the whole row, unless you asked for the transcript
+        if (ask && peek !== ask.ask_id)
+          return <div className="low turn-on"><TurnPanel state={state} ask={ask} turn={turn} onTranscript={id => { setPeek(ask.ask_id); if (id) { setSel(id); setPickedDuring(ask.ask_id) } }} /></div>
+        return <div className="low">
+          {step && <StepPanel state={state} step={step} now={t} send={send} followUp={followUp}
+            onRerun={onOpenRun && (id => rerunFrom(runId, id).then(r => onOpenRun(r.run_id)))} turn={turn} />}
+        </div>
+      })()}
     </div>
   )
 }
