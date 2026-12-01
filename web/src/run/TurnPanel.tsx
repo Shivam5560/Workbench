@@ -24,7 +24,7 @@ export function TurnPanel({ state, ask, turn, onTranscript }: Props) {
   const text = r && (review ? r.output ?? lastReply(state, r.id) : lastReply(state, r.id) ?? r.output)
   const files = r ? filesOf(state, r.id) : []
   return (
-    <div className="turnrow">
+    <div className={"turnrow" + (ask.kind === "question" || ask.kind === "input" ? " form" : "")}>
       {turn}
       <section className="panel" aria-label="Context">
         <div className="phead">

@@ -291,10 +291,20 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 .turnrow .tlink { margin-left: auto; flex: none; }
 .treview { padding: 6px 22px 18px; font-size: 14.5px; line-height: 1.6; }
 .treview pre { font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; margin: 0; }
+/* questions and input forms need room: wider decision column, options as cards, buttons always in view */
+.turnrow.form { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 280px; }
+.turnrow .ask .fgroup { gap: 8px; margin-bottom: 18px; }
+.turnrow .ask .fopt { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 10px 12px;
+  border: 1px solid var(--rule-2); border-radius: var(--r-md); cursor: pointer; font-weight: 500; }
+.turnrow .ask .fopt:has(input:checked) { border-color: var(--human); background: var(--human-tint); }
+.turnrow .ask .fopt small { grid-column: 2; font-weight: 400; color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+.turnrow .ask .fopt input { margin-top: 3px; accent-color: var(--human); }
+.turnrow .ask .fopt:has(input[aria-label="Other"]) { display: flex; align-items: center; cursor: text; }
+.turnrow .ask .acts { position: sticky; bottom: -18px; background: var(--panel); padding: 10px 0 18px; margin-bottom: -18px; }
 @container (max-width: 1180px) { /* decision beside what it's about; files below */
-  .turnrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); height: auto; }
+  .turnrow, .turnrow.form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); height: auto; }
   .turnrow > section[aria-label="Files changed"] { grid-column: 1 / -1; }
 }
 @container (max-width: 760px) {
-  .turnrow { grid-template-columns: minmax(0, 1fr); }
+  .turnrow, .turnrow.form { grid-template-columns: minmax(0, 1fr); }
 }
