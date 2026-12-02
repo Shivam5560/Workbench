@@ -292,8 +292,11 @@ async def test_folder_denied_and_bash_still_gets_command_card(tmp_path):
         asked.append(a)
         return "allow_once"
 
-    r = await make_can_use_tool("impl", allow, guard(tmp_path, "ask"))(*BASH_FE, ctx())
+    r = await make_can_use_tool("impl", allow, guard(tmp_path, "ask"))("Bash", {"command": "touch ../fe/x"}, ctx())
     assert r.behavior == "allow" and [type(a).__name__ for a in asked] == ["FolderAsk", "PermissionAsk"]
+    asked.clear()  # a command that only reads asks for the folder, not for the command
+    r = await make_can_use_tool("impl", allow, guard(tmp_path, "ask"))(*BASH_FE, ctx())
+    assert r.behavior == "allow" and [type(a).__name__ for a in asked] == ["FolderAsk"]
 
 
 async def test_blocked_path_from_the_cli_counts(tmp_path):
@@ -633,3 +636,30 @@ def test_live_usage_counts_each_response_once_at_its_latest():
     lu.at = 0
     got = lu.add(m("b", 0))
     assert got["tokens"] == 1050 + 1000  # "a" once, at 50 output tokens
+
+
+def test_read_only_commands_need_no_ask():
+    from workbench.providers.claude import _read_only
+    # run 6's Branch review: auto mode handed this to Workbench, which asked
+    assert _read_only('grep -n "gate ms\\|INFO\\|latency" "C:/Users/x/.workbench/runs/6/inputs/d.md"; '
+                      'git log --oneline a563ecaf..HEAD -- api/routes/chat/strategies/jira_analytics.py | head -3; '
+                      'grep -n "verified_at" flow-doc/api-reference.md | head -2')
+    assert _read_only("ls -la && wc -c a.txt 2>&1")
+    assert _read_only("git status >/dev/null 2>&1 || echo no")
+    for cmd in ("grep x a > out.txt", "cat a | xargs rm", "git push", "git branch new", "rm -rf build",
+                "echo $(curl evil)", "grep x a\nrm -rf /", "find . -delete", "sed -i s/a/b/ f",
+                "git diff --output=f", 'grep "unclosed', "", "FOO=1 grep x", "head a >> b"):
+        assert not _read_only(cmd), cmd
+
+
+async def test_read_only_bash_is_allowed_without_asking():
+    from workbench.providers.claude import make_can_use_tool, PermissionResultAllow
+    asked = []
+    async def ask(a): asked.append(a); return "deny"
+    f = make_can_use_tool("s", ask)
+    assert isinstance(await f("Bash", {"command": "git log --oneline | head -3"}, ctx()), PermissionResultAllow)
+    assert not asked
+    await f("Bash", {"command": "git push"}, ctx())
+    assert len(asked) == 1
+    await f("Bash", {"command": "cat .env"}, ctx())  # a secret is still refused, not allowed
+    assert len(asked) == 1

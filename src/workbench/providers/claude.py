@@ -49,6 +49,7 @@ import difflib
 import json
 import os
 import re
+import shlex
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -286,6 +287,39 @@ def _touches_secret(tool: str, inp: dict) -> bool:
     return any(is_secret_path(v) for v in _targets(tool, inp))
 
 
+# Commands that only read. Auto mode still hands some of them to can_use_tool (a chain, or a path outside the
+# project); a step in auto mode should not stop to ask for them. find, sed and awk are left out: they can write.
+_READ_CMDS = {"grep", "rg", "cat", "head", "tail", "wc", "ls", "sort", "uniq", "cut", "tr", "echo", "pwd", "which",
+              "file", "stat", "diff", "tree", "jq", "basename", "dirname", "realpath", "true"}
+_READ_GIT = {"log", "show", "diff", "status", "rev-parse", "ls-files", "blame", "grep", "shortlog", "describe"}
+_SEPS = {";", "|", "||", "&&", "&"}
+
+
+def _read_only(cmd: str) -> bool:
+    """Every part of the shell command only reads: known commands, no writing redirect, no substitution."""
+    if not cmd.strip() or any(c in cmd for c in ("\n", "`", "$(", "<(", ">(")) or "--output" in cmd:
+        return False
+    lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    try:
+        toks = list(lex)
+    except ValueError:  # unbalanced quotes
+        return False
+    seg: list[str] = []
+    for t in toks + [";"]:
+        if t in _SEPS:
+            if seg and not (seg[0] in _READ_CMDS or (seg[0] == "git" and len(seg) > 1 and seg[1] in _READ_GIT)):
+                return False
+            seg = []
+        elif set(t) <= set("<>&") and ">" in t:  # a redirect: only away into /dev/null or another stream
+            seg.append(t)
+        else:
+            if seg and set(seg[-1]) <= set("<>&") and ">" in seg[-1] and t not in ("/dev/null", "1", "2", "nul"):
+                return False
+            seg.append(t)
+    return True
+
+
 def _decide(decision: str, why: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
                                    "permissionDecisionReason": why}}
@@ -380,6 +414,8 @@ def make_can_use_tool(step_id: str, ask: Ask, guard: FolderGuard | None = None):
             if tool in _READS or write:
                 return PermissionResultAllow(updated_permissions=[PermissionUpdate(
                     type="addDirectories", directories=[str(f.path) for f in fs], destination="session")])
+        if tool == "Bash" and _read_only(str(inp.get("command", ""))):  # secrets and folders were checked above
+            return PermissionResultAllow()
         d = await ask(PermissionAsk(step_id, tool, inp, rule_for(tool, inp)))
         if d == "deny":
             return PermissionResultDeny(message="The person running this pipeline declined this action.")
