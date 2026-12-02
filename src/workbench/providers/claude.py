@@ -293,30 +293,63 @@ _READ_CMDS = {"grep", "rg", "cat", "head", "tail", "wc", "ls", "sort", "uniq", "
               "file", "stat", "diff", "tree", "jq", "basename", "dirname", "realpath", "true"}
 _READ_GIT = {"log", "show", "diff", "status", "rev-parse", "ls-files", "blame", "grep", "shortlog", "describe"}
 _SEPS = {";", "|", "||", "&&", "&"}
+_REDIRECTS = {">", ">>", ">&", "&>", "&>>", "<"}
+_PUNCT = set("();<>|&")
+_EXPANDS = re.compile(r"""\$[\w{'"\\(*@#?!$-]|^[-{].*\{.*(,|\.\.).*\}|^\{.*(,|\.\.).*\}""")  # $X, $'..', {-o,x}
+
+
+def _can_write(words: list[str]) -> bool:
+    """A read command given a flag that writes a file or runs a program. An argument the shell would rewrite
+    counts too, as it can turn into such a flag. ponytail: a file named like a flag, picked up by a glob, isn't seen."""
+    cmd, args = words[0], words[1:]
+    if cmd == "git":
+        cmd, args = f"git {args[0]}", args[1:]
+    elif cmd not in ("sort", "uniq", "tree", "file", "rg"):
+        return False
+    if any(_EXPANDS.search(a) for a in args):
+        return True
+    if cmd == "uniq":  # its second file is the one it writes
+        return any(not a.startswith("-") for a in args)
+    short, long = {"sort": ("o", ("--o", "--co")), "tree": ("oR", ()), "file": ("C", ("--comp",)),
+                   "rg": ("", ("--pre=", "--pre-glob", "--hostname-bin")),
+                   "git grep": ("O", ("--op", "--ou", "--ext-d", "--textc"))}.get(cmd, ("", ("--ou", "--ext-d", "--textc")))
+    return any((short and re.match(rf"-[A-Za-z]*[{short}]", a)) or (long and a.startswith(long))
+               or (cmd == "rg" and a == "--pre") for a in args)
 
 
 def _read_only(cmd: str) -> bool:
-    """Every part of the shell command only reads: known commands, no writing redirect, no substitution."""
+    """Every part of the shell command only reads: known commands without writing flags, no writing redirect,
+    no substitution, no operator it doesn't know."""
     if not cmd.strip() or any(c in cmd for c in ("\n", "`", "$(", "<(", ">(")) or "--output" in cmd:
         return False
     lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
+    lex.commenters = ""  # `echo a#; rm b` runs rm
     try:
         toks = list(lex)
     except ValueError:  # unbalanced quotes
         return False
-    seg: list[str] = []
+    words: list[str] = []
+    redirect = ""
     for t in toks + [";"]:
         if t in _SEPS:
-            if seg and not (seg[0] in _READ_CMDS or (seg[0] == "git" and len(seg) > 1 and seg[1] in _READ_GIT)):
+            if redirect:
                 return False
-            seg = []
-        elif set(t) <= set("<>&") and ">" in t:  # a redirect: only away into /dev/null or another stream
-            seg.append(t)
+            if words and not (words[0] in _READ_CMDS or (words[0] == "git" and len(words) > 1 and words[1] in _READ_GIT)):
+                return False
+            if words and _can_write(words):
+                return False
+            words = []
+        elif set(t) <= _PUNCT:
+            if t not in _REDIRECTS or redirect or not words:
+                return False
+            redirect = t
+        elif redirect:  # input may be any file; output only away into /dev/null or another stream
+            if ">" in redirect and not (t in ("/dev/null", "nul") or (redirect == ">&" and t in ("1", "2"))):
+                return False
+            redirect = ""
         else:
-            if seg and set(seg[-1]) <= set("<>&") and ">" in seg[-1] and t not in ("/dev/null", "1", "2", "nul"):
-                return False
-            seg.append(t)
+            words.append(t)
     return True
 
 

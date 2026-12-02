@@ -650,6 +650,16 @@ def test_read_only_commands_need_no_ask():
                 "echo $(curl evil)", "grep x a\nrm -rf /", "find . -delete", "sed -i s/a/b/ f",
                 "git diff --output=f", 'grep "unclosed', "", "FOO=1 grep x", "head a >> b"):
         assert not _read_only(cmd), cmd
+    # read commands that can still write or run something through a flag, an operator or an expansion
+    for cmd in ("cat a |& rm b", "echo x >| f", "echo a#; rm b", "(rm b)", "echo x > 1", "cat <> f",
+                "sort -o f a", "sort -uof a", "sort --out=f a", "sort --compress-program=./x a", "uniq a f",
+                "tree -o f", "tree -R -H . -L 1", "file -C -m magic", "rg --pre ./x.sh p", "rg --hostname-bin=./x p",
+                "git grep -Osh p", "git grep --open-files-in-pager=sh p", "git diff --ext-diff", "git show --textconv x",
+                "git log --outp=f", "sort {-o,f} a", "sort $FLAGS a", "sort $'\\x2do' f a", "rg $\"--pre\" x p"):
+        assert not _read_only(cmd), cmd
+    for cmd in ("cat a | sort -u -r | uniq -c", "sort -k2,2 -t, a | head", 'grep -n "end$" a', 'rg "a$|b" src',
+                "git grep -n -e foo", "git diff -O order.txt", "tree -L 2", "grep -n '#' a", "ls 2>&1"):
+        assert _read_only(cmd), cmd
 
 
 async def test_read_only_bash_is_allowed_without_asking():
