@@ -769,8 +769,11 @@ class Runner:
     def _usage(self, r: _Run, step_id: str, res: StepResult) -> None:
         usd, tokens, extra = res.cost_usd, res.tokens, {"models": res.usage} if res.usage else {}
         if res.cumulative:  # the agent reported its session so far: count only what this call added
-            before = next((e.data["totals"] for e in reversed(self.store.events(r.id))
-                           if e.kind == "usage" and e.data.get("session") == res.session_id and "totals" in e.data), [])
+            before, rid = [], r.id
+            while rid and not before:  # a session carried into a re-run or iteration was last reported in an earlier run
+                before = next((e.data["totals"] for e in reversed(self.store.events(rid))
+                               if e.kind == "usage" and e.data.get("session") == res.session_id and "totals" in e.data), [])
+                rid = self.store.get_run(rid).from_run
             rows = usage.subtract(res.usage, before)
             usd, tokens = usage.totals(rows)
             extra = {"models": rows, "session": res.session_id, "totals": res.usage}

@@ -213,6 +213,24 @@ async def test_a_cumulative_report_counts_only_what_each_call_added(runner, proj
     assert seen == [{"model": "m-1", "effort": "high", "context": "full"}]
 
 
+async def test_a_session_resumed_in_a_later_run_counts_only_what_it_added(runner, project, fake):
+    def so_far(n, usd):
+        return StepResult(True, "sess-a", usd, n, "ok", usage=[usage.row("m", n, 0, 0, 0, usd)], cumulative=True)
+
+    fake.script = {"a": [so_far(100, 0.10)]}
+    write_pipeline(project, agent("a"))
+    first = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, first) == "done")
+    fake.script = {"a": [so_far(150, 0.17)]}
+    second = await runner.rerun_from(first, "a", "again")
+    await until(lambda: status(runner, second) == "done")
+    fake.script = {"a": [so_far(180, 0.20)]}
+    third = await runner.rerun_from(second, "a", "once more")  # two runs back, the session's totals are still found
+    await until(lambda: status(runner, third) == "done")
+    assert [runner.store.get_run(r).tokens for r in (first, second, third)] == [100, 50, 30]
+    assert runner.store.get_run(third).cost_usd == pytest.approx(0.03)
+
+
 async def test_budget_pause_before_agent_step(runner, project, fake):
     write_pipeline(project, agent("a"), agent("b"))
     fake.script = {"a": [StepResult(True, "s-a", 0.12, 10, "ok")]}
