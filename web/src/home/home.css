@@ -77,3 +77,8 @@
 .frow input { flex: 1; min-width: 0; }
 .frow .mono { overflow-wrap: anywhere; min-width: 0; }
 .ferr { color: var(--ink); font-size: 12.5px; }
+.place { display: grid; gap: 10px; margin-bottom: 16px; }
+.place .small { margin: 0; }
+.placerow { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.place .placerow { margin-top: 0; }
+.placerow .fld { min-width: 220px; }

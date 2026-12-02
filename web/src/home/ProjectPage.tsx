@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { ApiError, getAgents, getPipelines, getProjectSettings, pickFiles, startRun, type PipelineError, type PipelineInfo, type Project } from "../api"
+import { ApiError, getAgents, getPipelines, getProjectSettings, pickFiles, startRun, type Changes, type Placed, type PipelineError, type PipelineInfo, type Project } from "../api"
 import type { AgentInfo } from "../editor/Inspector"
 import { FieldInputs, cleanValues, initialValues, missingRequired, type Values } from "../fields/Fields"
 import { alertsOn, askNotifyPermission } from "../shell/alerts"
 import { lineName } from "../shell/Shell"
 import "../run/run.css"
+import { Placement } from "./Placement"
 import "./home.css"
 
 type Props = {
@@ -19,6 +20,9 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
   const [file, setFile] = useState("")
   const [title, setTitle] = useState("")
   const [branch, setBranch] = useState("")
+  const [here, setHere] = useState(false) // run on the branch in this folder, rather than in a worktree
+  const [changes, setChanges] = useState<Changes>("ask")
+  const [dirty, setDirty] = useState<string[]>([]) // uncommitted files, as of the last decision
   const [budget, setBudget] = useState("")
   const [error, setError] = useState("")
   const [queued, setQueued] = useState<{ id: number; ahead: number } | null>(null)
@@ -35,7 +39,9 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
   const used = new Set((chosen?.steps as { agent: string | null }[] | undefined ?? []).map(s => s.agent))
   const missing = agents.filter(a => !a.available && used.has(a.name))
 
-  useEffect(() => { setPipes([]); setBad([]); setFile(""); setQueued(null); setError("") }, [selected])
+  useEffect(() => { setPipes([]); setBad([]); setFile(""); setQueued(null); setError(""); setBranch(""); setHere(false); setChanges("ask"); setDirty([]) }, [selected])
+  const placed = (p: Placed) => { setBranch(p.branch ?? ""); setHere(p.mode === "branch"); setChanges("ask"); setDirty(p.dirty) }
+  const undecided = here && dirty.length > 0 && changes === "ask"
   useEffect(() => { getProjectSettings(selected).then(s => setBudget(String(s.budget_usd)), () => {}) }, [selected])
   useEffect(() => {
     getPipelines(selected).then(r => {
@@ -46,11 +52,12 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
 
   const start = async (e: FormEvent) => {
     e.preventDefault()
-    if (!file || !title.trim() || lacking.length) return
+    if (!file || !title.trim() || lacking.length || (here && !branch.trim()) || undecided) return
     if (alertsOn()) askNotifyPermission() // a click is the moment a browser allows the permission prompt
     setError(""); setFieldErr({}); setBusy(true)
     try {
       const r = await startRun(selected, { pipeline_file: file, title: title.trim(), branch: branch.trim() || null, inputs: cleanValues(fields, values),
+        ...(here ? { switch: changes } : {}),
         ...(Number(budget) > 0 ? { budget_usd: Number(budget) } : {}) })
       if (r.queue_position > 0) setQueued({ id: r.run_id, ahead: r.queue_position })
       else onStarted(r.run_id, selected)
@@ -71,7 +78,8 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
       <div className="lines">
         <form className="scard" data-line={lineName(project.line_index)} onSubmit={start}>
           <h3>Start a run on {project.name}</h3>
-          <p>Each run works in this folder, or in its own worktree when you name another branch.</p>
+          <p>Each run works in this folder, in its own worktree when you name another branch, or on a new branch here.</p>
+          <Placement projectKey={selected} agents={agents} onPlaced={placed} />
           <div className="fields">
             <div className="fld"><label htmlFor="f-pipe">Pipeline</label>
               <select id="f-pipe" value={file} onChange={e => setFile(e.target.value)} disabled={!pipes.length}>
@@ -85,6 +93,21 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
               <input id="f-budget" className="mono" type="number" min="0.5" step="0.5" inputMode="decimal" value={budget}
                 onChange={e => setBudget(e.target.value)} placeholder="Project default" /></div>
           </div>
+          <div className="placerow">
+            <div className="fld"><label htmlFor="f-in">Runs in</label>
+              <select id="f-in" value={here ? "here" : "auto"} onChange={e => setHere(e.target.value === "here")}>
+                <option value="auto">Worktree, or this folder for the current branch</option>
+                <option value="here">This folder, switched to the branch</option>
+              </select></div>
+            {here && <div className="fld"><label htmlFor="f-changes">Uncommitted changes{dirty.length > 0 && ` (${dirty.length})`}</label>
+              <select id="f-changes" value={changes} onChange={e => setChanges(e.target.value as Changes)}>
+                <option value="ask">Choose if there are any</option>
+                <option value="bring">Bring them to the branch</option>
+                <option value="stash">Stash them</option>
+                <option value="commit">Commit them first, here</option>
+              </select></div>}
+          </div>
+          {undecided && <p className="small">You have uncommitted files ({dirty.slice(0, 3).join(", ")}{dirty.length > 3 ? ", …" : ""}). Choose what to do with them.</p>}
           {fields.length > 0 && (
             <div className="fields">
               <FieldInputs fields={fields} values={values} onChange={setValues} pickFiles={pickFiles} idPrefix="in" errors={fieldErr} />
@@ -96,7 +119,7 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
             </p>
           ))}
           <div className="startrow">
-            <button className="gbtn p" type="submit" disabled={busy || !file || !title.trim() || lacking.length > 0 || missing.length > 0}>{busy ? "Starting…" : "Start run"}</button>
+            <button className="gbtn p" type="submit" disabled={busy || !file || !title.trim() || lacking.length > 0 || missing.length > 0 || (here && !branch.trim()) || undecided}>{busy ? "Starting…" : "Start run"}</button>
             {queued && <>
               <span className="small">Queued: {queued.ahead} {queued.ahead === 1 ? "run" : "runs"} ahead in this folder. It starts when the folder is free.</span>
               <button className="gbtn" type="button" onClick={() => onStarted(queued.id, project.key)}>Open run</button>

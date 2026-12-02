@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 from workbench.pipeline import PipelineError, parse_pipeline_text
-from workbench.providers.claude import LEAN_TOOLS, ClaudeCodeProvider, carried_settings
+from workbench.providers.claude import READ_LEAN, LEAN_TOOLS, ClaudeCodeProvider, carried_settings
 from workbench.providers.copilot import CopilotProvider
 
 
@@ -31,10 +31,12 @@ def test_context_and_session_are_read_and_checked():
 def test_claude_uses_its_own_system_prompt_at_every_level(tmp_path):
     for level in ("full", "project", "lean"):
         o = ClaudeCodeProvider()._options(tmp_path, context=level)
-        assert o.system_prompt == {"type": "preset", "preset": "claude_code", "exclude_dynamic_sections": True}
+        assert o.system_prompt == {"type": "preset", "preset": "claude_code", "exclude_dynamic_sections": True,
+                                   "append": READ_LEAN}
 
 
 def test_claude_context_levels(tmp_path, monkeypatch):
+    monkeypatch.delenv("BASH_MAX_OUTPUT_LENGTH", raising=False)
     home = tmp_path / "claude"
     home.mkdir()
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
@@ -50,9 +52,14 @@ def test_claude_context_levels(tmp_path, monkeypatch):
     # your guardrails and sign-in come along; your plugins and their hooks don't
     assert json.loads(proj.settings) == {"permissions": {"deny": ["Bash(rm *)"]}, "apiKeyHelper": "/bin/k",
                                          "hooks": {"PreToolUse": [{"matcher": "Bash"}]}}
-    assert proj.env == {"ANTHROPIC_API_KEY": "sk-secret"}  # never on the command line
+    assert proj.env == {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "BASH_MAX_OUTPUT_LENGTH": "15000", "ANTHROPIC_API_KEY": "sk-secret"}  # never on the command line
     lean = p._options(tmp_path, context="lean")
+    assert "ENABLE_CLAUDEAI_MCP_SERVERS" not in (full.env or {})
     assert lean.strict_mcp_config and lean.skills == [] and lean.tools == LEAN_TOOLS and "AskUserQuestion" in LEAN_TOOLS
+    for o in (full, proj):  # exploring goes to Haiku, in a subagent that can't write or run anything
+        scout = o.agents["Explore"]
+        assert scout.model == "haiku" and scout.tools == ["Read", "Grep", "Glob"]
+    assert lean.agents is None and full.env == {"BASH_MAX_OUTPUT_LENGTH": "15000"}
     assert lean.hooks["PreToolUse"]  # Workbench's own guards stay on
 
 

@@ -15,7 +15,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 from langsmith import tracing_context
 
-from workbench import machines, usage
+from workbench import machines, placement, usage
 from workbench.bus import EventBus
 from workbench.engine.asks import DECISIONS, LIVE_KINDS, AskRegistry
 from workbench.engine.graph import compile_pipeline, config_for
@@ -48,6 +48,7 @@ class _Fold:
     end: dict[str, float] = field(default_factory=dict)
     cost: dict[str, float] = field(default_factory=lambda: defaultdict(float))
     carried: dict[str, int] = field(default_factory=dict)  # step -> the run it was carried from (a re-run)
+    context: dict[str, dict] = field(default_factory=dict)  # step -> what filled its context
 
 
 @dataclass
@@ -90,8 +91,9 @@ class Runner:
 
     async def start(self, project: Path, pipeline_file: str, title: str, branch: str | None,
                     budget_usd: float = 5.0, inputs: dict | None = None, carry: tuple[int, str] | None = None,
-                    note: str | None = None) -> int:
-        """carry: (source run, step) for a re-run: the steps before that step's group are carried, not run.
+                    note: str | None = None, switch: str | None = None) -> int:
+        """switch: run on `branch` checked out in the project folder itself (placement.switch_here's choices).
+        carry: (source run, step) for a re-run: the steps before that step's group are carried, not run.
         note: an iteration's findings (with carry): the steps that run again see them and continue their sessions."""
         project = Path(project).resolve()
         p = load_pipeline(project / pipeline_file)  # refuse a broken pipeline before creating the run
@@ -109,6 +111,8 @@ class Runner:
                                  "Add it in Project settings.")
         carried = self._carried(p, *carry) if carry else []
         clean = check_values(p.inputs, inputs or {}, self.picked)
+        if switch:
+            await self._switch(project, branch, switch)
         slot = plan_slot(project, branch)
         rid = self.store.create_run(project, pipeline_file, title, slot.key, slot.branch, budget_usd,
                                     *(carry or (None, None)))
@@ -127,6 +131,16 @@ class Runner:
         else:  # launched in the background: making a branch worktree can take long, and the page opens at once
             self._spawn(self._launch(rid))
         return rid
+
+    async def _switch(self, project: Path, branch: str | None, changes: str) -> None:
+        if not branch:
+            raise ValueError("Name the branch to switch this folder to.")
+        if plan_slot(project, branch).worktree:  # the folder is on another branch now
+            busy = next((r for r in self.store.active_runs()
+                         if r.project_path == str(project) and not plan_slot(project, r.branch).worktree), None)
+            if busy:
+                raise ValueError(f"Run {busy.id} is using this folder. Choose a worktree, or wait until it finishes.")
+        await asyncio.to_thread(placement.switch_here, project, branch, changes)
 
     def _spawn(self, coro) -> None:
         t = asyncio.get_running_loop().create_task(coro)
@@ -433,6 +447,8 @@ class Runner:
                     f.end[s] = e.ts
             elif e.kind == "usage" and s:
                 f.cost[s] += e.data["usd"]
+                if "context" in e.data:
+                    f.context[s] = usage.merge_context(f.context.get(s), e.data["context"])
         return f
 
     def snapshot(self, run_id: int) -> dict:
@@ -458,7 +474,7 @@ class Runner:
                         "context": (s.context or p.context) if s.type in ("agent", "action") else None,
                         "status": status.get(s.id, "wait"),
                         "secs": round(end.get(s.id, now) - start[s.id]) if s.id in start else 0,
-                        "cost": round(cost[s.id], 4),
+                        "cost": round(cost[s.id], 4), "context_report": f.context.get(s.id),
                         "parallel_group": gi if par else None, "on_send_back": s.on_send_back, "on_fail": s.on_fail,
                         "stage": s.stage, "prompt": s.prompt or s.run,  # the step panel's Instructions (a check's command)
                         "carried_from": f.carried.get(s.id),
@@ -769,11 +785,16 @@ class Runner:
     def _usage(self, r: _Run, step_id: str, res: StepResult) -> None:
         usd, tokens, extra = res.cost_usd, res.tokens, {"models": res.usage} if res.usage else {}
         if res.cumulative:  # the agent reported its session so far: count only what this call added
-            before = next((e.data["totals"] for e in reversed(self.store.events(r.id))
-                           if e.kind == "usage" and e.data.get("session") == res.session_id and "totals" in e.data), [])
+            before, rid = [], r.id
+            while rid and not before:  # a session carried into a re-run or iteration was last reported in an earlier run
+                before = next((e.data["totals"] for e in reversed(self.store.events(rid))
+                               if e.kind == "usage" and e.data.get("session") == res.session_id and "totals" in e.data), [])
+                rid = self.store.get_run(rid).from_run
             rows = usage.subtract(res.usage, before)
             usd, tokens = usage.totals(rows)
             extra = {"models": rows, "session": res.session_id, "totals": res.usage}
+        if res.context:
+            extra["context"] = res.context
         self.store.add_usage(r.id, usd, tokens)
         self._emit(r.id, "usage", step_id, {"usd": usd, "tokens": tokens, **extra})
 

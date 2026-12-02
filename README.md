@@ -27,7 +27,7 @@ Share it: `packaging\release.bat` (Windows) or `sh packaging/release.sh` builds 
 - `model:` on an agent or action step picks its model. The editor lists the models your own Claude Code, Codex or GitHub Copilot offers you, asked from the CLI (kept for ten minutes). If a CLI can't be asked you can type a name. A model typed in the YAML also works. Left out, the agent uses its own setting; if that setting names a model your account can't use, the step fails with the agent's message, so pick one.
 - `effort:` on an agent or action step sets reasoning effort. The editor offers the levels the chosen model takes (from `none` and `minimal` up to `max` and `ultra`); some models take none. Claude Code gets `--effort`, Codex `model_reasoning_effort`, Copilot `--reasoning-effort`. Codex and Copilot follow-ups keep the step's model and effort; Claude Code follow-ups use the agent's own setting.
 - Codex (`codex`) and GitHub Copilot (`copilot`) must be installed and logged in with their own CLIs. Workbench never handles their credentials.
-- Codex runs with a workspace-write sandbox and no network; Copilot gets file read/write tools only: shell commands and URLs are denied. Neither can stop to ask. Claude Code steps run in auto mode: routine actions go ahead without asking, and you see a Your turn card only for a question, a linked folder set to ask, or an action auto mode won't take on its own. Only Claude Code steps take messages. Gates and Input stations pause the run whatever the agent.
+- Codex runs with a workspace-write sandbox and no network; Copilot gets file read/write tools only: shell commands and URLs are denied. Neither can stop to ask. Claude Code steps run in auto mode: routine actions go ahead without asking (Workbench also lets through any shell command that only reads, such as grep, git log or head, even when auto mode hands it back), and you see a Your turn card only for a question, a linked folder set to ask, or an action auto mode won't take on its own. Only Claude Code steps take messages. Gates and Input stations pause the run whatever the agent.
 - Linked folders are other repos a step may use (named in `linked_folders:`, suggested from CLAUDE.md). Access is ask, read only, read and write, or never. Claude Code asks before using a folder set to ask; Codex and Copilot can't ask: Codex is handed only read and write folders, Copilot is handed read and read-and-write folders and can write to either. Workbench can't fence what they read: both can read folders set to Never allow, and secret files such as `.env`. Only Claude Code is kept out of those.
 - Settings, including "Always allow" answers, are saved in `~/.workbench`, never inside the project.
 
@@ -40,16 +40,22 @@ Every step starts an agent session, and its starting context is billed again eac
 | `context:` | Claude Code loads | Use for |
 | --- | --- | --- |
 | `full` | all your settings: personal plugins, skills, hooks and MCP servers | steps that need your own MCP servers or skills |
-| `project` | the project's `CLAUDE.md`, settings and MCP servers. From your own settings file only permissions, `PreToolUse` hooks, sign-in, environment and model | most build steps; the same for every developer |
+| `project` | the project's `CLAUDE.md`, settings and MCP servers, without your claude.ai connectors. From your own settings file only permissions, `PreToolUse` hooks, sign-in, environment and model | most build steps; the same for every developer |
 | `lean` | as `project`, without skills or MCP servers, with Read, Edit, Write, Bash, Grep, Glob and questions only | small edits, tests, summaries |
 
 Codex loads the same at every level. For Copilot only `lean` differs: no built-in MCP servers, and fewer tools.
 
 `session: continue` on a step carries on the session of the nearest earlier step run by the same agent, so it keeps what that step read and did, and its context is already cached. Without it a step starts fresh, which suits independent reviews. The history grows as steps share it. Steps in a parallel group can't continue, and a follow-up waits while a later step is using the session. Stations you add in the editor continue by default when an earlier one uses the same agent; existing and hand-written pipelines stay fresh unless they say otherwise.
 
-Claude Code steps run with Claude Code's own system prompt.
+Claude Code steps run with Claude Code's own system prompt, plus a short rule to read narrowly: search before reading, line ranges instead of whole files, a read-only `Explore` subagent on Haiku for surveys across files, in place of Claude Code's own, which can run on Opus (not on `lean`), and the Write tool for new files. A command may print 15,000 characters into the step (set `BASH_MAX_OUTPUT_LENGTH` to change it).
 
 **Subagents.** A Claude Code step that starts background subagents (for example with a subagent-driven skill) waits for them: it ends only when none is still running and the agent's last turn is over. The station shows how many are running (`Working · 2:10 · 2 subagents`), and the feed says when each starts and ends. Background shells, such as a dev server, don't hold a step open. If the fix loop can't continue a step's earlier session, the step starts a new one with the check's output.
+
+## Where a run works
+
+Leave Branch blank to run in the project folder, or name another branch to get a separate worktree, which holds tracked files only. **Runs in: This folder, switched to the branch** checks the branch out in the project folder instead, so ignored files (`.venv`, `node_modules`, local indexes) are there. With uncommitted files you choose: bring them along, stash them, or commit them first (never secret files). It is refused while another run is using the folder.
+
+Or describe the work, pick which agent decides, and press **Decide**: it suggests a branch here or a worktree, with a name and a reason, or asks you one question. It runs once in an empty folder, only fills the form, and nothing happens until you press Start run.
 
 ## Machines: run a check somewhere else
 
@@ -62,6 +68,8 @@ A check station can run on another computer, to verify a build on Linux, a large
 At run time Workbench copies the run's files (tracked and untracked-not-ignored; never `.env`, key or certificate files, which the transcript lists), runs the command there and uses its exit code. Build output stays on the machine between runs; deleted files are removed there. Stop ends the command on the machine. The machine needs `sh` and `tar` (Linux or macOS). Machines are saved on your computer only, so each developer maps the same name to their own host. A run is refused if a pipeline names a machine you have not set up; it never runs locally instead. Agent steps still run on this computer, and nothing is copied back.
 
 ## Cost and tokens
+
+A step's panel splits its tokens into new and cached (sent again, far cheaper). For Claude Code steps it also shows the peak context, the first call's size, the number of calls and, under **What filled the context**, the five largest tool results of the main agent.
 
 Hover (or tab to) a run's or a step's cost or tokens to see them per model, one row per model: input, cached input, cache write and output, each with its rate per 1M tokens. A rate shows as "–" when calls of that model were billed at different rates (Claude's cache-write rate depends on how much was cached for 5 minutes or 1 hour). Tokens count all four. Providers don't cache output, so there is no cached output.
 

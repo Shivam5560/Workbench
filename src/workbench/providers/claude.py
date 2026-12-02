@@ -49,6 +49,7 @@ import difflib
 import json
 import os
 import re
+import shlex
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -64,7 +65,7 @@ from workbench.settings_local import rule_for
 
 try:
     from claude_agent_sdk import (
-        AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, CLINotFoundError, HookMatcher, RateLimitEvent, ResultMessage,
+        AgentDefinition, AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, CLINotFoundError, HookMatcher, RateLimitEvent, ResultMessage,
         SystemMessage, TaskNotificationMessage, TaskStartedMessage, TaskUpdatedMessage, TextBlock, ThinkingBlock,
         ToolResultBlock, ToolUseBlock, UserMessage,
     )
@@ -161,6 +162,37 @@ class LiveUsage:
         return {"tokens": sum(t for t, _ in self.seen.values()), "usd": sum(d for _, d in self.seen.values())}
 
 
+class ContextStats:
+    """What filled the main agent's context during one call: its size at each response, and the largest tool
+    results that entered it. A subagent's context is its own, so its messages are left out."""
+
+    def __init__(self):
+        self.sizes: dict[str, int] = {}
+        self.tools: dict[str, tuple[str, str]] = {}
+        self.results: list[dict] = []
+
+    def add(self, msg) -> None:
+        if getattr(msg, "parent_tool_use_id", None):
+            return
+        blocks = msg.content if isinstance(msg, (AssistantMessage, UserMessage)) and isinstance(msg.content, list) else []
+        u = getattr(msg, "usage", None) if isinstance(msg, AssistantMessage) else None
+        if u:
+            self.sizes[msg.message_id or str(id(msg))] = sum(int(u.get(k) or 0) for k in _TOKEN_KEYS[:3])
+        for b in blocks:
+            if isinstance(b, ToolUseBlock):
+                self.tools[b.id] = (b.name, next((str(b.input[k]) for k in _TARGET_KEYS if k in b.input), "")[:200])
+            elif isinstance(b, ToolResultBlock) and b.tool_use_id in self.tools:
+                name, target = self.tools[b.tool_use_id]
+                self.results.append({"name": name, "target": target, "chars": len(str(b.content or ""))})
+
+    def report(self) -> dict | None:
+        sizes = list(self.sizes.values())
+        if not sizes:
+            return None
+        return {"calls": len(sizes), "first": sizes[0], "peak": max(sizes),
+                "largest": sorted(self.results, key=lambda r: -r["chars"])[:5]}
+
+
 def _events(msg) -> list[AgentEvent]:
     if isinstance(msg, TaskStartedMessage):  # background shells (local_bash) can run forever: not tracked
         return [AgentEvent("subagent", {"id": msg.task_id, "name": msg.description, "status": "started",
@@ -210,7 +242,21 @@ def result_to_step(msg, summary: str) -> StepResult:
 
 # every step runs with Claude Code's own system prompt (the SDK sends an empty one unless asked); the per-folder
 # parts move into the first message, so steps can share the cached prefix
-SYSTEM_PROMPT = {"type": "preset", "preset": "claude_code", "exclude_dynamic_sections": True}
+# Context is the bill: all a step reads is cache-written once, then re-read on every later call. Run 8's intake and
+# spec reached 176k and 231k tokens, mostly from several whole files cat'ed per call.
+READ_LEAN = ("Everything you read stays in your context and is billed again on every later turn. Search first, then "
+             "read only the line ranges you need; do not print several whole files in one command. If you have the "
+             "`Explore` agent, delegate exploring to it: before you read code or documents to learn how something "
+             "works, send one per area (several in one message). Give each the question, where to look, what to "
+             "leave to the others and what to report back. Then read yourself only the lines your decisions "
+             "depend on. Look up a single known file or symbol yourself. Create files with the Write tool, not "
+             "shell heredocs.")
+SCOUT = ("You find and read code and documents for another agent, which sees only your final reply. Search first "
+         "and read what answers the question. Reply with the facts asked for, each with file:line, and quote "
+         "exact lines where wording or logic matters. Say what you looked for and did not find. Never guess. "
+         "Keep it under 600 words.")
+BASH_OUTPUT_CAP = "15000"  # characters a command may print into the context (Claude Code's own default is 30000)
+SYSTEM_PROMPT = {"type": "preset", "preset": "claude_code", "exclude_dynamic_sections": True, "append": READ_LEAN}
 LEAN_TOOLS = ["Read", "Edit", "Write", "Bash", "Grep", "Glob", "AskUserQuestion"]
 # what still comes from your own settings file when a step doesn't load it: guardrails, sign-in and model
 _CARRIED = ("permissions", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "forceLoginMethod", "model",
@@ -284,6 +330,72 @@ def _targets(tool: str, inp: dict) -> list[str]:
 
 def _touches_secret(tool: str, inp: dict) -> bool:
     return any(is_secret_path(v) for v in _targets(tool, inp))
+
+
+# Commands that only read. Auto mode still hands some of them to can_use_tool (a chain, or a path outside the
+# project); a step in auto mode should not stop to ask for them. find, sed and awk are left out: they can write.
+_READ_CMDS = {"grep", "rg", "cat", "head", "tail", "wc", "ls", "sort", "uniq", "cut", "tr", "echo", "pwd", "which",
+              "file", "stat", "diff", "tree", "jq", "basename", "dirname", "realpath", "true"}
+_READ_GIT = {"log", "show", "diff", "status", "rev-parse", "ls-files", "blame", "grep", "shortlog", "describe"}
+_SEPS = {";", "|", "||", "&&", "&"}
+_REDIRECTS = {">", ">>", ">&", "&>", "&>>", "<"}
+_PUNCT = set("();<>|&")
+_EXPANDS = re.compile(r"""\$[\w{'"\\(*@#?!$-]|^[-{].*\{.*(,|\.\.).*\}|^\{.*(,|\.\.).*\}""")  # $X, $'..', {-o,x}
+
+
+def _can_write(words: list[str]) -> bool:
+    """A read command given a flag that writes a file or runs a program. An argument the shell would rewrite
+    counts too, as it can turn into such a flag. ponytail: a file named like a flag, picked up by a glob, isn't seen."""
+    cmd, args = words[0], words[1:]
+    if cmd == "git":
+        cmd, args = f"git {args[0]}", args[1:]
+    elif cmd not in ("sort", "uniq", "tree", "file", "rg"):
+        return False
+    if any(_EXPANDS.search(a) for a in args):
+        return True
+    if cmd == "uniq":  # its second file is the one it writes
+        return any(not a.startswith("-") for a in args)
+    short, long = {"sort": ("o", ("--o", "--co")), "tree": ("oR", ()), "file": ("C", ("--comp",)),
+                   "rg": ("", ("--pre=", "--pre-glob", "--hostname-bin")),
+                   "git grep": ("O", ("--op", "--ou", "--ext-d", "--textc"))}.get(cmd, ("", ("--ou", "--ext-d", "--textc")))
+    return any((short and re.match(rf"-[A-Za-z]*[{short}]", a)) or (long and a.startswith(long))
+               or (cmd == "rg" and a == "--pre") for a in args)
+
+
+def _read_only(cmd: str) -> bool:
+    """Every part of the shell command only reads: known commands without writing flags, no writing redirect,
+    no substitution, no operator it doesn't know."""
+    if not cmd.strip() or any(c in cmd for c in ("\n", "`", "$(", "<(", ">(")) or "--output" in cmd:
+        return False
+    lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    lex.commenters = ""  # `echo a#; rm b` runs rm
+    try:
+        toks = list(lex)
+    except ValueError:  # unbalanced quotes
+        return False
+    words: list[str] = []
+    redirect = ""
+    for t in toks + [";"]:
+        if t in _SEPS:
+            if redirect:
+                return False
+            if words and not (words[0] in _READ_CMDS or (words[0] == "git" and len(words) > 1 and words[1] in _READ_GIT)):
+                return False
+            if words and _can_write(words):
+                return False
+            words = []
+        elif set(t) <= _PUNCT:
+            if t not in _REDIRECTS or redirect or not words:
+                return False
+            redirect = t
+        elif redirect:  # input may be any file; output only away into /dev/null or another stream
+            if ">" in redirect and not (t in ("/dev/null", "nul") or (redirect == ">&" and t in ("1", "2"))):
+                return False
+            redirect = ""
+        else:
+            words.append(t)
+    return True
 
 
 def _decide(decision: str, why: str) -> dict:
@@ -380,6 +492,8 @@ def make_can_use_tool(step_id: str, ask: Ask, guard: FolderGuard | None = None):
             if tool in _READS or write:
                 return PermissionResultAllow(updated_permissions=[PermissionUpdate(
                     type="addDirectories", directories=[str(f.path) for f in fs], destination="session")])
+        if tool == "Bash" and _read_only(str(inp.get("command", ""))):  # secrets and folders were checked above
+            return PermissionResultAllow()
         d = await ask(PermissionAsk(step_id, tool, inp, rule_for(tool, inp)))
         if d == "deny":
             return PermissionResultDeny(message="The person running this pipeline declined this action.")
@@ -409,12 +523,22 @@ class ClaudeCodeProvider:
                  question_hook: bool = False, model: str | None = None, effort: str | None = None,
                  context: str = "full"):
         hooks = [deny_secrets] + ([ask_questions] if question_hook else []) + ([folder_hook] if folder_hook else [])
-        level: dict = {"setting_sources": ["user", "project", "local"]}
+        cap = {"BASH_MAX_OUTPUT_LENGTH": os.environ.get("BASH_MAX_OUTPUT_LENGTH") or BASH_OUTPUT_CAP}
+        level: dict = {"setting_sources": ["user", "project", "local"], "env": cap}
         if context != "full":
             settings, env = carried_settings()
-            level = {"setting_sources": ["project", "local"], "settings": settings, "env": env}
+            # claude.ai connectors are personal, and in a headless session they connect after the first call: each
+            # then appends its tool names and instructions mid-conversation (about 12k tokens here, 2026-12-02)
+            level = {"setting_sources": ["project", "local"], "settings": settings,
+                     "env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", **cap, **env}}
         if context == "lean":
             level |= {"strict_mcp_config": True, "skills": [], "tools": list(LEAN_TOOLS)}
+        else:  # reading is done on the cheapest model, in its own context: only its answer enters the step's.
+            # The name replaces Claude Code's built-in Explore, which on a subscription runs on Opus
+            level["agents"] = {"Explore": AgentDefinition(
+                description="Read-only explorer of code and documents: answers precise questions with file:line "
+                            "facts. Use proactively instead of reading several files yourself.",
+                prompt=SCOUT, tools=["Read", "Grep", "Glob"], model="haiku")}
         return ClaudeAgentOptions(
             **level, system_prompt=dict(SYSTEM_PROMPT), cwd=cwd, can_use_tool=can_use_tool,
             add_dirs=list(add_dirs), resume=resume, max_budget_usd=budget, permission_mode="auto", model=model, effort=effort,
@@ -422,6 +546,12 @@ class ClaudeCodeProvider:
             hooks={"PreToolUse": [HookMatcher(hooks=hooks, on_failure="block")]})
 
     async def _drive(self, client, prompt: str, on_event: OnEvent, key, ceiling: float | None = None) -> StepResult:
+        stats = ContextStats()
+        r = await self._turns(client, prompt, on_event, key, ceiling, stats)
+        return replace(r, context=stats.report())
+
+    async def _turns(self, client, prompt: str, on_event: OnEvent, key, ceiling: float | None,
+                     stats: ContextStats) -> StepResult:
         """Reads turns until the step is over. A turn's result is not the end after a steer (the interrupted turn
         ends in its own result) or while a background subagent it started still runs: its end wakes the agent
         for another turn. A subagent that ended during the last turn may still wake one, so wait briefly for it."""
@@ -444,6 +574,7 @@ class ClaudeCodeProvider:
                 talked = talked or (isinstance(msg, AssistantMessage) and not msg.parent_tool_use_id)
                 if isinstance(msg, RateLimitEvent):
                     limits.note_claude(msg.rate_limit_info.raw)
+                stats.add(msg)
                 if (est := live.add(msg)) is not None:
                     await on_event(AgentEvent("live", est))
                 for e in to_events(msg):

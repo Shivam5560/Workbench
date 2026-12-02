@@ -11,7 +11,14 @@ export type RunRow = {
   from_run?: number | null; from_step?: string | null // a re-run: the run and step it started from
 }
 export type StepType = "agent" | "gate" | "check" | "action" | "input"
+// What filled a step's context (Claude Code): its model calls, size at the first and largest one, biggest tool results.
+export type ContextReport = { calls: number; first: number; peak: number; largest: { name: string; target: string; chars: number }[] }
+export function mergeContext(a: ContextReport | null | undefined, b: ContextReport): ContextReport { // as workbench.usage.merge_context
+  if (!a) return b
+  return { calls: a.calls + b.calls, first: a.first, peak: Math.max(a.peak, b.peak), largest: [...a.largest, ...b.largest].sort((x, y) => y.chars - x.chars).slice(0, 5) }
+}
 export type SnapStep = {
+  context_report?: ContextReport | null
   id: string; no: string; name: string; type: StepType; agent: string | null; model?: string | null; effort?: string | null; context?: string | null; session?: string | null; machine?: string | null; status: string; secs: number; cost: number
   parallel_group: number | null; on_send_back: string | null; on_fail?: string | null; prompt: string | null; stage?: string | null
   carried_from?: number | null // a re-run copied this station from that run; it didn't run again
@@ -70,7 +77,7 @@ export const stepSecs = (s: Step, now: number) => (s.start === null ? 0 : (s.end
 export function fromSnapshot(snap: Snapshot): RunUI {
   return {
     run: { ...snap.run, cost_usd: 0, tokens: 0 },
-    steps: snap.steps.map(({ status: _, secs: __, ...s }) => ({ ...s, status: "wait", cost: 0, tokens: 0, start: null, end: null })),
+    steps: snap.steps.map(({ status: _, secs: __, context_report: ___, ...s }) => ({ ...s, status: "wait", cost: 0, tokens: 0, start: null, end: null })),
     pending: [], feed: [], lastSeq: 0, sentBack: 0, reworking: [], queuePosition: snap.queue_position, earlier: snap.earlier,
   }
 }
@@ -191,7 +198,8 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       n.run = { ...s.run, cost_usd: s.run.cost_usd + d.usd - was.usd, tokens: s.run.tokens + d.tokens - was.tokens }
       n.usage = addRows(s.usage ?? [], d.models ?? [])
       patch(e.step_id, x => ({ cost: x.cost + d.usd - was.usd, tokens: x.tokens + d.tokens - was.tokens, live: undefined,
-        usage: addRows(x.usage ?? [], d.models ?? []) }))
+        usage: addRows(x.usage ?? [], d.models ?? []),
+        ...(d.context ? { context_report: mergeContext(x.context_report, d.context) } : {}) }))
       break
     }
     case "run_status": {

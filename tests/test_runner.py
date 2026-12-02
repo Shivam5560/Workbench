@@ -213,6 +213,24 @@ async def test_a_cumulative_report_counts_only_what_each_call_added(runner, proj
     assert seen == [{"model": "m-1", "effort": "high", "context": "full"}]
 
 
+async def test_a_session_resumed_in_a_later_run_counts_only_what_it_added(runner, project, fake):
+    def so_far(n, usd):
+        return StepResult(True, "sess-a", usd, n, "ok", usage=[usage.row("m", n, 0, 0, 0, usd)], cumulative=True)
+
+    fake.script = {"a": [so_far(100, 0.10)]}
+    write_pipeline(project, agent("a"))
+    first = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, first) == "done")
+    fake.script = {"a": [so_far(150, 0.17)]}
+    second = await runner.rerun_from(first, "a", "again")
+    await until(lambda: status(runner, second) == "done")
+    fake.script = {"a": [so_far(180, 0.20)]}
+    third = await runner.rerun_from(second, "a", "once more")  # two runs back, the session's totals are still found
+    await until(lambda: status(runner, third) == "done")
+    assert [runner.store.get_run(r).tokens for r in (first, second, third)] == [100, 50, 30]
+    assert runner.store.get_run(third).cost_usd == pytest.approx(0.03)
+
+
 async def test_budget_pause_before_agent_step(runner, project, fake):
     write_pipeline(project, agent("a"), agent("b"))
     fake.script = {"a": [StepResult(True, "s-a", 0.12, 10, "ok")]}
@@ -1538,3 +1556,35 @@ async def test_snapshot_adds_up_what_earlier_rounds_spent(runner, project, fake)
     r1, r2 = runner.store.get_run(rid1), runner.store.get_run(rid2)
     e = runner.snapshot(rid3)["earlier"]
     assert e == {"runs": 2, "usd": pytest.approx(r1.cost_usd + r2.cost_usd), "tokens": r1.tokens + r2.tokens}
+
+
+# ---- a new branch in the project folder ----
+
+async def test_start_on_a_new_branch_in_the_project_folder(runner, git_repo, fake):
+    write_pipeline(git_repo, agent("a"), GATE)
+    rid = await runner.start(git_repo, PIPE, "t", "feat/here", switch="bring")
+    await until(lambda: ask_of(runner, rid, "gate"))
+    assert fake.requests[0].cwd == git_repo and runner.store.get_run(rid).branch == "feat/here"
+    # that run holds the folder: switching it again would pull the files from under it
+    with pytest.raises(ValueError, match=f"Run {rid} is using this folder"):
+        await runner.start(git_repo, PIPE, "u", "feat/other", switch="bring")
+    assert len(runner.store.runs(git_repo)) == 1
+
+
+async def test_a_steps_context_report_adds_up_across_its_calls(runner, project, fake, monkeypatch):
+    def result(first, peak, chars):
+        return StepResult(True, "s", 0.0, 1, "ok", context={"calls": 2, "first": first, "peak": peak,
+                                                             "largest": [{"name": "Bash", "target": "c", "chars": chars}]})
+
+    fake.script = {"a": [result(40, 90, 5)]}
+
+    async def follow_up(session_id, cwd, text, on_event, folders=(), **kw):
+        return result(95, 120, 50)
+
+    monkeypatch.setattr(fake, "follow_up", follow_up)
+    write_pipeline(project, agent("a"), GATE)
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: ask_of(runner, rid, "gate"))
+    await runner.follow_up(rid, "a", "why?")
+    got = next(s for s in runner.snapshot(rid)["steps"] if s["id"] == "a")["context_report"]
+    assert (got["calls"], got["first"], got["peak"], [x["chars"] for x in got["largest"]]) == (4, 40, 120, [50, 5])

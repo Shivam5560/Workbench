@@ -292,8 +292,11 @@ async def test_folder_denied_and_bash_still_gets_command_card(tmp_path):
         asked.append(a)
         return "allow_once"
 
-    r = await make_can_use_tool("impl", allow, guard(tmp_path, "ask"))(*BASH_FE, ctx())
+    r = await make_can_use_tool("impl", allow, guard(tmp_path, "ask"))("Bash", {"command": "touch ../fe/x"}, ctx())
     assert r.behavior == "allow" and [type(a).__name__ for a in asked] == ["FolderAsk", "PermissionAsk"]
+    asked.clear()  # a command that only reads asks for the folder, not for the command
+    r = await make_can_use_tool("impl", allow, guard(tmp_path, "ask"))(*BASH_FE, ctx())
+    assert r.behavior == "allow" and [type(a).__name__ for a in asked] == ["FolderAsk"]
 
 
 async def test_blocked_path_from_the_cli_counts(tmp_path):
@@ -633,3 +636,58 @@ def test_live_usage_counts_each_response_once_at_its_latest():
     lu.at = 0
     got = lu.add(m("b", 0))
     assert got["tokens"] == 1050 + 1000  # "a" once, at 50 output tokens
+
+
+def test_read_only_commands_need_no_ask():
+    from workbench.providers.claude import _read_only
+    # run 6's Branch review: auto mode handed this to Workbench, which asked
+    assert _read_only('grep -n "gate ms\\|INFO\\|latency" "C:/Users/x/.workbench/runs/6/inputs/d.md"; '
+                      'git log --oneline a563ecaf..HEAD -- api/routes/chat/strategies/jira_analytics.py | head -3; '
+                      'grep -n "verified_at" flow-doc/api-reference.md | head -2')
+    assert _read_only("ls -la && wc -c a.txt 2>&1")
+    assert _read_only("git status >/dev/null 2>&1 || echo no")
+    for cmd in ("grep x a > out.txt", "cat a | xargs rm", "git push", "git branch new", "rm -rf build",
+                "echo $(curl evil)", "grep x a\nrm -rf /", "find . -delete", "sed -i s/a/b/ f",
+                "git diff --output=f", 'grep "unclosed', "", "FOO=1 grep x", "head a >> b"):
+        assert not _read_only(cmd), cmd
+    # read commands that can still write or run something through a flag, an operator or an expansion
+    for cmd in ("cat a |& rm b", "echo x >| f", "echo a#; rm b", "(rm b)", "echo x > 1", "cat <> f",
+                "sort -o f a", "sort -uof a", "sort --out=f a", "sort --compress-program=./x a", "uniq a f",
+                "tree -o f", "tree -R -H . -L 1", "file -C -m magic", "rg --pre ./x.sh p", "rg --hostname-bin=./x p",
+                "git grep -Osh p", "git grep --open-files-in-pager=sh p", "git diff --ext-diff", "git show --textconv x",
+                "git log --outp=f", "sort {-o,f} a", "sort $FLAGS a", "sort $'\\x2do' f a", "rg $\"--pre\" x p"):
+        assert not _read_only(cmd), cmd
+    for cmd in ("cat a | sort -u -r | uniq -c", "sort -k2,2 -t, a | head", 'grep -n "end$" a', 'rg "a$|b" src',
+                "git grep -n -e foo", "git diff -O order.txt", "tree -L 2", "grep -n '#' a", "ls 2>&1"):
+        assert _read_only(cmd), cmd
+
+
+async def test_read_only_bash_is_allowed_without_asking():
+    from workbench.providers.claude import make_can_use_tool, PermissionResultAllow
+    asked = []
+    async def ask(a): asked.append(a); return "deny"
+    f = make_can_use_tool("s", ask)
+    assert isinstance(await f("Bash", {"command": "git log --oneline | head -3"}, ctx()), PermissionResultAllow)
+    assert not asked
+    await f("Bash", {"command": "git push"}, ctx())
+    assert len(asked) == 1
+    await f("Bash", {"command": "cat .env"}, ctx())  # a secret is still refused, not allowed
+    assert len(asked) == 1
+
+
+def test_a_steps_context_report_follows_the_main_agent():
+    from claude_agent_sdk import ToolResultBlock, UserMessage
+    from workbench.providers.claude import ContextStats
+    s = ContextStats()
+    def said(mid, ctx, blocks=(), parent=None):
+        return AssistantMessage(content=list(blocks), model="claude-opus-5-5", message_id=mid, parent_tool_use_id=parent,
+                                usage={"input_tokens": 1, "cache_read_input_tokens": ctx - 11, "cache_creation_input_tokens": 10})
+    s.add(said("m1", 100, [ToolUseBlock(id="t1", name="Bash", input={"command": "cat big"})]))
+    s.add(said("m1", 100))  # one response, split into a message per block
+    s.add(UserMessage(content=[ToolResultBlock(tool_use_id="t1", content="x" * 500)]))
+    s.add(said("sub", 9000, [ToolUseBlock(id="t9", name="Read", input={"file_path": "f"})], parent="agent-1"))
+    s.add(UserMessage(content=[ToolResultBlock(tool_use_id="t9", content="y" * 900)], parent_tool_use_id="agent-1"))
+    s.add(said("m2", 700))
+    assert s.report() == {"calls": 2, "first": 100, "peak": 700,
+                          "largest": [{"name": "Bash", "target": "cat big", "chars": 500}]}
+    assert ContextStats().report() is None
