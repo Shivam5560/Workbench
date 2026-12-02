@@ -40,14 +40,14 @@ Every step starts an agent session, and its starting context is billed again eac
 | `context:` | Claude Code loads | Use for |
 | --- | --- | --- |
 | `full` | all your settings: personal plugins, skills, hooks and MCP servers | steps that need your own MCP servers or skills |
-| `project` | the project's `CLAUDE.md`, settings and MCP servers. From your own settings file only permissions, `PreToolUse` hooks, sign-in, environment and model | most build steps; the same for every developer |
+| `project` | the project's `CLAUDE.md`, settings and MCP servers, without your claude.ai connectors. From your own settings file only permissions, `PreToolUse` hooks, sign-in, environment and model | most build steps; the same for every developer |
 | `lean` | as `project`, without skills or MCP servers, with Read, Edit, Write, Bash, Grep, Glob and questions only | small edits, tests, summaries |
 
 Codex loads the same at every level. For Copilot only `lean` differs: no built-in MCP servers, and fewer tools.
 
 `session: continue` on a step carries on the session of the nearest earlier step run by the same agent, so it keeps what that step read and did, and its context is already cached. Without it a step starts fresh, which suits independent reviews. The history grows as steps share it. Steps in a parallel group can't continue, and a follow-up waits while a later step is using the session. Stations you add in the editor continue by default when an earlier one uses the same agent; existing and hand-written pipelines stay fresh unless they say otherwise.
 
-Claude Code steps run with Claude Code's own system prompt.
+Claude Code steps run with Claude Code's own system prompt, plus a short rule to read narrowly: search before reading, line ranges instead of whole files, a read-only `Explore` subagent on Haiku for surveys across files, in place of Claude Code's own, which can run on Opus (not on `lean`), and the Write tool for new files. A command may print 15,000 characters into the step (set `BASH_MAX_OUTPUT_LENGTH` to change it).
 
 **Subagents.** A Claude Code step that starts background subagents (for example with a subagent-driven skill) waits for them: it ends only when none is still running and the agent's last turn is over. The station shows how many are running (`Working · 2:10 · 2 subagents`), and the feed says when each starts and ends. Background shells, such as a dev server, don't hold a step open. If the fix loop can't continue a step's earlier session, the step starts a new one with the check's output.
 

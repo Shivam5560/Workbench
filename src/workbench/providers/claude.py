@@ -65,7 +65,7 @@ from workbench.settings_local import rule_for
 
 try:
     from claude_agent_sdk import (
-        AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, CLINotFoundError, HookMatcher, RateLimitEvent, ResultMessage,
+        AgentDefinition, AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, CLINotFoundError, HookMatcher, RateLimitEvent, ResultMessage,
         SystemMessage, TaskNotificationMessage, TaskStartedMessage, TaskUpdatedMessage, TextBlock, ThinkingBlock,
         ToolResultBlock, ToolUseBlock, UserMessage,
     )
@@ -211,7 +211,21 @@ def result_to_step(msg, summary: str) -> StepResult:
 
 # every step runs with Claude Code's own system prompt (the SDK sends an empty one unless asked); the per-folder
 # parts move into the first message, so steps can share the cached prefix
-SYSTEM_PROMPT = {"type": "preset", "preset": "claude_code", "exclude_dynamic_sections": True}
+# Context is the bill: all a step reads is cache-written once, then re-read on every later call. Run 8's intake and
+# spec reached 176k and 231k tokens, mostly from several whole files cat'ed per call.
+READ_LEAN = ("Everything you read stays in your context and is billed again on every later turn. Search first, then "
+             "read only the line ranges you need; do not print several whole files in one command. If you have the "
+             "`Explore` agent, delegate exploring to it: before you read code or documents to learn how something "
+             "works, send one per area (several in one message). Give each the question, where to look, what to "
+             "leave to the others and what to report back. Then read yourself only the lines your decisions "
+             "depend on. Look up a single known file or symbol yourself. Create files with the Write tool, not "
+             "shell heredocs.")
+SCOUT = ("You find and read code and documents for another agent, which sees only your final reply. Search first "
+         "and read what answers the question. Reply with the facts asked for, each with file:line, and quote "
+         "exact lines where wording or logic matters. Say what you looked for and did not find. Never guess. "
+         "Keep it under 600 words.")
+BASH_OUTPUT_CAP = "15000"  # characters a command may print into the context (Claude Code's own default is 30000)
+SYSTEM_PROMPT = {"type": "preset", "preset": "claude_code", "exclude_dynamic_sections": True, "append": READ_LEAN}
 LEAN_TOOLS = ["Read", "Edit", "Write", "Bash", "Grep", "Glob", "AskUserQuestion"]
 # what still comes from your own settings file when a step doesn't load it: guardrails, sign-in and model
 _CARRIED = ("permissions", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "forceLoginMethod", "model",
@@ -478,12 +492,22 @@ class ClaudeCodeProvider:
                  question_hook: bool = False, model: str | None = None, effort: str | None = None,
                  context: str = "full"):
         hooks = [deny_secrets] + ([ask_questions] if question_hook else []) + ([folder_hook] if folder_hook else [])
-        level: dict = {"setting_sources": ["user", "project", "local"]}
+        cap = {"BASH_MAX_OUTPUT_LENGTH": os.environ.get("BASH_MAX_OUTPUT_LENGTH") or BASH_OUTPUT_CAP}
+        level: dict = {"setting_sources": ["user", "project", "local"], "env": cap}
         if context != "full":
             settings, env = carried_settings()
-            level = {"setting_sources": ["project", "local"], "settings": settings, "env": env}
+            # claude.ai connectors are personal, and in a headless session they connect after the first call: each
+            # then appends its tool names and instructions mid-conversation (about 12k tokens here, 2026-12-02)
+            level = {"setting_sources": ["project", "local"], "settings": settings,
+                     "env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", **cap, **env}}
         if context == "lean":
             level |= {"strict_mcp_config": True, "skills": [], "tools": list(LEAN_TOOLS)}
+        else:  # reading is done on the cheapest model, in its own context: only its answer enters the step's.
+            # The name replaces Claude Code's built-in Explore, which on a subscription runs on Opus
+            level["agents"] = {"Explore": AgentDefinition(
+                description="Read-only explorer of code and documents: answers precise questions with file:line "
+                            "facts. Use proactively instead of reading several files yourself.",
+                prompt=SCOUT, tools=["Read", "Grep", "Glob"], model="haiku")}
         return ClaudeAgentOptions(
             **level, system_prompt=dict(SYSTEM_PROMPT), cwd=cwd, can_use_tool=can_use_tool,
             add_dirs=list(add_dirs), resume=resume, max_budget_usd=budget, permission_mode="auto", model=model, effort=effort,
