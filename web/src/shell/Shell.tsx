@@ -27,7 +27,9 @@ const ICONS: Record<string, ReactNode> = {
   clock: <><circle cx="8" cy="8" r="6" /><path d="M8 4.8V8l2.2 1.5" /></>,
   branch: <><circle cx="4.5" cy="3.5" r="1.7" /><circle cx="4.5" cy="12.5" r="1.7" /><circle cx="11.5" cy="5.5" r="1.7" /><path d="M4.5 5.2v5.6M11.5 7.2c0 2.5-2.5 3-7 3.6" /></>,
   panel: <><rect x="1.8" y="2.3" width="12.4" height="11.4" rx="2" /><path d="M6 2.3v11.4" /></>,
-  gear: <><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3" /></>,
+  bell: <><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.2 1.2H2.8z" /><path d="M6.6 14.2a1.5 1.5 0 0 0 2.8 0" /></>,
+  bellOff: <><path d="M4 11.5V7a4 4 0 0 1 6.4-3.2M12 6.6v4.9l1.2 1.2H2.8" /><path d="M6.6 14.2a1.5 1.5 0 0 0 2.8 0M2 2l12 12" /></>,
+  gear: <><path d="M2.5 4.5h5.7M11.8 4.5h1.7M2.5 11.5h1.7M7.8 11.5h5.7" /><circle cx="10" cy="4.5" r="1.8" /><circle cx="6" cy="11.5" r="1.8" /></>, // sliders: the sun is the theme's
 }
 // Your task (a gate, an input, a question or permission): the person mark, always in --human.
 export const PersonMark = ({ size = 14 }: { size?: number }) => (
@@ -61,9 +63,10 @@ export function ShellFoot({ conn, agents, agent = "claude-code" }: { conn: Conn;
   const mute = on ? "Alerts on" : "Alerts muted"
   const [theme, setThemeState] = useState(savedTheme)
   const pick = (t: Theme) => { setTheme(t); setThemeState(t) }
+  const ok = conn === "live" && !!a?.available
   return <>
-    {text && <div role="status" aria-label={text} title={text}><i className={conn === "live" && a?.available ? "" : "off"} aria-hidden="true" /><span>{text}</span></div>}
-    <button type="button" aria-pressed={on} aria-label={mute} title={mute} onClick={toggle}><i className={on ? "" : "off"} aria-hidden="true" /><span>{mute}</span></button>
+    {text && <div role="status" className={"conn" + (ok ? " ok" : "")} aria-label={text} title={text}><i className={ok ? "" : "off"} aria-hidden="true" /><span>{text}</span></div>}
+    <button type="button" className="alerts" aria-pressed={on} aria-label={mute} title={mute} onClick={toggle}><Icon name={on ? "bell" : "bellOff"} /><span>{mute}</span></button>
     <div className="themes" role="radiogroup" aria-label="Theme">
       {THEMES.map(t => (
         <button key={t} type="button" role="radio" aria-checked={theme === t} title={`${THEME_LABEL[t]} theme`} onClick={() => pick(t)}>
