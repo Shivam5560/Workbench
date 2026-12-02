@@ -52,7 +52,7 @@ type Props = {
   state: RunUI; step: Step; now: number
   send: (id: string, text: string, to?: string) => void; followUp: (id: string, text: string) => void
   turn?: ReactNode // the Your turn panel; shown on the right only while something waits for you
-  onRerun?: (stepId: string) => Promise<void> // start a new run from this station (an ended run only)
+  onRerun?: (stepId: string, note?: string) => Promise<void> // a new run from this station (an ended run only); note: iterate
   stopSub?: (stepId: string, task: string) => void
 }
 
@@ -62,8 +62,9 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun, 
   const [target, setTarget] = useState<Sub | null>(null) // a running subagent picked in the transcript
   const [tab, setTab] = useState<"files" | "prompt">("files")
   const [rerunErr, setRerunErr] = useState("")
-  useEffect(() => { setRerunErr("") }, [s.id])
-  const rerun = () => { setRerunErr(""); onRerun?.(s.id).catch((e: Error) => setRerunErr(e.message)) }
+  const [found, setFound] = useState<string | null>(null) // Iterate: what testing found; null = box closed
+  useEffect(() => { setRerunErr(""); setFound(null) }, [s.id])
+  const rerun = (note?: string) => { setRerunErr(""); onRerun?.(s.id, note).catch((e: Error) => setRerunErr(e.message)) }
   const [openFile, setOpenFile] = useState<string | null>(null) // a changed file whose diff takes the middle column
   useEffect(() => { setOpenFile(null) }, [s.id])
   const gate = s.type === "gate" || s.type === "input", live = s.status === "run" || s.status === "ask"
@@ -125,7 +126,15 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun, 
       {talks && <p className="dctx">{loads(s.agent, s.context)}. {s.session === "continue" ? "Continues the earlier session of this agent." : "Runs in its own session."}</p>}
       {s.carried_from && <p className="dctx">Carried from run {s.carried_from}. It didn't run again: its transcript and figures are from that run.</p>}
       {onRerun && ENDED.includes(state.run.status) && <div className="dctx">
-        <button type="button" className="gbtn" onClick={rerun}>Re-run from here</button>
+        {found === null ? <>
+          <button type="button" className="gbtn" onClick={() => setFound("")}>Iterate from here</button>{" "}
+          <button type="button" className="gbtn" onClick={() => rerun()}>Re-run from here</button>
+        </> : <div className="iterate">
+          <textarea aria-label="What testing found" autoFocus value={found} onChange={e => setFound(e.target.value)}
+            placeholder="What did testing find? Each step from here runs again with this, in its earlier session, on the same branch." />
+          <button type="button" className="gbtn" disabled={!found.trim()} onClick={() => rerun(found)}>Start the next round</button>{" "}
+          <button type="button" className="gbtn" onClick={() => setFound(null)}>Cancel</button>
+        </div>}
         {rerunErr && <p role="alert">{rerunErr}</p>}
       </div>}
     </section>

@@ -583,6 +583,17 @@ async def test_error_result_ends_step_even_with_subagents_running(monkeypatch):
     assert not r.ok and len(log) == 1
 
 
+async def test_empty_wake_turn_keeps_waiting_for_the_other_subagents(monkeypatch):
+    # run 5: Task 6 ended, its wake-up turn came back with no turns while Tasks 4 and 5 still ran
+    r, log, subs, _ = await run_with(monkeypatch, [
+        [started("t4", "Task 4"), started("t6", "Task 6"), assistant(TextBlock(text="waiting on 4 and 6")), result()],
+        [finished("t6"), result(num_turns=0)],
+        [finished("t4"), assistant(TextBlock(text="all done")), result()],
+    ])
+    assert r.ok and r.summary == "all done" and len(log) == 3
+    assert subs.count("completed") == 2
+
+
 async def test_follow_up_stops_waiting_for_subagents_after_a_ceiling(monkeypatch):
     import asyncio
     from pathlib import Path

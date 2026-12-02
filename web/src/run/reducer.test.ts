@@ -145,3 +145,15 @@ test("a used-up plan limit shows in the feed", () => {
   const s = applyEvent(initial, ev(1, "limit", "implement", { message: "Claude Code's 5-hour limit is used up.", resets_at: 1 }))
   expect(s.feed.at(-1)).toMatchObject({ kind: "ms", ok: false, text: "Claude Code's 5-hour limit is used up." })
 })
+
+test("an iteration says which run it is another round of, and shows what testing found", () => {
+  let s = fromSnapshot(snapshot([step("a", "01", "A", "agent")]))
+  s = applyEvent(s, ev(1, "iterate", null, { from: 7, note: "Run 7 finished, then testing it found more to do:\nlogin 500s" }))
+  expect(s.iterates).toBe(7)
+  expect(s.feed.at(-1)).toMatchObject({ kind: "me", text: expect.stringContaining("login 500s") })
+})
+
+test("a re-run keeps what its earlier rounds spent", () => {
+  const s = fromSnapshot({ ...snapshot([step("a", "01", "A", "agent")]), earlier: { runs: 2, usd: 1.5, tokens: 900 } })
+  expect(s.earlier).toEqual({ runs: 2, usd: 1.5, tokens: 900 })
+})

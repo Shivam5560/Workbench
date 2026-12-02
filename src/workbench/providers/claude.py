@@ -463,7 +463,11 @@ class ClaudeCodeProvider:
                 if isinstance(msg, ResultMessage):
                     self._in_turn.discard(key)
                     break
-            last = result_to_step(msg, summary)
+            r = result_to_step(msg, summary)
+            # a wake-up turn can end with no turn at all (a subagent's notice landing as the last turn closed): that
+            # is no answer, so the last real one stands and the step keeps waiting for the subagents still running
+            if not (r.no_turn and last is not None):
+                last = r
             if self._steers.get(key):
                 self._steers[key] -= 1
             elif not last.ok:  # an error or the budget ends the step, subagents or not

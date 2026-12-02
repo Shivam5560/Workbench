@@ -1,6 +1,6 @@
 import { loads } from "./StepPanel"
 import { afterEach, expect, test, vi } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { applyEvent, fromSnapshot, type RunUI } from "./reducer"
 import { defaultStep, inWorktree, StepPanel } from "./StepPanel"
 import { ev, snapshot, step } from "./testData"
@@ -99,8 +99,20 @@ test("clicking re-run calls onRerun with the station, and shows a refusal", asyn
   const s = ended()
   render(<StepPanel state={s} step={s.steps[1]} now={10} send={() => {}} followUp={() => {}} onRerun={onRerun} />)
   screen.getByRole("button", { name: "Re-run from here" }).click()
-  expect(onRerun).toHaveBeenCalledWith("sign-off")
+  expect(onRerun).toHaveBeenCalledWith("sign-off", undefined)
   await screen.findByText("Implement did not finish in run 4, so this run can't start after it.")
+})
+
+test("iterate asks what testing found, then starts the next round with it", () => {
+  const onRerun = vi.fn(async () => {})
+  const s = ended()
+  render(<StepPanel state={s} step={s.steps[0]} now={10} send={() => {}} followUp={() => {}} onRerun={onRerun} />)
+  fireEvent.click(screen.getByRole("button", { name: "Iterate from here" }))
+  const go = screen.getByRole("button", { name: "Start the next round" }) as HTMLButtonElement
+  expect(go.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText("What testing found"), { target: { value: "login 500s" } })
+  fireEvent.click(go)
+  expect(onRerun).toHaveBeenCalledWith("implement", "login 500s")
 })
 
 test("carried station says where it came from", () => {

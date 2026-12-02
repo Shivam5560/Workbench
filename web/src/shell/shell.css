@@ -24,8 +24,11 @@ kbd { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); border: 
 .foot { margin-top: auto; display: grid; gap: 8px; padding: 12px 10px 0; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--ink-3); }
 .foot:empty { display: none; }
 .foot div { display: flex; align-items: center; gap: 8px; }
-.foot i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-green); flex: none; }
-.foot i.off { background: var(--ink-3); }
+.foot .conn i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-green); flex: none; }
+.foot .conn i.off { background: var(--ink-3); }
+.app.rail .side .foot .conn i.off { background: var(--danger); } /* alone in the rail, grey is easy to miss */
+@container (max-width: 1180px) { .side .foot .conn i.off { background: var(--danger); } }
+.foot .alerts svg.i { width: 14px; height: 14px; }
 .foot button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .foot button[aria-pressed=true] { color: var(--ink-2); }
 .grp.need { display: flex; align-items: center; justify-content: space-between; }
@@ -56,28 +59,47 @@ svg.person circle, svg.person path { fill: var(--on-human); }
 .app.rail { grid-template-columns: 64px 1fr; }
 .app.rail .side { padding: 16px 10px; align-items: center; }
 .app.rail .side .brand { padding: 2px 0 16px; }
-.app.rail .side :is(.brand div, .search span, kbd, .grp, .nav span, .nav small) { display: none; }
+.app.rail .side :is(.brand div, .search span, kbd, .nav span, .nav small) { display: none; }
 .app.rail .side .search { width: 40px; justify-content: center; padding: 0; }
 .app.rail .side .nav { width: 40px; justify-content: center; padding: 0; position: relative; }
-.app.rail .side .foot { border-top: 0; padding: 0; }
-.app.rail .side .foot span { display: none; }
-.app.rail .side .nav .pill { position: absolute; right: -2px; top: 2px; width: 10px; height: 10px; padding: 0; font-size: 0; background: var(--human); }
-.app.rail .side .themes { flex-direction: column; }
+.app.rail .side .nav .pill { position: absolute; right: -2px; top: 2px; width: 10px; height: 10px; padding: 0; font-size: 0; background: var(--human); box-shadow: 0 0 0 2px var(--chrome); }
 .app.rail .nav.fold svg { transform: scaleX(-1); }
+/* rail: group titles become short rules; the fold button and the foot sit at the bottom as one column of icon buttons */
+.app.rail .side .grp { display: block; flex: none; width: 24px; height: 1px; padding: 0; margin: 9px 0 !important; background: var(--rule); font-size: 0; }
+.app.rail .side .nav.fold { margin-top: auto; }
+.app.rail .side .foot { width: 40px; gap: 2px; padding: 6px 0 0; margin-top: 6px; border-top: 1px solid var(--rule); justify-items: center; }
+.app.rail .side .foot span { display: none; }
+.app.rail .side .foot .conn.ok { display: none; } /* all well: nothing to say. A problem shows as a red dot; hover for why */
+.app.rail .side .foot .conn { height: 20px; }
+.app.rail .side .foot > button, .app.rail .side .themes button { width: 40px; height: 32px; justify-content: center; border-radius: var(--r-sm); color: var(--ink-3); }
+.app.rail .side .foot > button:hover, .app.rail .side .themes button:hover { background: color-mix(in srgb, var(--sunk) 70%, transparent); color: var(--ink); }
+.app.rail .side .foot .alerts svg.i { width: 16px; height: 16px; }
+.app.rail .side .themes { padding: 0; border: 0; background: transparent; }
+.app.rail .side .themes button[aria-checked=true] { display: none; } /* one button: switch to the other theme */
+.app.rail .side .themes svg.i { width: 16px; height: 16px; }
 
 /* narrow windows (a tab beside the IDE): 64px bullet rail */
 @container (max-width: 1180px) {
   .app { grid-template-columns: 64px 1fr; }
   .side { padding: 16px 10px; align-items: center; }
   .side .brand { padding: 2px 0 16px; }
-  .side .brand div, .side .search span, .side kbd, .side .grp, .side .nav span, .side .nav small { display: none; }
+  .side .brand div, .side .search span, .side kbd, .side .nav span, .side .nav small, .limits { display: none; }
   .side .search { width: 40px; justify-content: center; padding: 0; }
   .side .nav { width: 40px; justify-content: center; padding: 0; position: relative; }
-    .side .foot { border-top: 0; padding: 0; }
-  .side .foot span { display: none; }
-  .side .nav .pill { position: absolute; right: -2px; top: 2px; width: 10px; height: 10px; padding: 0; font-size: 0; background: var(--human); }
-  .side .themes { flex-direction: column; }
+  .side .nav .pill { position: absolute; right: -2px; top: 2px; width: 10px; height: 10px; padding: 0; font-size: 0; background: var(--human); box-shadow: 0 0 0 2px var(--chrome); }
   .nav.fold { display: none; } /* already a rail */
+  .side .nav.fold + .foot { margin-top: auto; }
+  /* the same bottom column and group rules as the folded rail above */
+  .side .grp { display: block; flex: none; width: 24px; height: 1px; padding: 0; margin: 9px 0 !important; background: var(--rule); font-size: 0; }
+  .side .foot { width: 40px; gap: 2px; padding: 6px 0 0; border-top: 1px solid var(--rule); justify-items: center; }
+  .side .foot span { display: none; }
+  .side .foot .conn.ok { display: none; }
+  .side .foot .conn { height: 20px; }
+  .side .foot > button, .side .themes button { width: 40px; height: 32px; justify-content: center; border-radius: var(--r-sm); color: var(--ink-3); }
+  .side .foot > button:hover, .side .themes button:hover { background: color-mix(in srgb, var(--sunk) 70%, transparent); color: var(--ink); }
+  .side .foot .alerts svg.i, .side .themes svg.i { width: 16px; height: 16px; }
+  .side .themes { padding: 0; border: 0; background: transparent; }
+  .side .themes button[aria-checked=true] { display: none; }
 }
 
 /* phone width: the sidebar becomes a 56px top bar that scrolls sideways */
@@ -87,7 +109,7 @@ svg.person circle, svg.person path { fill: var(--on-human); }
   .side .brand { padding: 0 6px 0 0; flex: none; }
   .side .search, .side .grp, .side .nav small { display: none; }
   .side .nav { flex: none; }
-  .side .foot { margin: 0 0 0 auto; flex-direction: row; border-top: 0; padding: 0; gap: 0; display: flex; flex: none; }
+  .side .foot { margin: 0 0 0 auto; flex-direction: row; border-top: 0; padding: 0; gap: 0; display: flex; flex: none; width: auto; }
   .side .foot span { display: none; }
   .side .foot button, .side .foot div { min-width: 40px; min-height: 40px; justify-content: center; }
   .main { padding: 12px; gap: 10px; }
