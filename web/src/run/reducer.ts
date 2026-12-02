@@ -169,6 +169,9 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       n.feed = [...s.feed.map(f => (f.held && f.step === e.step_id ? { ...f, held: false } : f)),
         { id: e.seq, step: e.step_id, kind: "ms", text: d.message, ok: false }]
       break
+    case "pickup": // a re-run of a failed or stopped run: its steps continue where that run stopped
+      feed({ kind: "ms", text: d.note, ok: true })
+      break
     case "iterate":
       n.iterates = d.from
       feed({ kind: "me", to: "every step that runs again", text: d.note })

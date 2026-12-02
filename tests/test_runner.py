@@ -1499,6 +1499,22 @@ async def test_plain_rerun_still_starts_fresh_sessions(runner, project, fake):
     assert fake.requests[-1].resume_session is None
 
 
+async def test_rerun_of_a_failed_run_picks_up_its_work_and_runs_stack(runner, project, fake):
+    fake.script = {"b": [StepResult(False, "sb1", 0, 0, "", error="boom 1")]}
+    rid1 = await done_run(runner, project, agent("a"), agent("b"))
+    fake.script = {"b": [StepResult(False, "sb2", 0, 0, "", error="boom 2")]}
+    rid2 = await runner.rerun_from(rid1, "b")
+    await until(lambda: status(runner, rid2) == "failed")
+    fake.script = {}
+    rid3 = await runner.rerun_from(rid2, "b")  # on top of run 2, which was on top of run 1
+    await until(lambda: status(runner, rid3) == "done")
+    b2, b3 = [r for r in fake.requests if r.step_id == "b"][1:]
+    assert (b2.resume_session, b3.resume_session) == ("sb1", "sb2")
+    assert f"Run {rid1} stopped before it finished" in b2.prompt and "boom 1" in b2.prompt
+    assert f"Run {rid2} stopped before it finished" in b3.prompt
+    assert [r.step_id for r in fake.requests if r.run_id == rid3] == ["b"]  # a stays carried from run 1
+
+
 async def test_send_back_continues_the_targets_own_session(runner, project, fake):
     write_pipeline(project, agent("a"), agent("b"), GATE, ACTION)
     rid = await runner.start(project, PIPE, "t", None)

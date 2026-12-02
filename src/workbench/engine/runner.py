@@ -33,6 +33,9 @@ _ENDED = ("done", "failed", "stopped")
 ITERATE_NOTE = ("Run {run} finished, then testing it found more to do:\n{note}\n"
                 "This is another round of the same work. Build on what is already there: the same branch and pull "
                 "request, a new commit, a new comment rather than repeating an earlier one.")
+PICKUP_NOTE = ("Run {run} stopped before it finished ({why}). This run picks up where it stopped: its work is "
+               "already on this branch, and a step that ran there continues its own session. Check what is already "
+               "done and finish the rest; don't redo or undo it.")
 _FAILED = object()  # _await_answer: end the run failed without resuming the graph (the interrupt stays for resume_from)
 
 
@@ -378,8 +381,13 @@ class Runner:
             for kind in ("session", "output", "input"):
                 if (kind, s.id) in last:
                     self._emit(rid, kind, s.id, last[(kind, s.id)])
-        if note:
+        src_row = self.store.get_run(src)
+        if not note and src_row.status != "done":  # a failed or stopped run: pick up its work, not start over
+            why = next((e.data["message"] for e in reversed(self.store.events(src)) if e.kind == "error"), src_row.status)
+            self._emit(rid, "pickup", None, {"from": src, "note": PICKUP_NOTE.format(run=src, why=why)})
+        elif note:
             self._emit(rid, "iterate", None, {"from": src, "note": ITERATE_NOTE.format(run=src, note=note)}, "you")
+        if note or src_row.status != "done":  # each step that runs again continues its own session, so runs stack
             done = {s.id for s in carried}
             for (kind, sid), data in last.items():
                 if kind == "session" and sid not in done:
@@ -532,7 +540,7 @@ class Runner:
                 r.outputs[e.step_id] = e.data["text"]
             elif e.kind == "input":
                 r.values.update(e.data["values"])
-            elif e.kind == "iterate":
+            elif e.kind in ("iterate", "pickup"):
                 r.note = e.data["note"]
         self._runs[run_id] = r
         return r
