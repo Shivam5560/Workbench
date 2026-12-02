@@ -600,3 +600,18 @@ def test_prompt_file_route(api, project):
     assert r.status_code == 200 and r.json() == {"text": "hello"}
     assert api.get(f"/api/projects/{key}/pipelines/prompt-file", params={**q, "path": "../../../secret.md"}).status_code == 400
     assert api.get(f"/api/projects/{key}/pipelines/prompt-file", params={**q, "path": "nope.md"}).status_code == 404
+
+
+def test_placement_and_start_on_a_new_branch(api, fake, git_repo):
+    (git_repo / ".claude/pipelines").mkdir(parents=True)
+    (git_repo / PIPE).write_text(yaml.safe_dump({"name": "P", "steps": STEPS}), encoding="utf-8")
+    fake.script["placement"] = [StepResult(True, "s", 0.001, 1, '{"mode":"branch","branch":"fix/x","reason":"small"}')]
+    key = api.post("/api/projects", json={"path": str(git_repo)}).json()["key"]
+    got = api.post(f"/api/projects/{key}/placement", json={"query": "small fix", "agent": "claude-code"}).json()
+    assert (got["mode"], got["branch"], got["current"]) == ("branch", "fix/x", "main") and got["dirty"]
+    body = {"pipeline_file": PIPE, "title": "t", "branch": "fix/x", "switch": "ask"}
+    refused = api.post(f"/api/projects/{key}/runs", json=body)
+    assert refused.status_code == 400 and "uncommitted" in refused.json()["error"]
+    assert api.post(f"/api/projects/{key}/runs", json=body | {"switch": "bring"}).status_code == 200
+    bad = api.post(f"/api/projects/{key}/placement", json={"query": "x", "agent": "codex"})
+    assert bad.status_code == 400

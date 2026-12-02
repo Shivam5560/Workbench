@@ -113,6 +113,10 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun, 
               ? <Usage label={`Cost breakdown of ${s.name}`} rows={s.usage}>{s.cost ? usd(s.cost) : "–"}</Usage> : "–"}</dd>
             <dt>Tokens</dt><dd className="num">{s.tokens
               ? <Usage label={`Token breakdown of ${s.name}`} rows={s.usage}>{fmtTokens(s.tokens)}</Usage> : "–"}</dd>
+            {!!s.usage?.length && <><dt title="New: entered or left a model for the first time. Cached: sent again, at a far lower price.">New / cached</dt>
+              <dd className="num">{fmtTokens(s.usage.reduce((n, r) => n + r.input + r.write + r.output, 0))} / {fmtTokens(s.usage.reduce((n, r) => n + r.cached, 0))}</dd></>}
+            {s.context_report && <><dt>Peak context</dt>
+              <dd className="num">{fmtTokens(s.context_report.peak)} <small>first call {fmtTokens(s.context_report.first)}, {s.context_report.calls} calls</small></dd></>}
           </>}
           <dt>Files changed</dt><dd className="num">{files.length || "–"}</dd>
           {subs.length > 0 && <><dt>Subagents running</dt><dd>{subs.map(n => <div key={n}>{n}</div>)}</dd></>}
@@ -123,6 +127,10 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun, 
             <dt>If sent back</dt><dd>Goes to {back?.name ?? "–"}</dd></>}
         </>}
       </dl>
+      {!c && !!s.context_report?.largest.length && <details className="dctx filled">
+        <summary>What filled the context</summary>
+        <ol>{s.context_report.largest.map((r, i) => <li key={i}><b className="num">{fmtTokens(r.chars)} chars</b> {r.name} <code title={r.target}>{inWorktree(r.target)}</code></li>)}</ol>
+      </details>}
       {talks && <p className="dctx">{loads(s.agent, s.context)}. {s.session === "continue" ? "Continues the earlier session of this agent." : "Runs in its own session."}</p>}
       {s.carried_from && <p className="dctx">Carried from run {s.carried_from}. It didn't run again: its transcript and figures are from that run.</p>}
       {onRerun && ENDED.includes(state.run.status) && <div className="dctx">

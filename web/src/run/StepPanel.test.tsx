@@ -140,3 +140,15 @@ test("step panel lists the subagents still running", () => {
   expect(screen.getByText("Subagents running")).toBeTruthy()
   expect(screen.getByText("Task 2")).toBeTruthy()
 })
+
+test("shows new and cached tokens, the peak context and what filled it", () => {
+  const usage = (tokens: number, peak: number, chars: number) => ({ usd: 1, tokens,
+    models: [{ model: "m", input: 100, write: 900, output: 1000, cached: 50000, usd: 1, rates: null }],
+    context: { calls: 2, first: 40000, peak, largest: [{ name: "Bash", target: `cat ${chars}`, chars }] } })
+  let s = applyEvent(base("run"), ev(20, "usage", "implement", usage(52000, 90000, 3000)))
+  s = applyEvent(s, ev(21, "usage", "implement", usage(52000, 176000, 30000)))
+  render(panel(s))
+  expect(screen.getByText("New / cached").nextElementSibling!.textContent).toMatch(/^4(\.0)?k \/ 100(\.0)?k$/i)
+  expect(screen.getByText("Peak context").nextElementSibling!.textContent).toMatch(/176.*4 calls/)
+  expect(screen.getAllByRole("listitem").map(l => l.textContent)).toEqual([expect.stringContaining("cat 30000"), expect.stringContaining("cat 3000")])
+})

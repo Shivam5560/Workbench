@@ -94,6 +94,14 @@ def subtract(now: list[dict], before: list[dict]) -> list[dict]:
     return out
 
 
+def merge_context(a: dict | None, b: dict) -> dict:
+    """Two context reports of one step ({calls, first, peak, largest}): the earlier first call, the higher peak."""
+    if a is None:
+        return b
+    return {"calls": a["calls"] + b["calls"], "first": a["first"], "peak": max(a["peak"], b["peak"]),
+            "largest": sorted(a["largest"] + b["largest"], key=lambda x: -x["chars"])[:5]}
+
+
 def openai_rates(model: str, request_input: int):
     """The list rates for one request, or None for a model with no price."""
     table = dict(OPENAI)

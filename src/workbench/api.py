@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import limits, machines
+from . import limits, machines, placement
 from .audit import audit_lines
 from .linked import LinkedFolder, check_folder, linked_folders, saved, set_access
 from .engine.runner import Runner
@@ -112,7 +112,13 @@ class StartRun(BaseModel):
     branch: str | None = None
     budget_usd: float | None = Field(None, gt=0)  # None: the project's default run budget
     inputs: dict[str, Any] = {}
+    switch: Literal["ask", "bring", "stash", "commit"] | None = None  # run on `branch` in the project folder itself
     files_from_cli: bool = False  # `workbench run` vouches for its files inputs; honoured only with the CLI token
+
+
+class Placement(BaseModel):
+    query: str = Field(min_length=1, max_length=4000)  # the work, in the person's words
+    agent: AgentName = "claude-code"  # which agent decides
 
 
 class Rerun(BaseModel):
@@ -497,6 +503,18 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
 
     # ---- runs ----
 
+    @app.post("/api/projects/{key}/placement")
+    async def place(key: str, body: Placement):
+        project = project_path(key)
+        prov = svc.runner.providers.get(body.agent)
+        ok, why = prov.available() if prov else (False, "not set up yet")
+        if not ok:
+            raise HTTPException(400, f"{AGENT_LABELS[body.agent]} can't decide: {why}")
+        try:
+            return await placement.decide(prov, body.agent, project, body.query)
+        except (ValueError, RuntimeError) as e:
+            raise HTTPException(400, str(e)) from e
+
     @app.post("/api/projects/{key}/runs")
     async def start_run(key: str, body: StartRun, request: Request):
         project = project_path(key)
@@ -513,7 +531,7 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
                     svc.runner.picked.update(str(Path(x).resolve()) for x in v if isinstance(x, str))
         try:
             rid = await svc.runner.start(project, _rel(project.resolve(), f), body.title, body.branch,
-                                         body.budget_usd or budget_of(key), body.inputs)
+                                         body.budget_usd or budget_of(key), body.inputs, switch=body.switch)
         except InputError as e:
             return JSONResponse({"error": str(e), "field": e.field}, 422)
         except (PipelineError, ValueError) as e:

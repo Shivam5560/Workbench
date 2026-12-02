@@ -97,3 +97,25 @@ test("Start run says Starting… while the request is out", async () => {
   release()
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith(2, "k"))
 })
+
+test("a description fills the form, asks about uncommitted changes, and starts on a branch here", async () => {
+  const calls = mockFetch({
+    "GET /pipelines": { body: { pipelines: [pipe], errors: [] } },
+    "GET /api/agents": { body: [{ name: "claude-code", label: "Claude Code", available: true, reason: "" }, { name: "codex", label: "Codex", available: true, reason: "" }] },
+    "POST /placement": { body: { mode: "branch", branch: "fix/x", reason: "Small.", question: null, options: [], current: "main", dirty: ["a.txt"], cost_usd: 0 } },
+    "POST /runs": { body: { run_id: 3, queue_position: 0 } },
+  })
+  render(<ProjectPage project={project} tick={0} onStarted={() => {}} onEdit={() => {}} />)
+  await screen.findByRole("option", { name: "Codex" })
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "T" } })
+  fireEvent.change(screen.getByLabelText("Decided by"), { target: { value: "codex" } })
+  fireEvent.change(screen.getByLabelText("Where should it run? Describe it"), { target: { value: "small fix" } })
+  fireEvent.click(screen.getByRole("button", { name: "Decide" }))
+  await waitFor(() => expect((screen.getByLabelText("Branch") as HTMLInputElement).value).toBe("fix/x"))
+  expect(calls.find(c => c.url.includes("/placement"))!.body).toEqual({ query: "small fix", agent: "codex" })
+  const start = screen.getByRole("button", { name: "Start run" }) as HTMLButtonElement
+  expect(start.disabled).toBe(true) // uncommitted files: your call first
+  fireEvent.change(screen.getByLabelText("Uncommitted changes (1)"), { target: { value: "stash" } })
+  fireEvent.click(start)
+  await waitFor(() => expect(calls.find(c => c.url.endsWith("/runs"))?.body).toMatchObject({ branch: "fix/x", switch: "stash" }))
+})

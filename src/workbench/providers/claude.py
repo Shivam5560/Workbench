@@ -162,6 +162,37 @@ class LiveUsage:
         return {"tokens": sum(t for t, _ in self.seen.values()), "usd": sum(d for _, d in self.seen.values())}
 
 
+class ContextStats:
+    """What filled the main agent's context during one call: its size at each response, and the largest tool
+    results that entered it. A subagent's context is its own, so its messages are left out."""
+
+    def __init__(self):
+        self.sizes: dict[str, int] = {}
+        self.tools: dict[str, tuple[str, str]] = {}
+        self.results: list[dict] = []
+
+    def add(self, msg) -> None:
+        if getattr(msg, "parent_tool_use_id", None):
+            return
+        blocks = msg.content if isinstance(msg, (AssistantMessage, UserMessage)) and isinstance(msg.content, list) else []
+        u = getattr(msg, "usage", None) if isinstance(msg, AssistantMessage) else None
+        if u:
+            self.sizes[msg.message_id or str(id(msg))] = sum(int(u.get(k) or 0) for k in _TOKEN_KEYS[:3])
+        for b in blocks:
+            if isinstance(b, ToolUseBlock):
+                self.tools[b.id] = (b.name, next((str(b.input[k]) for k in _TARGET_KEYS if k in b.input), "")[:200])
+            elif isinstance(b, ToolResultBlock) and b.tool_use_id in self.tools:
+                name, target = self.tools[b.tool_use_id]
+                self.results.append({"name": name, "target": target, "chars": len(str(b.content or ""))})
+
+    def report(self) -> dict | None:
+        sizes = list(self.sizes.values())
+        if not sizes:
+            return None
+        return {"calls": len(sizes), "first": sizes[0], "peak": max(sizes),
+                "largest": sorted(self.results, key=lambda r: -r["chars"])[:5]}
+
+
 def _events(msg) -> list[AgentEvent]:
     if isinstance(msg, TaskStartedMessage):  # background shells (local_bash) can run forever: not tracked
         return [AgentEvent("subagent", {"id": msg.task_id, "name": msg.description, "status": "started",
@@ -515,6 +546,12 @@ class ClaudeCodeProvider:
             hooks={"PreToolUse": [HookMatcher(hooks=hooks, on_failure="block")]})
 
     async def _drive(self, client, prompt: str, on_event: OnEvent, key, ceiling: float | None = None) -> StepResult:
+        stats = ContextStats()
+        r = await self._turns(client, prompt, on_event, key, ceiling, stats)
+        return replace(r, context=stats.report())
+
+    async def _turns(self, client, prompt: str, on_event: OnEvent, key, ceiling: float | None,
+                     stats: ContextStats) -> StepResult:
         """Reads turns until the step is over. A turn's result is not the end after a steer (the interrupted turn
         ends in its own result) or while a background subagent it started still runs: its end wakes the agent
         for another turn. A subagent that ended during the last turn may still wake one, so wait briefly for it."""
@@ -537,6 +574,7 @@ class ClaudeCodeProvider:
                 talked = talked or (isinstance(msg, AssistantMessage) and not msg.parent_tool_use_id)
                 if isinstance(msg, RateLimitEvent):
                     limits.note_claude(msg.rate_limit_info.raw)
+                stats.add(msg)
                 if (est := live.add(msg)) is not None:
                     await on_event(AgentEvent("live", est))
                 for e in to_events(msg):

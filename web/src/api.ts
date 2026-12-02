@@ -50,7 +50,15 @@ export type PipelineInfo = { file: string; name: string; default: boolean; agent
 export type PipelineError = { file: string; line: number | null; message: string }
 export const getPipelines = (key: string) =>
   api<{ pipelines: PipelineInfo[]; errors: PipelineError[] }>(`/api/projects/${encodeURIComponent(key)}/pipelines`)
-export const startRun = (key: string, body: { pipeline_file: string; title: string; branch: string | null; inputs: Values; budget_usd?: number }) =>
+// Uncommitted files when a run takes a new branch in the project folder ("ask": refused while there are any).
+export type Changes = "ask" | "bring" | "stash" | "commit"
+export type Placed = {
+  mode: "branch" | "worktree" | null; branch: string | null; reason: string | null
+  question: string | null; options: string[]; current: string; dirty: string[]; cost_usd: number
+}
+export const placeRun = (key: string, query: string, agent: string) =>
+  api<Placed>(`/api/projects/${encodeURIComponent(key)}/placement`, { method: "POST", body: JSON.stringify({ query, agent }) })
+export const startRun = (key: string, body: { pipeline_file: string; title: string; branch: string | null; inputs: Values; budget_usd?: number; switch?: Changes }) =>
   api<{ run_id: number; queue_position: number }>(`/api/projects/${encodeURIComponent(key)}/runs`, { method: "POST", body: JSON.stringify(body) })
 
 const pk = (key: string) => `/api/projects/${encodeURIComponent(key)}`

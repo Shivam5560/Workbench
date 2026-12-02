@@ -673,3 +673,21 @@ async def test_read_only_bash_is_allowed_without_asking():
     assert len(asked) == 1
     await f("Bash", {"command": "cat .env"}, ctx())  # a secret is still refused, not allowed
     assert len(asked) == 1
+
+
+def test_a_steps_context_report_follows_the_main_agent():
+    from claude_agent_sdk import ToolResultBlock, UserMessage
+    from workbench.providers.claude import ContextStats
+    s = ContextStats()
+    def said(mid, ctx, blocks=(), parent=None):
+        return AssistantMessage(content=list(blocks), model="claude-opus-5-5", message_id=mid, parent_tool_use_id=parent,
+                                usage={"input_tokens": 1, "cache_read_input_tokens": ctx - 11, "cache_creation_input_tokens": 10})
+    s.add(said("m1", 100, [ToolUseBlock(id="t1", name="Bash", input={"command": "cat big"})]))
+    s.add(said("m1", 100))  # one response, split into a message per block
+    s.add(UserMessage(content=[ToolResultBlock(tool_use_id="t1", content="x" * 500)]))
+    s.add(said("sub", 9000, [ToolUseBlock(id="t9", name="Read", input={"file_path": "f"})], parent="agent-1"))
+    s.add(UserMessage(content=[ToolResultBlock(tool_use_id="t9", content="y" * 900)], parent_tool_use_id="agent-1"))
+    s.add(said("m2", 700))
+    assert s.report() == {"calls": 2, "first": 100, "peak": 700,
+                          "largest": [{"name": "Bash", "target": "cat big", "chars": 500}]}
+    assert ContextStats().report() is None
