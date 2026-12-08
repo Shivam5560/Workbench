@@ -16,6 +16,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.zip.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -56,10 +58,60 @@ jobs:
           name: workbench-${{ steps.zip.outputs.version }}
           path: ${{ steps.zip.outputs.path }}
 
+  # Unzip the release and start it twice, as a recipient would: the first start installs what is missing,
+  # the second installs nothing.
+  try-start:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: workbench-${{ needs.release.outputs.version }}
+
+      - name: Unzip
+        shell: pwsh
+        run: Expand-Archive -Path workbench-*.zip -DestinationPath .
+
+      - name: Start twice (start.bat)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: workbench-${{ needs.release.outputs.version }}
+        run: |
+          foreach ($n in 1, 2) {
+            $out = cmd /c "start.bat --help < NUL" 2>&1 | Out-String
+            Write-Output "--- start $n ---" $out
+            if ($LASTEXITCODE -ne 0 -or $out -notmatch "usage: workbench") { exit 1 }
+          }
+          if ($out -match "Installing") { Write-Output "The second start installed something again."; exit 1 }
+
+      - name: Start twice (start.sh)
+        if: runner.os != 'Windows'
+        shell: bash
+        working-directory: workbench-${{ needs.release.outputs.version }}
+        run: |
+          for n in 1 2; do
+            out=$(sh start.sh --help 2>&1)
+            printf -- '--- start %s ---\n%s\n' "$n" "$out"
+            echo "$out" | grep -q "usage: workbench"
+          done
+          if echo "$out" | grep -q "Installing"; then echo "The second start installed something again."; exit 1; fi
+
+  publish:
+    needs: [release, try-start]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: workbench-${{ needs.release.outputs.version }}
+
       - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "${{ steps.zip.outputs.path }}" \
-            --title "Workbench ${{ steps.zip.outputs.version }}" --generate-notes
+          gh release create "$GITHUB_REF_NAME" workbench-*.zip --repo "$GITHUB_REPOSITORY" \
+            --title "Workbench ${{ needs.release.outputs.version }}" --generate-notes

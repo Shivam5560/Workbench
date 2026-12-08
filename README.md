@@ -13,7 +13,7 @@ Run `workbench [path-to-project]`. It opens http://127.0.0.1:9999 in your browse
 Options: `--port`, `--no-browser`. Only one Workbench can use a port, so close the running one or pass another port.
 Update: pull, rebuild the web app, then `uv tool upgrade workbench` (or `uv tool install --force .`).
 Demo mode with a fake provider (no Claude calls, no cost): `WORKBENCH_FAKE=1 workbench`.
-Share it: push a version tag (`git tag v0.3.0 && git push origin v0.3.0`). The Release workflow tests, builds `workbench-<version>.zip` with that version (the wheel, `start.bat`, `start.sh` and `README.txt`) and attaches it to a GitHub Release. Running the workflow by hand builds the zip as an artifact without a release. Locally, `packaging\release.bat` (Windows) or `sh packaging/release.sh` builds the same zip. Recipients unzip it and double-click `start.bat` (or run `sh start.sh`); they only need uv.
+Share it: push a version tag (`git tag v0.3.0 && git push origin v0.3.0`). The Release workflow tests, builds `workbench-<version>.zip` with that version (the wheel, `start.bat`, `start.sh` and `README.txt`) and attaches it to a GitHub Release. Running the workflow by hand builds the zip as an artifact without a release. Locally, `packaging\release.bat` (Windows) or `sh packaging/release.sh` builds the same zip. Recipients unzip it and double-click `start.bat` (or run `sh start.sh`). The first start installs whatever is missing (uv, Python 3.12, Workbench); later starts install nothing, and a newer release installs itself once.
 
 ## Where things live
 

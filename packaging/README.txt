@@ -15,12 +15,15 @@ start.bat, or run sh start.sh /path/to/project.)
 It runs at http://127.0.0.1:9999 (bookmark it).
 If the port is taken, Workbench is probably already running.
 
-The first start takes a minute while uv fetches Python and the
-dependencies. Later starts are quick. Close the window to stop it.
+The first start installs what is missing and takes a minute or two:
+uv (a small Python launcher), Python 3.12 if needed, and Workbench.
+Later starts install nothing and open in seconds. A newer release
+installs itself once, the first time you start it.
+Close the window (or press Ctrl+C) to stop Workbench.
 
 You need
 --------
-- uv (the start file tells you how to install it if it's missing).
+- An internet connection for the first start.
 - At least one agent installed and logged in with its own CLI:
   Claude Code (claude), Codex (codex) or GitHub Copilot (copilot).
   Workbench never asks for or stores their credentials.
