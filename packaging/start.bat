@@ -21,13 +21,22 @@ for /f "delims=" %%u in ('where uv 2^>nul') do if not defined UV set "UV=%%u"
 if not defined UV if exist "%USERPROFILE%\.local\bin\uv.exe" set "UV=%USERPROFILE%\.local\bin\uv.exe"
 if not defined UV if exist "%USERPROFILE%\.cargo\bin\uv.exe" set "UV=%USERPROFILE%\.cargo\bin\uv.exe"
 if defined UV goto have_uv
+rem curl and tar come with Windows 10 and 11; no PowerShell script, which locked-down machines often block
 echo Installing uv (once)...
-powershell -NoProfile -ExecutionPolicy ByPass -Command "irm https://astral.sh/uv/install.ps1 | iex"
-if exist "%USERPROFILE%\.local\bin\uv.exe" set "UV=%USERPROFILE%\.local\bin\uv.exe"
-if not defined UV (
-  echo uv was installed, but it can't be found. Close this window and start this file again.
-  goto fail
-)
+set "UVDIR=%USERPROFILE%\.local\bin"
+set "UVARCH=x86_64"
+if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "UVARCH=aarch64"
+if not exist "%UVDIR%" mkdir "%UVDIR%"
+set "UVZIP=%TEMP%\uv-%RANDOM%.zip"
+curl.exe -LsSf -o "%UVZIP%" "https://github.com/astral-sh/uv/releases/latest/download/uv-%UVARCH%-pc-windows-msvc.zip"
+if errorlevel 1 goto no_uv
+tar -xf "%UVZIP%" -C "%UVDIR%"
+del "%UVZIP%" >nul 2>nul
+if exist "%UVDIR%\uv.exe" set "UV=%UVDIR%\uv.exe"
+if defined UV goto have_uv
+:no_uv
+echo Couldn't install uv. Check the internet connection and start this file again, or install uv: https://docs.astral.sh/uv/
+goto fail
 :have_uv
 
 rem Workbench: installed once per version
