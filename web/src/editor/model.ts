@@ -24,6 +24,7 @@ export type EdNode = {
   linkedFolders: string[]
   fields: FieldJson[]
   stage: string | null // groups stations into a labelled band on the run graph
+  assign?: string | null // a teammate's git email: a gate they review, or steps they do on their computer
 }
 export type Context = "full" | "project" | "lean"
 export type Effort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
@@ -33,7 +34,7 @@ export type StepJson = {
   id: string; name: string; type: Kind; agent: AgentName | null; model?: string | null; effort?: Effort | null; prompt: string | null
   context?: Context | null; session?: "fresh" | "continue" | null; machine?: string | null
   run: string | null; on_send_back: string | null; linked_folders: string[]; fields?: FieldJson[]; stage?: string | null
-  prompt_file?: string | null; on_fail?: string | null; max_attempts?: number | null
+  prompt_file?: string | null; on_fail?: string | null; max_attempts?: number | null; assign?: string | null
 }
 export type PipelineJson = { name: string; default: boolean; agent: AgentName; context?: Context; inputs?: FieldJson[]; steps: (StepJson | { parallel: StepJson[] })[] }
 
@@ -41,7 +42,7 @@ export const AGENT_LABEL: Record<AgentName, string> = { "claude-code": "Claude C
 const DEFAULT_NAME: Record<Kind, string> = { agent: "New agent step", gate: "New gate", check: "New check", action: "New action", input: "New input" }
 
 const newNode = (key: string, kind: Kind, back: string | null): EdNode => ({
-  key, id: null, name: DEFAULT_NAME[kind], kind, agent: null, model: null, effort: null, prompt: "", promptFile: null, run: kind === "check" ? "npm test" : "", back, tries: null, par: false, linkedFolders: [], fields: [], stage: null, context: null, session: null, machine: null,
+  key, id: null, name: DEFAULT_NAME[kind], kind, agent: null, model: null, effort: null, prompt: "", promptFile: null, run: kind === "check" ? "npm test" : "", back, tries: null, par: false, linkedFolders: [], fields: [], stage: null, context: null, session: null, machine: null, assign: null,
 })
 const nextKey = (m: EdModel) => "n" + (Math.max(0, ...m.nodes.map((n) => +n.key.slice(1))) + 1)
 
@@ -59,7 +60,7 @@ export function fromPipeline(p: PipelineJson): EdModel {
       key: "n" + (i + 1), id: s.id, name: s.name, kind: s.type, agent: s.agent, model: s.model ?? null, effort: s.effort ?? null, prompt: s.prompt ?? "", run: s.run ?? "",
       back: (s.on_send_back ?? s.on_fail) ? idKey[(s.on_send_back ?? s.on_fail)!] ?? null : null, par,
       promptFile: s.prompt_file ?? null, tries: s.max_attempts ?? null, linkedFolders: s.linked_folders ?? [], fields: s.fields ?? [], stage: s.stage ?? null,
-      context: s.context ?? null, session: s.session ?? null, machine: s.machine ?? null,
+      context: s.context ?? null, session: s.session ?? null, machine: s.machine ?? null, assign: s.assign ?? null,
     })),
   }
 }
@@ -98,7 +99,7 @@ export function toStations(m: EdModel): StationIn[] {
   return m.nodes.map((n, i) => ({
     id: ids[n.key], no: String(i + 1).padStart(2, "0"), name: n.name, type: n.kind,
     parallelGroup: group.get(n.key) ?? null, backTo: n.back ? ids[n.back] ?? null : null, state: "wait",
-    sub: n.kind === "agent" ? AGENT_LABEL[n.agent ?? m.agent] : KIND_SUB[n.kind],
+    sub: n.assign ? `For ${n.assign.split("@")[0]}` : n.kind === "agent" ? AGENT_LABEL[n.agent ?? m.agent] : KIND_SUB[n.kind],
   }))
 }
 
@@ -186,6 +187,7 @@ export function toPipelineJson(m: EdModel): PipelineJson {
     fields: n.kind === "input" ? n.fields : [], stage: n.stage,
     ...(n.kind === "check" && n.machine ? { machine: n.machine } : {}),
     ...(talks(n) && n.context ? { context: n.context } : {}), ...(talks(n) && n.session ? { session: n.session } : {}),
+    ...(n.assign ? { assign: n.assign } : {}),
   })
   return {
     name: m.name, default: m.isDefault, agent: m.agent, inputs: m.inputs,

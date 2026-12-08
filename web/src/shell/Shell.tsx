@@ -17,7 +17,7 @@ export type LineName = (typeof LINE_NAMES)[number]
 export const lineName = (lineIndex: number): LineName => LINE_NAMES[lineIndex % LINE_NAMES.length]
 
 export type Line = { key: string; name: string; lineIndex: number; yourTurn?: boolean }
-export type View = "home" | "run" | "hist" | "ed" | "st"
+export type View = "home" | "run" | "hist" | "ed" | "st" | "you"
 export type Place = { view: View; key?: string; run?: number } // `run`: open that run, not the line's current one
 
 const ICONS: Record<string, ReactNode> = {
@@ -77,13 +77,14 @@ export function ShellFoot({ conn, agents, agent = "claude-code" }: { conn: Conn;
   </>
 }
 
-type Props = { lines: Line[]; current: Place; onNavigate: (to: Place) => void; foot?: ReactNode; limits?: ReactNode; children?: ReactNode }
+type Props = { lines: Line[]; current: Place; onNavigate: (to: Place) => void; foot?: ReactNode; limits?: ReactNode; children?: ReactNode
+  forYou?: number } // reviews and hand-offs teammates asked of you
 
 // The sidebar folds to its icon rail; the choice is kept per browser (a convenience, so storage may fail).
 const RAIL_KEY = "wb.sidebar"
 const savedRail = () => { try { return localStorage.getItem(RAIL_KEY) === "rail" } catch { return false } }
 
-export function Shell({ lines, current, onNavigate, foot, limits, children }: Props) {
+export function Shell({ lines, current, onNavigate, foot, limits, children, forYou = 0 }: Props) {
   const project = lines.find(l => l.key === current.key)
   const needYou = lines.filter(l => l.yourTurn).length
   const [rail, setRail] = useState(savedRail)
@@ -116,6 +117,11 @@ export function Shell({ lines, current, onNavigate, foot, limits, children }: Pr
             aria-current={current.view === "home" ? "page" : undefined} title="All lines">
             <Icon name="map" /><span>All lines</span>
             <b className={"pill red" + (needYou ? "" : " off")} aria-hidden={!needYou}>{needYou}</b>
+          </button>
+          <button className={"nav" + (current.view === "you" ? " on" : "")} type="button" onClick={() => onNavigate({ view: "you" })}
+            aria-current={current.view === "you" ? "page" : undefined} title="For you: reviews and hand-offs from teammates">
+            <PersonMark /><span>For you</span>
+            <b className={"pill you" + (forYou ? "" : " off")} aria-label={forYou ? `${forYou} waiting` : undefined} aria-hidden={!forYou}>{forYou}</b>
           </button>
           {needYou > 0 && <>
             <div className="grp need">Needs you <b>{needYou}</b></div>

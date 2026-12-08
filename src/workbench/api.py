@@ -20,7 +20,8 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import limits, machines, placement
+from . import alerts, limits, machines, placement, report, shared
+from .handoff import Hub
 from .audit import audit_lines
 from .linked import LinkedFolder, check_folder, linked_folders, saved, set_access
 from .engine.runner import Runner
@@ -164,6 +165,40 @@ class AgentChoice(BaseModel):
     agent: AgentName
 
 
+class Hook(BaseModel):
+    name: str
+    kind: Literal["slack", "gchat", "generic"]
+    url: str
+    events: list[str] = []
+
+
+class Hooks(BaseModel):
+    hooks: list[Hook]
+
+
+class HookTest(BaseModel):
+    name: str
+
+
+class SharedUrl(BaseModel):
+    url: str = Field(max_length=2000)
+
+
+class Decide(BaseModel):
+    project: str
+    decision: Literal["approve", "send_back"]
+    note: str | None = Field(None, max_length=20000)
+
+
+class Decline(BaseModel):
+    project: str
+    note: str | None = Field(None, max_length=20000)
+
+
+class Accept(BaseModel):
+    project: str
+
+
 class FolderAccess(BaseModel):
     path: str
     access: Literal["ask", "read", "rw", "never"]
@@ -180,7 +215,7 @@ def _step_json(s: Step) -> dict:
             "fields": [field_json(f) for f in s.fields],
             **{k: v for k, v in (("context", s.context), ("session", s.session), ("machine", s.machine),
                                          ("prompt_file", s.prompt_file), ("on_fail", s.on_fail),
-                                         ("max_attempts", s.max_attempts)) if v}}
+                                         ("max_attempts", s.max_attempts), ("assign", s.assign)) if v}}
 
 
 def _err(status: int, message: str) -> JSONResponse:
@@ -217,13 +252,18 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if svc.runner:
+            if svc.runner.shared is None:
+                svc.runner.shared = Hub(svc.runner)
+                alerts.attach(svc.store, svc.runner.bus)
             await svc.runner.recover()
-        sweep = asyncio.create_task(retention_loop(svc.store)) if svc.store else None
+        loops = [asyncio.create_task(retention_loop(svc.store))] if svc.store else []
+        if svc.runner:  # the shared database's members and hand-off progress
+            loops.append(asyncio.create_task(svc.runner.shared.loop()))
         try:
             yield
         finally:
-            if sweep:
-                sweep.cancel()
+            for t in loops:
+                t.cancel()
             if svc.runner:
                 await svc.runner.close()
 
@@ -501,6 +541,103 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
             raise HTTPException(400, str(e)) from e
         return _folder_json(set_access(svc.store, project, path, body.access))
 
+    # ---- alerts: this computer's webhooks for a project ----
+
+    def hooks_json(project: Path) -> dict:
+        return {"hooks": alerts.hooks(svc.store, project), "events": list(alerts.EVENTS),
+                "default_events": alerts.DEFAULT_EVENTS}
+
+    @app.get("/api/projects/{key}/alerts")
+    def get_alerts(key: str):
+        return hooks_json(project_path(key))
+
+    @app.put("/api/projects/{key}/alerts")
+    def put_alerts(key: str, body: Hooks):
+        project = project_path(key)
+        try:
+            alerts.save_hooks(svc.store, project, [h.model_dump() for h in body.hooks])
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return hooks_json(project)
+
+    @app.post("/api/projects/{key}/alerts/test")
+    async def test_alert(key: str, body: HookTest):
+        project = project_path(key)
+        h = next((x for x in alerts.hooks(svc.store, project) if x["name"] == body.name), None)
+        if h is None:
+            raise HTTPException(404, "unknown webhook")
+        why = await alerts.send(h, f"{project.name} · Workbench test alert. This webhook works.", {"event": "test"})
+        return {"ok": not why, "error": why}
+
+    # ---- shared: one database per project for reviews and hand-offs ----
+
+    def shared_json(project: Path) -> dict:
+        url = shared.url_of(svc.store, project)
+        out = {"url": shared.shown_url(url) if url else "", "set": bool(url), "me": None, "repo": None,
+               "members": [], "error": ""}
+        try:
+            out["me"] = dict(zip(("email", "name"), shared.me(project)))
+            out["repo"] = shared.repo_id(project)
+            if url:
+                db = shared.db_for(url)
+                shared.seen(db, out["repo"], out["me"]["email"], out["me"]["name"])
+                out["members"] = shared.members(db, out["repo"])
+        except shared.SharedError as e:
+            out["error"] = str(e)
+        return out
+
+    @app.get("/api/projects/{key}/shared")
+    async def get_shared(key: str):
+        return await asyncio.to_thread(shared_json, project_path(key))
+
+    @app.put("/api/projects/{key}/shared")
+    async def put_shared(key: str, body: SharedUrl):
+        project = project_path(key)
+        url = body.url.strip()
+        if url and url == shared.shown_url(shared.url_of(svc.store, project)):
+            return await asyncio.to_thread(shared_json, project)  # the page sent back the hidden one
+        try:
+            if url:
+                await asyncio.to_thread(shared.db_for, url)  # refuse a URL that can't be used before saving it
+            shared.set_url(svc.store, project, url)
+        except (ValueError, shared.SharedError) as e:
+            raise HTTPException(400, str(e)) from e
+        return await asyncio.to_thread(shared_json, project)
+
+    @app.get("/api/shared/inbox")
+    async def inbox():
+        return {"requests": await asyncio.to_thread(svc.runner.shared.inbox)}
+
+    @app.post("/api/shared/requests/{rid}/decide")
+    async def decide(rid: str, body: Decide):
+        try:
+            await asyncio.to_thread(svc.runner.shared.decide, project_path(body.project), rid, body.decision, body.note)
+        except KeyError:
+            raise HTTPException(404, "unknown request") from None
+        except (ValueError, shared.SharedError) as e:
+            raise HTTPException(409, str(e)) from e
+        return {"ok": True}
+
+    @app.post("/api/shared/requests/{rid}/decline")
+    async def decline(rid: str, body: Decline):
+        try:
+            await asyncio.to_thread(svc.runner.shared.decline, project_path(body.project), rid, body.note)
+        except KeyError:
+            raise HTTPException(404, "unknown request") from None
+        except (ValueError, shared.SharedError) as e:
+            raise HTTPException(409, str(e)) from e
+        return {"ok": True}
+
+    @app.post("/api/shared/requests/{rid}/accept")
+    async def accept(rid: str, body: Accept):
+        try:
+            run_id = await svc.runner.shared.accept(project_path(body.project), rid, budget_of(body.project))
+        except KeyError:
+            raise HTTPException(404, "unknown request") from None
+        except (*_REFUSED, shared.SharedError) as e:
+            raise HTTPException(409, getattr(e, "message", None) or str(e)) from e
+        return {"run_id": run_id}
+
     # ---- runs ----
 
     @app.post("/api/projects/{key}/placement")
@@ -704,6 +841,13 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
             recent.append({"ts": p["first_opened"], "cls": "sys", "who": "Workbench", "note": None,
                            "text": f"Opened {names[p['path']]}{tail}", "project": names[p["path"]]})
         return {"lines": lines, "recent": sorted(recent, key=lambda x: -x["ts"])[:8]}
+
+    @app.get("/api/runs/{run_id}/report")
+    async def run_report(run_id: int):
+        run_row(run_id)
+        snap = svc.runner.snapshot(run_id)
+        md, used = await asyncio.to_thread(report.render, svc.store, snap)
+        return {"markdown": md, "template": used}
 
     @app.get("/api/runs/{run_id}/diff")
     async def run_diff(run_id: int, path: str):

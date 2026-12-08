@@ -131,3 +131,35 @@ export type TranscriptRec = { ts: number; kind: string; text?: string; id?: stri
 export const getDiff = (runId: number, path: string) => api<{ path: string; diff: string }>(`/api/runs/${runId}/diff?path=${encodeURIComponent(path)}`)
 export const getTranscript = (runId: number, step: string, after = 0) =>
   api<TranscriptRec[]>(`/api/runs/${runId}/steps/${encodeURIComponent(step)}/transcript?after=${after}`)
+
+// Push alerts: this computer's webhooks for a project (server: workbench.alerts).
+export type HookKind = "slack" | "gchat" | "generic"
+export type Hook = { name: string; kind: HookKind; url: string; events: string[] }
+export type HooksJson = { hooks: Hook[]; events: string[]; default_events: string[] }
+export const getHooks = (key: string) => api<HooksJson>(`${pk(key)}/alerts`)
+export const putHooks = (key: string, hooks: Hook[]) => api<HooksJson>(`${pk(key)}/alerts`, { method: "PUT", body: JSON.stringify({ hooks }) })
+export const testHook = (key: string, name: string) =>
+  api<{ ok: boolean; error: string }>(`${pk(key)}/alerts/test`, { method: "POST", body: JSON.stringify({ name }) })
+
+// The run report: markdown from the project's report.md (template: its path) or the built-in one (template: null).
+export const getReport = (runId: number) => api<{ markdown: string; template: string | null }>(`/api/runs/${runId}/report`)
+
+// Shared: one database per project for reviews and hand-offs (server: workbench.shared, workbench.handoff).
+export type Member = { email: string; name: string | null; seen_at?: number }
+export type SharedJson = { url: string; set: boolean; me: { email: string; name: string } | null; repo: string | null; members: Member[]; error: string }
+export const getShared = (key: string) => api<SharedJson>(`${pk(key)}/shared`)
+export const putShared = (key: string, url: string) => api<SharedJson>(`${pk(key)}/shared`, { method: "PUT", body: JSON.stringify({ url }) })
+export type TeamRequest = {
+  id: string; kind: "review" | "handoff"; status: string; from_email: string; from_name: string; to_email: string
+  title: string; step_id: string; steps: string[]; branch: string | null; pipeline_file: string | null; run: number | null
+  note: string | null; report: string; created_at: number; project: string; project_name: string; can_send_back: boolean
+  reply: { run?: number; progress?: { done: number; total: number }; note?: string; error?: string }
+}
+export const getInbox = () => api<{ requests: TeamRequest[] }>("/api/shared/inbox").then(r => r.requests)
+const rq = (id: string, what: string) => `/api/shared/requests/${encodeURIComponent(id)}/${what}`
+export const decideReview = (id: string, project: string, decision: "approve" | "send_back", note: string) =>
+  api<{ ok: boolean }>(rq(id, "decide"), { method: "POST", body: JSON.stringify({ project, decision, note }) })
+export const declineHandoff = (id: string, project: string, note: string) =>
+  api<{ ok: boolean }>(rq(id, "decline"), { method: "POST", body: JSON.stringify({ project, note }) })
+export const acceptHandoff = (id: string, project: string) =>
+  api<{ run_id: number }>(rq(id, "accept"), { method: "POST", body: JSON.stringify({ project }) })

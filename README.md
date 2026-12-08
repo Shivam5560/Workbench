@@ -126,6 +126,42 @@ The server writes its address and two tokens to `~/.workbench/server.json`, read
 
 One run per folder at a time, or one per branch when each branch has its own worktree under `~/.workbench/worktrees`. A second run for the same slot queues until the first finishes.
 
+## Push alerts
+
+Project settings, **Push alerts**: add a Slack incoming webhook, a Google Chat space webhook, or any URL that takes a JSON POST (`{text, event, project, run, title, step}`). Each webhook picks its events: an agent question, a permission, an input, a gate, a failed check, a used budget, a review or hand-off asked of a teammate, a hand-off coming back, a run done or failed. Webhook URLs are secrets, so they are saved on this computer only. A webhook that fails never stops a run.
+
+## Run report
+
+**Report** on a run shows a markdown summary to paste into a ticket or pull request, or download as `.md`. Every claim carries its evidence: each check's command, exit code and output, each review's decision with who made it and when, and the changes and commits as git reports them.
+
+The team owns the layout: put `report.md` next to the pipeline (for example `.claude/pipelines/report.md`) with placeholders: `{{ title }}`, `{{ run }}`, `{{ pipeline }}`, `{{ status }}`, `{{ branch }}`, `{{ started }}`, `{{ duration }}`, `{{ cost }}`, `{{ tokens }}`, `{{ summary }}` (the last agent step's output), `{{ steps }}`, `{{ checks }}`, `{{ reviews }}`, `{{ changes }}`, `{{ commits }}`, `{{ inputs }}` and `{{ <step>.output }}`. An unknown placeholder stays as written. Without a template the built-in layout is used.
+
+A prompt can include `{{ report }}`: the report so far goes in. A last step that ships the work, whatever the git host:
+
+```yaml
+- id: ship
+  name: Open the pull request
+  type: agent
+  prompt: |
+    Commit the work, push the branch and open a pull request (GitHub) or merge request (GitLab)
+    with the CLI or MCP server this repo uses. Use this as its description:
+    {{ report }}
+```
+
+## Teammates: reviews and hand-offs
+
+Everything stays on each computer, except what a teammate must see or act on. That goes through one database per project.
+
+1. One person creates a Postgres database (Supabase, Neon, or your company's). Each teammate pastes its URL in Project settings, **Shared with your team**. The URL is saved on their computer only. `sqlite:///path` works to try it alone.
+2. Teammates are matched by the repo's `origin` remote; each person is their `git config user.email`.
+3. In the pipeline editor, set **Assigned to** on a station (`assign: ana@company.com` in the YAML). On a stage, **Assign all of stage** sets it for every station in the stage.
+
+- **A gate assigned to a teammate is a review.** The run pushes its branch and asks them. Their Workbench lists it under **For you**, with the run report; they approve or send it back with a note, and the gate takes their answer. You can still answer it yourself.
+- **Other steps assigned to a teammate are handed off.** Consecutive steps with the same person go together, so a whole stage can go to QA. The run commits its work (never secret files), pushes the branch and waits. The teammate presses **Accept and start**: their Workbench fetches the branch and runs just those steps, starting from your outputs, input answers and the run report. When they finish it pushes, and your run pulls and carries on. The graph shows who has the steps (`With Ana · 1/2`). If they decline or their run fails, your step fails with their note; re-run from it once it's sorted.
+- Only the request, the run report, step outputs and the answer go in the database. Transcripts, sessions, costs and secrets stay local, and the teammate's steps start a fresh session.
+- Hand-offs and reviews push, so run them on a branch other than `main`. Runs read the pipeline from the project folder, so the teammate needs the pipeline in their copy (pull first).
+- Without a shared database, assigned steps run on your computer as usual. To verify on a VM, use a check station on a machine (above), not a teammate.
+
 ## Security
 
 - Listens on localhost only and rejects any other Host header.

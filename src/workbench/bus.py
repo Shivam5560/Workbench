@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from workbench.store import Event
 
@@ -30,10 +31,16 @@ class _Subscription:
 class EventBus:
     def __init__(self) -> None:
         self._subs: dict[int | None, set[asyncio.Queue]] = {}  # None: every run
+        self.listeners: list = []  # called with every event, in the publisher's turn (e.g. alerts)
 
     def publish(self, e: Event) -> None:
         for q in (*self._subs.get(e.run_id, ()), *self._subs.get(None, ())):
             q.put_nowait(e)
+        for fn in self.listeners:
+            try:
+                fn(e)
+            except Exception:  # a listener never breaks a run
+                logging.getLogger(__name__).exception("event listener failed")
 
     def subscribe(self, run_id: int) -> _Subscription:
         return _Subscription(self._subs.setdefault(run_id, set()))

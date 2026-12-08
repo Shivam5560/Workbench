@@ -37,3 +37,21 @@
 .machine .dot.no { background: var(--signal-fail, #ff6b6b); border-color: var(--signal-fail, #ff6b6b); }
 .mform { display: grid; gap: 10px; margin-top: 4px; }
 .mfield { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
+.mfield input, .mfield select { height: 34px; border: 1px solid var(--rule-2); border-radius: var(--r-md); background: var(--panel); color: var(--ink); padding: 0 11px; font-size: 13px; }
+
+/* Push alerts: each webhook's events as toggles */
+.hook { grid-template-columns: 28px 1fr auto; align-items: start; }
+.hook .acts { display: flex; gap: 8px; }
+.hook .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+.evs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.ev { height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--rule-2); background: var(--panel); color: var(--ink-3); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; transition: background .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease); }
+.ev:hover { border-color: var(--ink-3); }
+.ev[aria-pressed="true"] { background: var(--line-tint); border-color: var(--line); color: var(--ink); }
+
+/* Shared: who you are, and your teammates */
+.who { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 13px; color: var(--ink-3); margin-bottom: 12px; }
+.who b { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.member { grid-template-columns: 28px 1fr auto; }
+.member .ic { font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
+.member > small { color: var(--ink-3); font-size: 12.5px; }
+@container (max-width: 480px) { .hook, .member { grid-template-columns: 28px 1fr; } .hook .acts { grid-column: 1 / -1; } }
