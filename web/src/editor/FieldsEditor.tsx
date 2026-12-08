@@ -42,7 +42,7 @@ export function FieldsEditor({ fields, onChange, taken, idPrefix }: Props) {
     put(i, { options, default: Array.isArray(d) ? d.filter(ok) : ok(d) ? d : null })
   }
   return (
-    <div className="fields">
+    <div className="fieldlist">
       {fields.map((f, i) => {
         const p = `${idPrefix}-${i}`
         const dup = taken.has(f.id) || fields.some((o, j) => j !== i && o.id === f.id)
