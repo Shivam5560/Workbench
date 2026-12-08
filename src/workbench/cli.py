@@ -19,7 +19,6 @@ from .providers.codex import CodexProvider
 from .providers.copilot import CopilotProvider
 from .providers.demo import DEMO_SCRIPT
 from .providers.fake import FakeProvider
-from .security import new_token
 from .slots import SlotLocks
 from .store import Store
 
@@ -55,13 +54,13 @@ def server_config(app, port: int) -> uvicorn.Config:
     return uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", loop="asyncio")
 
 
-def _write_server_file(port: int, token: str, cli_token: str) -> Path:
-    """Where `workbench run` finds this server. Only this user may read it: it holds both tokens."""
+def _write_server_file(port: int) -> Path:
+    """Where `workbench run` finds this server."""
     f = app_home() / cli_run.SERVER_FILE
     f.unlink(missing_ok=True)  # a stale one from a crash may belong to another mode
     fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump({"url": f"http://127.0.0.1:{port}", "token": token, "cli_token": cli_token, "pid": os.getpid()}, fh)
+        json.dump({"url": f"http://127.0.0.1:{port}", "pid": os.getpid()}, fh)
     return f
 
 
@@ -91,13 +90,12 @@ def main(argv: list[str] | None = None) -> None:
     services = build_services(app_home(), os.environ.get("WORKBENCH_FAKE") == "1")
     if folder:
         services.store.add_project(folder)  # most recently opened, so the page selects it
-    token, cli_token = new_token(), new_token()
-    url = f"http://127.0.0.1:{a.port}/?t={token}"
+    url = f"http://127.0.0.1:{a.port}/"
     print(url, flush=True)
     if not a.no_browser:
         threading.Timer(1.0, webbrowser.open, [url]).start()
-    f = _write_server_file(a.port, token, cli_token)
+    f = _write_server_file(a.port)
     try:
-        uvicorn.Server(server_config(create_app(token, a.port, services, cli_token=cli_token), a.port)).run()
+        uvicorn.Server(server_config(create_app(a.port, services), a.port)).run()
     finally:
         _remove_server_file(f)

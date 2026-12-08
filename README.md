@@ -9,11 +9,11 @@ Build the web app first (`uv build` and `uv tool install` package whatever is in
     npm --prefix web ci && npm --prefix web run build
     uv tool install .
 
-Run `workbench [path-to-project]`. It serves on port 9999; open it from the link it prints (the link carries this launch's token).
+Run `workbench [path-to-project]`. It opens http://127.0.0.1:9999 in your browser; a bookmark keeps working across restarts.
 Options: `--port`, `--no-browser`. Only one Workbench can use a port, so close the running one or pass another port.
 Update: pull, rebuild the web app, then `uv tool upgrade workbench` (or `uv tool install --force .`).
 Demo mode with a fake provider (no Claude calls, no cost): `WORKBENCH_FAKE=1 workbench`.
-Share it: `packaging\release.bat` (Windows) or `sh packaging/release.sh` builds `dist/workbench-<version>.zip` with the wheel, `start.bat` and `start.sh`. Recipients unzip it and double-click `start.bat` (or run `sh start.sh`); they only need uv.
+Share it: push a version tag (`git tag v0.3.0 && git push origin v0.3.0`). The Release workflow tests, builds `workbench-<version>.zip` with that version (the wheel, `start.bat`, `start.sh` and `README.txt`) and attaches it to a GitHub Release. Running the workflow by hand builds the zip as an artifact without a release. Locally, `packaging\release.bat` (Windows) or `sh packaging/release.sh` builds the same zip. Recipients unzip it and double-click `start.bat` (or run `sh start.sh`); they only need uv.
 
 ## Where things live
 
@@ -165,6 +165,6 @@ Everything stays on each computer, except what a teammate must see or act on. Th
 ## Security
 
 - Listens on localhost only and rejects any other Host header.
-- A new random token is generated at every launch; API calls need it.
+- Answers only its own page and programs on this computer: a request that a browser marks as coming from another website (`Origin`, `Sec-Fetch-Site`) is refused, so a page you visit can't start runs. Other programs and users on this computer can reach it, as with any local dev server.
 - Workbench never sends run data to LangSmith, even when LangSmith tracing is switched on in your shell.
 - Secret files are denied to Claude Code steps (not to Codex or Copilot, see above), and secrets are redacted from logs and transcripts.

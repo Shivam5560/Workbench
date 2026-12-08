@@ -53,7 +53,7 @@ def project(tmp_path):
 @pytest.fixture
 def api(home, fake):
     """TestClient with lifespan (runner recover/close) and the guard headers pre-set."""
-    app = create_app(TOKEN, 4567, _services(home, fake))
+    app = create_app(4567, _services(home, fake))
     with TestClient(app, base_url="http://127.0.0.1:4567", headers={"X-Workbench-Token": TOKEN}) as c:
         yield c
 
@@ -178,18 +178,20 @@ def test_errors_and_guard_are_json_error(api, client_factory):
     assert api.get("/api/nope").json() == {"error": "Not Found"}
     r = api.post("/api/projects", json={})
     assert r.status_code == 422 and isinstance(r.json()["error"], str)
-    r = client_factory(token="t", port=4567).get("/api/health", headers={"host": "127.0.0.1:4567"})
-    assert r.status_code == 401 and set(r.json()) == {"error"}
+    r = client_factory(port=4567).get("/api/health", headers={"host": "127.0.0.1:4567", "origin": "https://evil.example"})
+    assert r.status_code == 403 and set(r.json()) == {"error"}
 
 
-def test_query_token_is_accepted_only_on_the_events_route(client_factory, home, fake):
-    c = client_factory(token="t", port=4567, services=_services(home, fake))
+def test_other_websites_are_refused_but_the_page_and_terminal_are_not(client_factory, home, fake):
+    c = client_factory(port=4567, services=_services(home, fake))
     h = {"host": "127.0.0.1:4567"}
-    assert c.get("/api/health?t=t", headers=h).status_code == 401  # header-only everywhere else
-    assert c.get("/api/runs/1/events?t=wrong", headers=h).status_code == 401
-    assert c.get("/api/events?t=wrong", headers=h).status_code == 401
-    assert c.get("/api/runs/1/events?t=t", headers={"host": "evil:4567"}).status_code == 403  # Host still checked
-    assert c.get("/api/runs/1/events?t=t", headers=h).status_code == 404  # past the guard (no such run)
+    assert c.get("/api/health", headers=h).status_code == 200  # a terminal: no Origin, no Sec-Fetch-Site
+    assert c.get("/api/health", headers={**h, "origin": "http://127.0.0.1:4567", "sec-fetch-site": "same-origin"}).status_code == 200
+    assert c.get("/api/health", headers={**h, "origin": "http://localhost:4567"}).status_code == 200
+    assert c.get("/api/health", headers={**h, "origin": "http://127.0.0.1:5173"}).status_code == 403  # another local port
+    assert c.post("/api/projects", json={"path": "/"}, headers={**h, "origin": "https://evil.example"}).status_code == 403
+    assert c.get("/api/events", headers={**h, "sec-fetch-site": "cross-site"}).status_code == 403  # a link or form elsewhere
+    assert c.get("/api/runs/1/events", headers={"host": "evil:4567"}).status_code == 403  # Host still checked
 
 
 # ---- SSE over a real server: TestClient buffers whole responses, so streaming needs the real thing ----
@@ -201,7 +203,7 @@ class Live:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         self.svc = svc
-        cfg = uvicorn.Config(create_app(TOKEN, self.port, svc), host="127.0.0.1", port=self.port,
+        cfg = uvicorn.Config(create_app(self.port, svc), host="127.0.0.1", port=self.port,
                              log_level="error", loop="asyncio")
         self.server = uvicorn.Server(cfg)
         self.thread = threading.Thread(target=self.server.run, daemon=True)
@@ -307,7 +309,7 @@ def test_app_runs_retention_at_startup(home, fake):
     f = svc.store._tfile(1, "a")
     old = time.time() - 40 * 86400
     os.utime(f, (old, old))
-    with TestClient(create_app(TOKEN, 4567, svc), base_url="http://127.0.0.1:4567"):
+    with TestClient(create_app(4567, svc), base_url="http://127.0.0.1:4567"):
         deadline = time.time() + 2
         while f.exists() and time.time() < deadline:
             time.sleep(0.05)

@@ -2,21 +2,7 @@ import type { AgentInfo } from "./editor/Inspector"
 import type { AgentName, PipelineJson } from "./editor/model"
 import type { FieldJson, Values } from "./fields/Fields"
 import type { AskKind, RunStatus } from "./run/reducer"
-// The per-launch token arrives once as ?t= on the page URL. Keep it in sessionStorage and take it off the URL.
-const KEY = "workbench.token"
-
 export type Project = { key: string; path: string; name: string; line_index: number }
-
-export function initToken(loc: Location = window.location): void {
-  const url = new URL(loc.href)
-  const t = url.searchParams.get("t")
-  if (!t) return
-  sessionStorage.setItem(KEY, t)
-  url.searchParams.delete("t")
-  history.replaceState(history.state, "", url.pathname + url.search + url.hash)
-}
-
-export const token = (): string => sessionStorage.getItem(KEY) ?? ""
 
 // A failed /api call: the server's {error, line} plus the whole parsed body (a 422 on GET also carries `yaml`).
 export class ApiError extends Error {
@@ -25,7 +11,6 @@ export class ApiError extends Error {
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  headers.set("X-Workbench-Token", token())
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json")
   const res = await fetch(path, { ...init, headers })
   if (!res.ok) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react"
-import { api, token } from "../api"
+import { api } from "../api"
 import type { Values } from "../fields/Fields"
 import { applyEvent, ENDED, fromSnapshot, type RunUI, type ServerEvent, type Snapshot } from "./reducer"
 
@@ -28,7 +28,7 @@ export function useRun(runId: number) {
     }
     const open = () => {
       if (gone || es) return
-      es = new EventSource(`/api/runs/${runId}/events?t=${encodeURIComponent(token())}&after=${last}`)
+      es = new EventSource(`/api/runs/${runId}/events?after=${last}`)
       es.onmessage = m => {
         const e: ServerEvent = JSON.parse(m.data)
         last = Math.max(last, e.seq)

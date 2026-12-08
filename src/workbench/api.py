@@ -3,7 +3,6 @@ import asyncio
 import json
 import os
 import re
-import secrets
 import stat
 import tempfile
 import threading
@@ -32,8 +31,6 @@ from .slots import file_diff, plan_slot
 from .store import _ACTIVE, TRANSCRIPT_DAYS, Event, Store, retention_loop
 
 DEFAULT_STATIC = Path(__file__).parent / "static"
-# Browser EventSource cannot set headers, so this one route also accepts the token as ?t=
-_SSE_ROUTE = re.compile(r"/api/(?:runs/\d+/)?events")
 _GLOBAL_KINDS = ("ask", "answer", "run_status", "step_status", "run_started", "resumed")
 
 
@@ -114,7 +111,7 @@ class StartRun(BaseModel):
     budget_usd: float | None = Field(None, gt=0)  # None: the project's default run budget
     inputs: dict[str, Any] = {}
     switch: Literal["ask", "bring", "stash", "commit"] | None = None  # run on `branch` in the project folder itself
-    files_from_cli: bool = False  # `workbench run` vouches for its files inputs; honoured only with the CLI token
+    files_from_cli: bool = False  # `workbench run` vouches for its files inputs; honoured only from outside a browser
 
 
 class Placement(BaseModel):
@@ -244,9 +241,7 @@ def _rel(project: Path, f: Path) -> str:
     return f.relative_to(project).as_posix()
 
 
-def create_app(token: str, port: int, services: Services | None = None, static_dir: Path | None = None,
-               cli_token: str | None = None) -> FastAPI:
-    """cli_token: `workbench run`'s own token (from server.json, never given to the page). It may name local files."""
+def create_app(port: int, services: Services | None = None, static_dir: Path | None = None) -> FastAPI:
     svc = services or Services()
 
     @asynccontextmanager
@@ -270,19 +265,20 @@ def create_app(token: str, port: int, services: Services | None = None, static_d
     app = FastAPI(lifespan=lifespan)
     app.state.services = svc
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    origins = {f"http://{h}" for h in hosts}
     static = Path(static_dir or DEFAULT_STATIC)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
         if request.url.path.startswith("/api"):
+            # Only this machine, and never another website open in the browser: a page elsewhere can't start runs.
+            # The Host check stops DNS rebinding; browsers mark every cross-site request with Origin or Sec-Fetch-Site.
             if request.headers.get("host") not in hosts:
                 return _err(403, "bad host")
-            supplied = request.headers.get("x-workbench-token", "")
-            if not supplied and _SSE_ROUTE.fullmatch(request.url.path):
-                supplied = request.query_params.get("t", "")
-            request.state.cli = bool(cli_token) and secrets.compare_digest(supplied.encode(), cli_token.encode())
-            if not request.state.cli and not secrets.compare_digest(supplied.encode(), token.encode()):
-                return _err(401, "bad token")
+            origin, site = request.headers.get("origin"), request.headers.get("sec-fetch-site")
+            if (origin is not None and origin not in origins) or site in ("cross-site", "same-site"):
+                return _err(403, "Workbench only answers its own page.")
+            request.state.cli = origin is None and site is None  # not a browser: `workbench run` in a terminal
         return await call_next(request)
 
     @app.exception_handler(StarletteHTTPException)

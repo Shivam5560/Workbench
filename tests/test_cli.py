@@ -36,13 +36,13 @@ def launch(tmp_path, monkeypatch):
     return cli.main
 
 
-def test_launch_url_is_port_9999_and_carries_only_the_token(tmp_path, launch, capsys):
+def test_launch_url_is_port_9999_with_nothing_else(tmp_path, launch, capsys):
     from workbench.store import Store
     d = tmp_path / "My Projects" / "a&b#c%d"
     d.mkdir(parents=True)
     launch([str(d), "--no-browser"])
     out = capsys.readouterr().out.strip()
-    assert re.fullmatch(r"http://127\.0\.0\.1:9999/\?t=[\w-]+", out)
+    assert out == "http://127.0.0.1:9999/"
     assert [p["path"] for p in Store(tmp_path / "home").projects()] == [str(d.resolve())]
 
 
@@ -87,8 +87,7 @@ def test_server_file_written_0600_and_removed(tmp_path, launch, monkeypatch):
     monkeypatch.setattr("uvicorn.Server.run", run)
     cli.main(["--no-browser", "--port", "4999"])
     d = seen["data"]
-    assert d["url"] == "http://127.0.0.1:4999" and d["pid"] == os.getpid() and d["token"] and d["cli_token"]
-    assert d["token"] != d["cli_token"]
+    assert d == {"url": "http://127.0.0.1:4999", "pid": os.getpid()}
     if os.name != "nt":
         assert seen["mode"] == 0o600
     assert not (tmp_path / "home" / "server.json").exists()
@@ -142,7 +141,7 @@ def live(tmp_path, monkeypatch):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    server = uvicorn.Server(cli.server_config(create_app("tok", port, svc, cli_token="cli"), port))
+    server = uvicorn.Server(cli.server_config(create_app(port, svc), port))
     t = threading.Thread(target=server.run, daemon=True)
     t.start()
     while not server.started:
@@ -166,7 +165,7 @@ def test_run_starts_and_waits(live, capsys):
     write(project, [{"id": "a", "name": "A", "type": "agent", "prompt": "p"}])
     assert cli_run.main(["p", str(project), "--wait"]) == 0
     out = capsys.readouterr().out
-    assert "Run 1 started: http://127.0.0.1:" in out and "/?t=tok" in out and "01 A: done" in out
+    assert "Run 1 started: http://127.0.0.1:" in out and "?t=" not in out and "01 A: done" in out
 
 
 def test_run_failed_exits_1_and_bad_pipeline_exits_2(live, capsys):
@@ -188,7 +187,7 @@ def test_run_failed_exits_1_and_bad_pipeline_exits_2(live, capsys):
     assert "No pipeline called nope" in capsys.readouterr().err
 
 
-def test_files_from_cli_needs_cli_token(live, tmp_path):
+def test_files_from_cli_is_honoured_only_outside_a_browser(live, tmp_path):
     import urllib.request
     project, svc = live
     write(project, [{"id": "a", "name": "A", "type": "agent", "prompt": "p"}],
@@ -197,17 +196,18 @@ def test_files_from_cli_needs_cli_token(live, tmp_path):
     secret.write_text("x")
     url = json.loads((tmp_path / "home" / "server.json").read_text())["url"]
 
-    def start(tok):
+    def start(browser):
+        extra = {"origin": url, "sec-fetch-site": "same-origin"} if browser else {}
         key = json.load(urllib.request.urlopen(urllib.request.Request(
             url + "/api/projects", json.dumps({"path": str(project)}).encode(),
-            {"x-workbench-token": tok, "content-type": "application/json"})))["key"]
+            {**extra, "content-type": "application/json"})))["key"]
         req = urllib.request.Request(url + f"/api/projects/{key}/runs", json.dumps(
             {"pipeline_file": ".claude/pipelines/p.yaml", "title": "t", "inputs": {"f": [str(secret)]},
-             "files_from_cli": True}).encode(), {"x-workbench-token": tok, "content-type": "application/json"})
+             "files_from_cli": True}).encode(), {**extra, "content-type": "application/json"})
         try:
             return urllib.request.urlopen(req).status
         except urllib.error.HTTPError as e:
             return e.code
 
-    assert start("tok") == 422  # the browser's token can't vouch for files
-    assert start("cli") == 200
+    assert start(True) == 422  # the page can't vouch for files on this disk
+    assert start(False) == 200
