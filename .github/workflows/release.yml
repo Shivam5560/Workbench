@@ -1,11 +1,13 @@
 # Builds the shareable zip: the wheel (web app inside), start.bat, start.sh and README.txt.
 # Push a tag like v0.3.0 to publish it as a GitHub Release with that version.
-# Run it by hand (Actions > Release > Run workflow) to get the zip as a build artifact, without a release.
+# On a pull request, or run by hand (Actions > Release > Run workflow), it tests and builds the zip as an artifact,
+# without a release.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
