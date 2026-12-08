@@ -63,11 +63,37 @@ function RunsOn({ machine, onChange }: { machine: string | null; onChange: (m: s
 }
 
 export type AgentInfo = { name: string; label: string; available: boolean; reason: string }
+export type Member = { email: string; name: string | null }
+const EMAIL = /^[^\s@]+@[^\s@]+$/
+
+// Who does this station: you (empty), or a teammate by their git email. Steps in a row with the same person are
+// handed to them together; a gate assigned to them is a review they answer.
+function Assign({ model, node, members, onChange }: { model: EdModel; node: EdNode; members: Member[]; onChange: (m: EdModel) => void }) {
+  const v = node.assign ?? ""
+  const bad = !!v && !EMAIL.test(v)
+  const stageNodes = node.stage ? model.nodes.filter((o) => o.stage === node.stage) : []
+  const mixed = stageNodes.length > 1 && stageNodes.some((o) => (o.assign ?? "") !== v)
+  const setAll = () => onChange({ ...model, nodes: model.nodes.map((o) => (o.stage === node.stage ? { ...o, assign: node.assign ?? null } : o)) })
+  const who = members.find((m) => m.email.toLowerCase() === v.toLowerCase())
+  return (
+    <div className="fld"><label htmlFor="f-assign">Assigned to</label>
+      <input id="f-assign" className="mono" value={v} list="f-assign-list" placeholder="You (leave empty), or a teammate's git email"
+        aria-invalid={bad} onChange={(e) => onChange(updateNode(model, node.key, { assign: e.target.value.trim() ? e.target.value.trim() : null }))} />
+      <datalist id="f-assign-list">{members.map((m) => <option key={m.email} value={m.email}>{m.name ?? m.email}</option>)}</datalist>
+      <span className="lb" role={bad ? "alert" : undefined}>{bad ? "Use the teammate's git email, e.g. ana@company.com."
+        : !v ? "Runs on your computer."
+        : node.kind === "gate" ? `${who?.name ?? v} reviews this from their Workbench. You can still answer it yourself.`
+        : `${who?.name ?? v} does this on their computer, from the outputs so far. Needs a shared database in Project settings; without one it runs here.`}</span>
+      {mixed && <button type="button" className="danger" onClick={setAll}>Assign all of stage {node.stage} {v ? "to the same person" : "to you"}</button>}
+    </div>
+  )
+}
 type Props = {
   model: EdModel
   selectedKey: string | null
   agents: AgentInfo[]
   linked?: string[] // linked folder names for this project
+  members?: Member[] // teammates seen in the project's shared database
   onChange: (m: EdModel) => void
   onSelect: (key: string | null) => void
   readPromptFile?: (path: string) => Promise<string> // a prompt_file's text, relative to the pipeline's folder
@@ -151,7 +177,7 @@ function PromptFile({ path, read }: { path: string; read?: (path: string) => Pro
   )
 }
 
-export function Inspector({ model, selectedKey, agents, linked = [], onChange, onSelect, readPromptFile }: Props) {
+export function Inspector({ model, selectedKey, agents, linked = [], members = [], onChange, onSelect, readPromptFile }: Props) {
   const i = model.nodes.findIndex((n) => n.key === selectedKey)
   if (i < 0) return (
     <section className="panel insp" aria-label="Station inspector">
@@ -179,6 +205,7 @@ export function Inspector({ model, selectedKey, agents, linked = [], onChange, o
           <input id="f-stage" value={n.stage ?? ""} list="f-stage-list" placeholder="None, e.g. Plan, Build, Verify"
             onChange={(e) => set({ stage: e.target.value.trim() ? e.target.value : null })} />
           <datalist id="f-stage-list">{[...new Set(model.nodes.map((o) => o.stage).filter(Boolean))].map((s) => <option key={s!} value={s!} />)}</datalist></div>
+        <Assign model={model} node={n} members={members} onChange={onChange} />
         {n.kind === "agent" && (
           <div className="fld"><label htmlFor="f-agent">Agent</label>
             <select id="f-agent" value={n.agent ?? ""} onChange={(e) => set({ agent: (e.target.value || null) as AgentName | null })}>

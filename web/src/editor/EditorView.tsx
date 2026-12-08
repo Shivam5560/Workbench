@@ -1,6 +1,6 @@
 // The pipeline editor screen: the prototype's data-v="ed" view, saving through PUT /pipelines with an etag.
 import { useEffect, useMemo, useState } from "react"
-import { ApiError, getAgents, getPipelineFile, getProjectSettings, getPromptFile, savePipeline } from "../api"
+import { ApiError, getAgents, getPipelineFile, getProjectSettings, getPromptFile, getShared, savePipeline, type Member } from "../api"
 import { LineMap } from "../lineMap/LineMap"
 import type { LineName } from "../shell/Shell"
 import { ConfirmBar } from "./ConfirmBar"
@@ -53,6 +53,7 @@ export function EditorView({ projectKey, projectName, file: initialFile, default
   const [broken, setBroken] = useState<{ yaml: string; message: string; line: number | null } | null>(null)
   const [agents, setAgents] = useState<AgentInfo[]>([])
   const [linked, setLinked] = useState<string[]>([])
+  const [members, setMembers] = useState<Member[]>([])
   const pipePath = model ? pathOf(model, file) : null
   const readPromptFile = useMemo(() => (p: string) => getPromptFile(projectKey, pipePath ?? "", p), [projectKey, pipePath])
 
@@ -75,6 +76,7 @@ export function EditorView({ projectKey, projectName, file: initialFile, default
   useEffect(load, [projectKey]) // load once; Discard calls load again
   useEffect(() => { getAgents().then(setAgents, () => {}) }, [])
   useEffect(() => { getProjectSettings(projectKey).then(s => setLinked((s.linked ?? []).map(f => f.name)), () => setLinked([])) }, [projectKey])
+  useEffect(() => { getShared(projectKey).then(s => setMembers(s.members), () => setMembers([])) }, [projectKey])
 
   const path = model ? pathOf(model, file) : file ?? ""
   const yaml = useMemo(() => model && toYaml(model, path), [model, path])
@@ -180,7 +182,7 @@ export function EditorView({ projectKey, projectName, file: initialFile, default
           <YamlPane path={path} lines={yaml.lines} selectedKey={sel} badLine={err?.line ?? null} flash={flash} />
         </div>
         <div className="edright">
-          <Inspector model={model} selectedKey={sel} agents={agents} linked={linked} onChange={m => edit(m)} onSelect={setSel}
+          <Inspector model={model} selectedKey={sel} agents={agents} linked={linked} members={members} onChange={m => edit(m)} onSelect={setSel}
             readPromptFile={readPromptFile} />
           <section className="panel insp" aria-label="Run inputs">
             <div className="phead"><h3>Run inputs</h3></div>

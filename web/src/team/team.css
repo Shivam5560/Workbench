@@ -1,0 +1,23 @@
+/* For you: requests from teammates */
+.foryou .reqs { display: grid; gap: 14px; align-content: start; overflow: auto; min-height: 0; max-width: 920px; }
+.req { border: 1px solid var(--rule-2); border-radius: var(--r-lg, 14px); background: var(--panel); padding: 16px 18px; display: grid; gap: 12px; }
+.req header { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 2px; align-items: center; }
+.req header h3 { margin: 0; font-size: 15.5px; font-weight: 650; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.req header small { grid-column: 2; color: var(--ink-3); font-size: 12.5px; }
+.req header small b { color: var(--ink-2); font-weight: 600; }
+.req .kind { grid-row: span 2; align-self: start; height: 22px; padding: 0 9px; display: inline-flex; align-items: center; border-radius: 999px; font-size: 11.5px; font-weight: 650; letter-spacing: .02em; text-transform: uppercase; color: var(--human-text); background: var(--human-tint); }
+.req .kind.handoff { color: var(--line-text); background: var(--line-tint); }
+.req dl { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0; }
+.req dl div { display: grid; gap: 2px; min-width: 0; }
+.req dt { font-size: 11.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+.req dd { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.req blockquote { margin: 0; padding: 8px 12px; border: 1px solid var(--rule); background: var(--sunk); border-radius: 10px; font-size: 13.5px; color: var(--ink-2); }
+.req details { border: 1px solid var(--rule); border-radius: 10px; background: var(--sunk); }
+.req summary { cursor: pointer; padding: 9px 12px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.req details .md { padding: 4px 14px 12px; font-size: 13.5px; max-height: 420px; overflow: auto; }
+.req .note { display: grid; gap: 6px; font-size: 12.5px; color: var(--ink-3); font-weight: 500; }
+.req textarea { min-height: 64px; resize: vertical; border: 1px solid var(--rule-2); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 8px 11px; font: inherit; font-size: 13.5px; line-height: 1.45; }
+.req .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.req .acts .small { color: var(--ink-3); font-size: 12.5px; }
+.foryou .empty { display: grid; justify-items: start; gap: 4px; padding: 28px 22px; border: 1px dashed var(--rule-2); border-radius: var(--r-lg, 14px); color: var(--ink-2); }
+.foryou .empty p { margin: 0; }

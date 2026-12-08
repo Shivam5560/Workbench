@@ -125,3 +125,11 @@ test("keeps prompt_file, on_fail and max_attempts on save", () => {
   expect([c.on_fail, c.max_attempts]).toEqual(["a", 5])
   expect([d.on_fail, "max_attempts" in d]).toEqual(["a", false]) // 3 is the default
 })
+
+test("assign is written and read back; empty means you", () => {
+  const m = updateNode(blankModel(), "n1", { prompt: "p", assign: "ana@x.io" })
+  const step = parse(toYaml(m, "f.yaml").text).steps[0]
+  expect(step.assign).toBe("ana@x.io")
+  expect(fromPipeline({ name: "x", default: false, agent: "claude-code", steps: [step] }).nodes[0].assign).toBe("ana@x.io")
+  expect(parse(toYaml(blankModel(), "f.yaml").text).steps[0].assign).toBeUndefined()
+})

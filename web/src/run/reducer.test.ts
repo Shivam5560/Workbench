@@ -157,3 +157,28 @@ test("a re-run keeps what its earlier rounds spent", () => {
   const s = fromSnapshot({ ...snapshot([step("a", "01", "A", "agent")]), earlier: { runs: 2, usd: 1.5, tokens: 900 } })
   expect(s.earlier).toEqual({ runs: 2, usd: 1.5, tokens: 900 })
 })
+
+test("a hand-off names the teammate, follows their progress and comes back", () => {
+  let s = fromSnapshot(snapshot([step("a", "01", "A", "agent"), step("b", "02", "B", "agent"), step("c", "03", "C", "agent")]))
+  s = applyEvent(s, ev(1, "handoff", "b", { request_id: "r", to: "ana@x.io", to_name: "Ana", steps: ["b", "c"], branch: "feat" }))
+  expect(s.steps.map(x => x.shared?.to_name ?? null)).toEqual([null, "Ana", "Ana"])
+  expect(s.feed.at(-1)!.text).toBe("Handed B, C to Ana. The work is pushed to feat.")
+  s = applyEvent(s, ev(2, "handoff_progress", "b", { request_id: "r", status: "accepted", progress: { done: 1, total: 2 } }))
+  expect(s.steps[2].shared).toMatchObject({ state: "accepted", progress: { done: 1, total: 2 } })
+  s = applyEvent(s, ev(3, "returned", "b", { request_id: "r", status: "done", to_name: "Ana", words: "finished their steps" }))
+  expect(s.steps[1].shared!.state).toBe("done")
+  expect(s.feed.at(-1)).toMatchObject({ text: "Ana finished their steps", ok: true })
+})
+
+test("a teammate's review answer counts as a send-back and names them", () => {
+  let s = fromSnapshot(snapshot())
+  const gate = s.steps.find(x => x.type === "gate")!
+  s = applyEvent(s, ev(1, "ask", gate.id, { ask_id: "g1", kind: "gate", payload: {} }))
+  s = applyEvent(s, ev(2, "review", gate.id, { request_id: "r", ask_id: "g1", to: "ana@x.io", to_name: "Ana" }))
+  expect(s.steps.find(x => x.id === gate.id)!.shared).toMatchObject({ kind: "review", to_name: "Ana", state: "open" })
+  s = applyEvent(s, { ...ev(3, "answer", gate.id, { ask_id: "g1", decision: "send_back", note: "add tests", by: "Ana" }), actor: "workbench" })
+  expect(s.pending).toEqual([])
+  expect(s.steps.find(x => x.id === gate.id)!.shared).toMatchObject({ state: "answered", by: "Ana" })
+  expect(s.sentBack).toBe(gate.on_send_back ? 1 : 0)
+  expect(s.feed.at(-1)!.text).toBe("Ana: Sent back: add tests")
+})

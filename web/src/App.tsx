@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
-import { getAgents, getProjects, type Project } from "./api"
+import { getAgents, getInbox, getProjects, type Project, type TeamRequest } from "./api"
+import { ForYou } from "./team/ForYou"
 import { ConfirmBar } from "./editor/ConfirmBar"
 import { EditorView } from "./editor/EditorView"
 import type { AgentInfo } from "./editor/Inspector"
@@ -18,7 +19,7 @@ import { useTabAlert } from "./shell/useTabAlert"
 // The chosen run lives in sessionStorage, so this tab returns to it after a reload or a new launch URL.
 const RUN = "workbench.run"
 type Chosen = { id: number; key: string }
-type Page = "home" | "run" | "hist" | "proj" | "st"
+type Page = "home" | "run" | "hist" | "proj" | "st" | "you"
 const saved = (): Chosen | null => { try { return JSON.parse(sessionStorage.getItem(RUN) ?? "null") } catch { return null } }
 const noop = () => {} // home already knows which lines need you
 
@@ -45,6 +46,16 @@ export function App() {
   }, [])
   useEffect(() => { if (conn === "live") getAgents().then(setAgents).catch(() => setAgents(null)) }, [conn])
   useEffect(() => { if (!dirty) setPending(null) }, [dirty]) // the same for the leave-the-editor bar
+  // reviews and hand-offs from teammates, across projects with a shared database
+  const [inbox, setInbox] = useState<TeamRequest[] | null>(null)
+  const [inboxError, setInboxError] = useState("")
+  const loadInbox = () => getInbox().then(r => { setInbox(r); setInboxError("") }, e => setInboxError(String(e?.message ?? e)))
+  useEffect(() => {
+    if (conn !== "live") return
+    loadInbox()
+    const t = setInterval(loadInbox, 15000)
+    return () => clearInterval(t)
+  }, [conn])
 
   const choose = (id: number, key: string) => {
     sessionStorage.setItem(RUN, JSON.stringify({ id, key }))
@@ -58,7 +69,8 @@ export function App() {
       const id = p.run ?? home?.lines.find(l => l.key === key)?.run?.id ?? (run?.key === key ? run.id : undefined)
       if (id != null && key) choose(id, key)
       else setPage("proj") // a line with no run opens its project page
-    } else setPage(p.view === "home" || p.view === "hist" || p.view === "st" ? p.view : "proj")
+    } else setPage(p.view === "home" || p.view === "hist" || p.view === "st" || p.view === "you" ? p.view : "proj")
+    if (p.view === "you") loadInbox()
   }
   const navigate = (p: Place) => (editing && dirty ? setPending(p) : go(p))
   const openEditor = (key: string, file: string | null) => { setSelected(key); setEditing({ key, file }) }
@@ -70,7 +82,7 @@ export function App() {
   const editProject = editing && find(editing.key)
   const project = find(selected)
   const showHist = page === "hist" && project, showProj = page === "proj" && project, showSt = page === "st" && project
-  const current: Place = { view: editProject || showProj ? "ed" : showSt ? "st" : showHist ? "hist" : page === "run" && runProject ? "run" : "home",
+  const current: Place = { view: editProject || showProj ? "ed" : page === "you" ? "you" : showSt ? "st" : showHist ? "hist" : page === "run" && runProject ? "run" : "home",
     key: page === "home" && !editProject ? undefined : selected ?? undefined }
 
   const onRunView = page === "run" && !!runProject && !editProject
@@ -84,13 +96,15 @@ export function App() {
 
   return (
     <Shell lines={lines} current={current} onNavigate={navigate} foot={<ShellFoot conn={conn} agents={agents} agent={home?.lines.find(l => l.key === selected)?.agent} />}
-      limits={<Limits agents={limitAgents} />}>
+      limits={<Limits agents={limitAgents} />} forYou={inbox?.filter(r => r.status === "open").length ?? 0}>
       <Toast toast={toast} onReview={review} />
       {error && <p className="err" role="alert">{error}</p>}
       {pending && <ConfirmBar message="You have unsaved changes." onDiscard={() => go(pending)} onKeep={() => setPending(null)} />}
       {editProject
         ? <EditorView key={editProject.key + ":" + editing!.file} projectKey={editProject.key} projectName={editProject.name} file={editing!.file} defaultAgent={home?.lines.find(l => l.key === editProject.key)?.agent}
             lineColor={lineName(editProject.line_index)} onDirtyChange={setDirty} onClose={() => navigate({ view: "ed", key: editProject.key })} />
+        : page === "you"
+        ? <ForYou requests={inbox} error={inboxError} onChange={loadInbox} onOpenRun={(key, id) => { loadInbox(); choose(id, key) }} />
         : showHist
         ? <HistoryView key={showHist.key} project={showHist} tick={tick} onOpenRun={id => choose(id, showHist.key)} />
         : showSt

@@ -44,6 +44,13 @@
 .check small { display: block; color: var(--ink-3); font-size: 12.5px; }
 .danger { justify-self: start; height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--rule-2); background: var(--panel); color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer; font-family: var(--font); }
 .danger:disabled { opacity: .45; cursor: default; }
+/* Field list (Run inputs, input station). Not ".fields": home.css owns that name for the Start run form. */
+.fieldlist { display: grid; gap: 12px; min-width: 0; }
+.fieldbox { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 12px 14px 14px; border: 1px solid var(--rule-2); border-radius: 12px; background: var(--sunk); }
+.fieldbox legend { padding: 0 6px; margin-left: -6px; font-size: 13px; font-weight: 600; color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fieldact { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.fieldact .danger { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.fieldact .danger:last-child { margin-left: auto; }
 .insp .emptyi { padding: 30px 18px; color: var(--ink-3); text-align: center; font-size: 14px; }
 
 /* The editor screen (prototype .view.ed, .head, .edbody). Saved state is ink; only a fresh save is green. */

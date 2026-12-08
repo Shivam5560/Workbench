@@ -103,6 +103,8 @@ class Step(BaseModel):
     # a check only: send its output to this earlier agent or action step and run again, up to max_attempts runs
     on_fail: str | None = None
     max_attempts: int | None = Field(default=None, ge=1, le=10)  # None = 3
+    # a teammate's git email: a gate they review, or steps they do on their computer (handoff.py)
+    assign: str | None = Field(default=None, pattern=r"^[^\s@]+@[^\s@]+$", max_length=200)
 
     @model_validator(mode="after")
     def _needs(self):
@@ -154,6 +156,8 @@ class Parallel(BaseModel):
             raise ValueError("a check in a parallel group cannot use on_fail")
         if any(s.session == "continue" for s in self.parallel):  # two steps would write one session at once
             raise ValueError("a step in a parallel group cannot continue a session")
+        if len({(s.assign or "").lower() for s in self.parallel}) > 1:  # a group is handed on whole or not at all
+            raise ValueError("steps in a parallel group must be assigned to the same person")
         return self
 
 

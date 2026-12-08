@@ -12,13 +12,24 @@ def config_for(run_id: int) -> dict:
     return {"configurable": {"thread_id": str(run_id)}}
 
 
-def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer, start: str | None = None):
-    """start: a re-run's first step; the graph begins at its whole group (the steps before it were carried)."""
+def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer, start: str | None = None, end: str | None = None,
+                     away: list[list[Step]] | None = None):
+    """start: a re-run's first step; the graph begins at its whole group (the steps before it were carried).
+    end: the last step a teammate's handed run does; the graph ends after its group.
+    away: blocks of steps a teammate does (handoff.py): the first one hands them all on, the rest pass through."""
     groups = groups_of(p)
+    if end is not None:
+        groups = groups[:next(k for k, grp in enumerate(groups) if any(s.id == end for s in grp)) + 1]
     order = flat_steps(p)
     by_id = {s.id: s for s in order}
     group_of = {s.id: grp for grp in groups for s in grp}
     heads = [[s.id for s in grp] for grp in groups] + [[END]]
+    block_of = {s.id: b for b in away or [] for s in b}
+
+    def handoff_node(block: list[Step]):
+        async def run(state: RunState):
+            return await steps.handoff(block, state)
+        return run
 
     def agent_node(s: Step):
         async def run(state: RunState):
@@ -103,6 +114,15 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer, start: str | 
         nxt = heads[k + 1]
         exits = []
         for s in grp:
+            if s.id in block_of:  # a teammate's: one node hands the block on, the others are already done
+                b = block_of[s.id]
+                g.add_node(s.id, handoff_node(b) if s is b[0] else (lambda state: {}))
+                if len(grp) == 1:
+                    for h in nxt:
+                        g.add_edge(s.id, h)
+                else:
+                    exits.append(s.id)
+                continue
             if s.type in ("gate", "input"):  # no edges of their own: Command.goto
                 g.add_node(s.id, (gate_node if s.type == "gate" else input_node)(s, nxt))
                 continue

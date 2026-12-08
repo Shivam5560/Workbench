@@ -49,6 +49,7 @@ class _Fold:
     cost: dict[str, float] = field(default_factory=lambda: defaultdict(float))
     carried: dict[str, int] = field(default_factory=dict)  # step -> the run it was carried from (a re-run)
     context: dict[str, dict] = field(default_factory=dict)  # step -> what filled its context
+    shared: dict[str, dict] = field(default_factory=dict)  # step -> its review or hand-off (handoff.py)
 
 
 @dataclass
@@ -71,6 +72,7 @@ class _Run:
     stopping: bool = False  # Stop pressed: a step cut short is stopped, not failed
     held: dict[str, list[str]] = field(default_factory=dict)  # messages waiting until you answer the step's ask
     note: str | None = None  # an iteration's findings: every step it runs sees them and continues its own session
+    handed: str | None = None  # a teammate handed this run's steps over: their request id (handoff.py)
 
 
 class Runner:
@@ -86,12 +88,13 @@ class Runner:
         self.picked: set[str] = set()  # resolved paths the file dialog returned this session
         self._conn: aiosqlite.Connection | None = None
         self._saver: AsyncSqliteSaver | None = None
+        self.shared = None  # handoff.Hub: reviews and hand-offs between teammates
 
     # ---- public API ----
 
     async def start(self, project: Path, pipeline_file: str, title: str, branch: str | None,
                     budget_usd: float = 5.0, inputs: dict | None = None, carry: tuple[int, str] | None = None,
-                    note: str | None = None, switch: str | None = None) -> int:
+                    note: str | None = None, switch: str | None = None, handed: dict | None = None) -> int:
         """switch: run on `branch` checked out in the project folder itself (placement.switch_here's choices).
         carry: (source run, step) for a re-run: the steps before that step's group are carried, not run.
         note: an iteration's findings (with carry): the steps that run again see them and continue their sessions."""
@@ -110,14 +113,23 @@ class Runner:
                 raise ValueError(f"The machine {s.machine!r} (step {s.name}) is not set up on this computer. "
                                  "Add it in Project settings.")
         carried = self._carried(p, *carry) if carry else []
-        clean = check_values(p.inputs, inputs or {}, self.picked)
+        if handed:  # a teammate's run: their values were checked on their computer; files stay there
+            have = {s.id for s in flat_steps(p)}
+            if not handed["steps"] or any(x not in have for x in handed["steps"]):
+                raise ValueError("The pipeline on that branch doesn't have the handed steps.")
+            files = {f.id for f in p.inputs if f.kind == "files"}
+            clean = {k: v for k, v in (inputs or {}).items() if k not in files}
+        else:
+            clean = check_values(p.inputs, inputs or {}, self.picked)
         if switch:
             await self._switch(project, branch, switch)
         slot = plan_slot(project, branch)
-        rid = self.store.create_run(project, pipeline_file, title, slot.key, slot.branch, budget_usd,
-                                    *(carry or (None, None)))
+        span = (None, handed["steps"][0], handed["steps"][-1]) if handed else (*(carry or (None, None)), None)
+        rid = self.store.create_run(project, pipeline_file, title, slot.key, slot.branch, budget_usd, *span)
         if carry:
             self._carry(rid, carry[0], carried, note)
+        if handed:
+            self._carry_handed(rid, p, handed)
         d = inputs_dir(self.store.home, rid)
         try:
             self.store.set_inputs(rid, await asyncio.to_thread(copy_files, p.inputs, clean, d))
@@ -148,7 +160,8 @@ class Runner:
         t.add_done_callback(self._tasks.discard)
 
     async def answer(self, run_id: int, ask_id: str, decision: str, note: str | None = None,
-                     values: dict | None = None) -> None:
+                     values: dict | None = None, by: str | None = None) -> None:
+        """by: the teammate who reviewed a gate (handoff.py); None is you."""
         a = self.asks.get(ask_id)
         if a["run_id"] != run_id:
             raise KeyError(ask_id)
@@ -176,7 +189,7 @@ class Runner:
             self._emit(run_id, "input", step.id, {"values": extra})
         self._emit(run_id, "answer", a["step_id"],
                    {"ask_id": ask_id, "decision": decision, "note": note, "values": extra if a["kind"] == "input"
-                    else values}, "you")
+                    else values, **({"by": by} if by else {})}, "workbench" if by else "you")
         self.asks.resolve(ask_id, (decision, extra))
         if a["kind"] == "gate":
             for sid in reset or [a["step_id"]]:
@@ -407,6 +420,27 @@ class Runner:
                 if kind == "session" and sid not in done:
                     self._emit(rid, "session", sid, data)
 
+    def _carry_handed(self, rid: int, p: Pipeline, h: dict) -> None:
+        """A teammate's steps before the handed ones count as done here; their outputs and answers come along."""
+        from workbench.handoff import HANDED_NOTE
+        order = flat_steps(p)
+        have = {s.id for s in order}
+        for sid in h["carried"]:
+            if sid in have:
+                self._emit(rid, "step_status", sid, {"status": "done", "handed_from": h["from_name"]})
+        for sid, text in (h.get("outputs") or {}).items():
+            if sid in have and sid not in h["steps"]:
+                self._emit(rid, "output", sid, {"text": text})
+        vals = h.get("values") or {}
+        for s in order:
+            v = {f.id: vals[f.id] for f in s.fields if f.id in vals}
+            if s.id in h["carried"] and v:
+                self._emit(rid, "input", s.id, {"values": v})
+        note = f" Their note: {h['note']}" if h.get("note") else ""
+        self._emit(rid, "handed", None, {"request_id": h["request_id"], "from_name": h["from_name"],
+                                         "from_run": h.get("from_run"),
+                                         "note": HANDED_NOTE.format(name=h["from_name"], run=h.get("from_run"), note=note)})
+
     def _pick_own_inputs(self, run_id: int, row) -> None:
         own = inputs_dir(self.store.home, run_id).resolve()
         for v in row.inputs.values():  # its own copies are safe to copy again
@@ -437,6 +471,8 @@ class Runner:
                 st = f.status[s] = e.data["status"]
                 if "carried_from" in e.data:
                     f.carried[s] = e.data["carried_from"]
+                if "handed_from" in e.data:
+                    f.shared[s] = {"kind": "handed", "from_name": e.data["handed_from"]}
                 if st == "wait":
                     f.start.pop(s, None)
                     f.end.pop(s, None)
@@ -445,6 +481,19 @@ class Runner:
                     f.end.pop(s, None)
                 elif st in ("done", "failed"):
                     f.end[s] = e.ts
+            elif e.kind == "handoff":
+                for x in e.data["steps"]:
+                    f.shared[x] = {"kind": "handoff", "to_name": e.data["to_name"], "state": "open", "head": s}
+            elif e.kind in ("handoff_progress", "returned") and e.data.get("request_id"):
+                for x, v in f.shared.items():
+                    if v.get("head") == s:
+                        f.shared[x] = {**v, "state": e.data["status"], "progress": e.data.get("progress", v.get("progress"))}
+                if e.kind == "returned" and s in f.shared and f.shared[s]["kind"] == "review":
+                    f.shared[s] = {**f.shared[s], "state": e.data["status"]}
+            elif e.kind == "review":
+                f.shared[s] = {"kind": "review", "to_name": e.data["to_name"], "state": "open", "ask_id": e.data["ask_id"]}
+            elif e.kind == "answer" and s in f.shared and f.shared[s].get("ask_id") == e.data.get("ask_id"):
+                f.shared[s] = {**f.shared[s], "state": "answered", "by": e.data.get("by")}
             elif e.kind == "usage" and s:
                 f.cost[s] += e.data["usd"]
                 if "context" in e.data:
@@ -477,7 +526,7 @@ class Runner:
                         "cost": round(cost[s.id], 4), "context_report": f.context.get(s.id),
                         "parallel_group": gi if par else None, "on_send_back": s.on_send_back, "on_fail": s.on_fail,
                         "stage": s.stage, "prompt": s.prompt or s.run,  # the step panel's Instructions (a check's command)
-                        "carried_from": f.carried.get(s.id),
+                        "carried_from": f.carried.get(s.id), "assign": s.assign, "shared": f.shared.get(s.id),
                     })
         return {"run": asdict(row), "steps": steps, "pending": self.asks.pending(run_id),
                 "queue_position": self.locks.position(run_id), "earlier": self._earlier(row)}
@@ -544,7 +593,8 @@ class Runner:
             self._conn = await aiosqlite.connect(self.checkpoint_path)
             self._saver = AsyncSqliteSaver(self._conn)
             await self._sweep_checkpoints()
-        graph = compile_pipeline(pipeline, self._steps, self._saver, row.from_step)
+        away = await asyncio.to_thread(self.shared.away, project, pipeline) if self.shared else []
+        graph = compile_pipeline(pipeline, self._steps, self._saver, row.from_step, row.to_step, away)
         r = _Run(run_id, project, pipeline, slot.cwd, row.slot_key, graph)
         r.may_run.set()
         for e in self.store.events(run_id):
@@ -558,6 +608,8 @@ class Runner:
                 r.values.update(e.data["values"])
             elif e.kind in ("iterate", "pickup"):
                 r.note = e.data["note"]
+            elif e.kind == "handed":
+                r.note, r.handed = e.data["note"], e.data["request_id"]
         self._runs[run_id] = r
         return r
 
@@ -656,6 +708,10 @@ class Runner:
                 found = self._open_ask(r, kind, step, payload)
             if kind != "check_failed":  # a failed check keeps showing failed
                 self._step(r, step, "ask")
+            if kind == "gate" and self.shared:  # a gate assigned to a teammate: ask them too
+                s = next(x for x in flat_steps(r.pipeline) if x.id == step)
+                if s.assign and await asyncio.to_thread(self.shared.is_review, r.project, r.pipeline, s):
+                    self.shared.watch_review(r, s, found[0])
             waits[found[1]] = (it.id, kind)
         self._refresh(r)
         done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
@@ -681,6 +737,8 @@ class Runner:
             await self._clean_checkpoints(r.id, status)
         except Exception:
             logging.getLogger(__name__).exception("checkpoint prune failed for run %s", r.id)
+        if r.handed and self.shared:  # a teammate waits for this: push the work and tell them
+            await self.shared.finished(r, status)
         self._run_status(r.id, status)
         await self._next_in(r.slot_key)
 

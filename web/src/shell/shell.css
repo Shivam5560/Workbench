@@ -134,3 +134,4 @@ svg.person circle, svg.person path { fill: var(--on-human); }
 .lim.full .meter i { background: var(--danger); }
 .app.rail .limits { display: none; }
 @media (prefers-reduced-motion: reduce) { .lim .meter i { transition: none; } }
+.pill.you { background: var(--human-tint); color: var(--human-text); }

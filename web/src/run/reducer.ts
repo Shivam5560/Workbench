@@ -22,6 +22,13 @@ export type SnapStep = {
   id: string; no: string; name: string; type: StepType; agent: string | null; model?: string | null; effort?: string | null; context?: string | null; session?: string | null; machine?: string | null; status: string; secs: number; cost: number
   parallel_group: number | null; on_send_back: string | null; on_fail?: string | null; prompt: string | null; stage?: string | null
   carried_from?: number | null // a re-run copied this station from that run; it didn't run again
+  assign?: string | null // a teammate's git email (handoff.py)
+  shared?: SharedState | null
+}
+// A station's review or hand-off: asked of a teammate, or handed to this run by one (runner.fold's `shared`).
+export type SharedState = {
+  kind: "review" | "handoff" | "handed"; state?: string; to_name?: string; from_name?: string; by?: string | null
+  head?: string; ask_id?: string; progress?: { done: number; total: number } | null
 }
 export type AskKind = "permission" | "folder" | "gate" | "check_failed" | "budget" | "question" | "input"
 export type Ask = { ask_id: string; kind: AskKind; step_id: string; payload: Record<string, any>; at: number }
@@ -77,7 +84,7 @@ export const stepSecs = (s: Step, now: number) => (s.start === null ? 0 : (s.end
 export function fromSnapshot(snap: Snapshot): RunUI {
   return {
     run: { ...snap.run, cost_usd: 0, tokens: 0 },
-    steps: snap.steps.map(({ status: _, secs: __, context_report: ___, ...s }) => ({ ...s, status: "wait", cost: 0, tokens: 0, start: null, end: null })),
+    steps: snap.steps.map(({ status: _, secs: __, context_report: ___, ...s }) => ({ ...s, status: "wait", cost: 0, tokens: 0, start: null, end: null, shared: null })),
     pending: [], feed: [], lastSeq: 0, sentBack: 0, reworking: [], queuePosition: snap.queue_position, earlier: snap.earlier,
   }
 }
@@ -121,7 +128,8 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       const st = STATION[d.status] ?? "wait"
       patch(e.step_id, x => st === "wait" ? { status: st, start: null, end: null, subagents: {} }
         : st === "run" || st === "ask" ? { status: st, start: x.start === null || x.end !== null ? e.ts : x.start, end: null }
-        : { status: st, end: e.ts, subagents: {}, ...(d.carried_from ? { carried_from: d.carried_from, carried: d.carried } : {}) })
+        : { status: st, end: e.ts, subagents: {}, ...(d.carried_from ? { carried_from: d.carried_from, carried: d.carried } : {}),
+            ...(d.handed_from ? { shared: { kind: "handed", from_name: d.handed_from } } : {}) })
       if (st === "done" || st === "failed")
         n.reworking = s.reworking.filter(g => s.steps.find(x => x.id === g)?.on_send_back !== e.step_id)
       if (step && step.type !== "gate" && (st === "done" || st === "failed"))
@@ -135,14 +143,34 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
     case "answer": {
       const a = s.pending.find(x => x.ask_id === d.ask_id)
       n.pending = s.pending.filter(x => x.ask_id !== d.ask_id)
-      if (!a || e.actor !== "you") break // expired or ended by the run: the card just goes
+      if (step?.shared?.ask_id && step.shared.ask_id === d.ask_id) patch(step.id, x => ({ shared: { ...x.shared!, state: "answered", by: d.by ?? null } }))
+      if (!a || (e.actor !== "you" && !d.by)) break // expired or ended by the run: the card just goes
       if (a.kind === "budget" && d.decision === "raise")
         n.run = { ...s.run, budget_usd: (a.payload.budget_usd ?? s.run.budget_usd) + BUDGET_RAISE_USD }
       const back = d.decision === "send_back" ? s.steps.find(x => x.id === step?.on_send_back) : undefined
       if (back) { n.sentBack = s.sentBack + 1; n.reworking = [...s.reworking.filter(g => g !== step!.id), step!.id] }
-      feed({ kind: "me", to: label(back ?? step), text: answerText(a, d.decision, d.note, d.values) })
+      if (d.by) feed({ kind: "ms", text: `${d.by}: ${answerText(a, d.decision, d.note, d.values)}`, ok: d.decision === "approve" }) // a teammate's review
+      else feed({ kind: "me", to: label(back ?? step), text: answerText(a, d.decision, d.note, d.values) })
       break
     }
+    case "handoff": { // these steps go to a teammate's computer
+      const ids: string[] = d.steps ?? []
+      n.steps = s.steps.map(x => (ids.includes(x.id) ? { ...x, shared: { kind: "handoff", to_name: d.to_name, state: "open", head: e.step_id ?? undefined } } : x))
+      feed({ kind: "ms", text: `Handed ${ids.map(i => s.steps.find(x => x.id === i)?.name ?? i).join(", ")} to ${d.to_name}. The work is pushed to ${d.branch}.`, ok: true })
+      break
+    }
+    case "handoff_progress":
+    case "returned":
+      n.steps = s.steps.map(x => (x.shared?.head === e.step_id ? { ...x, shared: { ...x.shared!, state: d.status, progress: d.progress ?? x.shared!.progress } } : x))
+      if (e.kind === "returned") feed({ kind: "ms", text: `${d.to_name} ${d.words}${d.note ? `: ${d.note}` : ""}`, ok: d.status === "done" })
+      break
+    case "review":
+      patch(e.step_id, () => ({ shared: { kind: "review", to_name: d.to_name, state: "open", ask_id: d.ask_id } }))
+      feed({ kind: "ms", text: `Asked ${d.to_name} to review ${step?.name ?? ""}. You can still answer it yourself.`, ok: true })
+      break
+    case "handed":
+      feed({ kind: "ms", text: `${d.from_name} handed you these steps from run ${d.from_run} on their computer.`, ok: true })
+      break
     case "tool":
       feed({ kind: "tool", verb: d.verb, target: d.target, meta: d.meta, diff: d.diff })
       break

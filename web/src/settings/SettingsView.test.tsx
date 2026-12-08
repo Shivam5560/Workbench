@@ -4,6 +4,11 @@ import { SettingsView } from "./SettingsView"
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
+const DEFAULTS: Record<string, Reply> = {
+  "GET /alerts": { body: { hooks: [], events: ["gate"], default_events: ["gate"] } },
+  "GET /shared": { body: { url: "", set: false, me: null, repo: null, members: [], error: "" } },
+}
+
 // Copied from EditorView.test.tsx
 type Reply = { status?: number; body: unknown }
 function mockFetch(routes: Record<string, Reply | (() => Reply)>) {
@@ -11,7 +16,8 @@ function mockFetch(routes: Record<string, Reply | (() => Reply)>) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET"
     calls.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : null })
-    const hit = Object.entries(routes).find(([k]) => { const [m, p] = k.split(" "); return m === method && url.includes(p) })
+    const all = { ...routes, ...DEFAULTS }  // the alerts and shared cards ask too
+    const hit = Object.entries(all).find(([k]) => { const [m, p] = k.split(" "); return m === method && url.includes(p) })
     if (!hit) return new Response(JSON.stringify({ error: "no route" }), { status: 404 })
     const r = typeof hit[1] === "function" ? hit[1]() : hit[1]
     return new Response(JSON.stringify(r.body), { status: r.status ?? 200 })

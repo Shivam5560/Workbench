@@ -1,4 +1,4 @@
-// Project settings: the prototype's data-v="st" view and renderSettings(), minus the alerts card (the sidebar foot has mute).
+// Project settings: the prototype's data-v="st" view and renderSettings(). Browser alerts are muted in the sidebar foot.
 import { useEffect, useState, type FormEvent } from "react"
 import { getAgents, getProjectSettings, setLinkedFolder, setProjectAgent, setProjectBudget, type Access, type LinkedFolder, type Project } from "../api"
 import type { AgentInfo } from "../editor/Inspector"
@@ -7,7 +7,9 @@ import { lineName } from "../shell/Shell"
 import "../run/run.css"
 import "../home/home.css"
 import "./settings.css"
+import { Alerts } from "./Alerts"
 import { Machines } from "./Machines"
+import { Shared } from "./Shared"
 
 const DETAIL: Record<AgentName, string> = {
   "claude-code": "Reads CLAUDE.md, skills, hooks and MCP servers",
@@ -100,6 +102,8 @@ export function SettingsView({ project, onAgentChange }: Props) {
             <button className="gbtn" type="submit" disabled={!budget || Number(budget) === savedBudget}>Save</button>
           </form>
         </section>
+        <Alerts projectKey={key} />
+        <Shared projectKey={key} />
         <Machines />
         <section className="scard" aria-labelledby="st-links">
           <h3 id="st-links">Linked folders</h3>

@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from langgraph.types import interrupt
 
-from workbench import limits, machines
+from workbench import limits, machines, report
 from workbench.engine.state import RunState
 from workbench.inputs import inputs_dir, prompt_head
 from workbench.linked import LinkedFolder, fenced, linked_folders, set_access, step_folders
@@ -29,6 +30,9 @@ LIMIT_GO_ON = ("Your plan's usage limit stopped you part-way through this step. 
                "carry on from where you stopped and finish the step.")
 OUTPUT_LIMIT = 20000  # characters of a step's output kept for later prompts
 FIX_TAIL = 8000  # characters of a failed check's output sent back to its on_fail step
+
+
+REPORT_REF = re.compile(r"\{\{\s*report\s*\}\}")
 
 
 class StepFailed(Exception):
@@ -56,7 +60,11 @@ class Steps:
         R._step(run, step.id, "run")
         # a step is a fresh session unless it says `session: continue`; the title and the run's values name the task
         values = {**row.inputs, **(state.get("values") or {})}
-        body, missing = render_outputs(step_prompt(step, run.project / row.pipeline_file), run.outputs)
+        body = step_prompt(step, run.project / row.pipeline_file)
+        if REPORT_REF.search(body):  # the run report so far, e.g. for a pull request or a ticket
+            md = (await asyncio.to_thread(report.render, R.store, R.snapshot(run.id)))[0]  # git runs off the loop
+            body = REPORT_REF.sub(lambda _: md, body)
+        body, missing = render_outputs(body, run.outputs)
         for ref in missing:
             R._emit(run.id, "text", step.id, {"text": f"{ref} has no output yet, so this step runs without it."})
         prompt = prompt_head(row.title, all_fields(run.pipeline), values) + "\n\n" + body
@@ -198,6 +206,12 @@ class Steps:
         self._output(run, step.id, output)
         R._step(run, step.id, "done" if code == 0 else "failed")
         return code, output
+
+    async def handoff(self, block: list[Step], state: RunState) -> dict:
+        """A teammate does these steps on their computer (handoff.Hub)."""
+        run = self.runner._runs[state["run_id"]]
+        await run.may_run.wait()
+        return await self.runner.shared.handoff(run, block, state)
 
     def _fix_note(self, run, state: RunState) -> str:
         c = next(s for s in flat_steps(run.pipeline) if s.id == state["fix_from"])

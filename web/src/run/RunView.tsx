@@ -7,6 +7,7 @@ import { KIND_SUB, type StationIn } from "../lineMap/layout"
 import { agentName, ENDED, fmtT, plural, stepSecs, usd, type RunUI } from "./reducer"
 import { StationCard } from "./StationCard"
 import { defaultStep, StepPanel } from "./StepPanel"
+import { ReportDialog } from "./ReportDialog"
 import { TurnPanel } from "./TurnPanel"
 import { useRun } from "./useRun"
 import { firstAsk, waitingFor, YourTurn } from "./YourTurn"
@@ -18,6 +19,7 @@ const I = {
   run: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M4.5 6.5l2 1.5-2 1.5M8 10h3.5" /></>,
   branch: <><circle cx="4.5" cy="3.5" r="1.7" /><circle cx="4.5" cy="12.5" r="1.7" /><circle cx="11.5" cy="5.5" r="1.7" /><path d="M4.5 5.2v5.6M11.5 7.2c0 2.5-2.5 3-7 3.6" /></>,
   clock: <><circle cx="8" cy="8" r="6" /><path d="M8 4.8V8l2.2 1.5" /></>,
+  doc: <><path d="M4 1.8h5.2L12 4.6v9.6H4z" /><path d="M9 1.8v3h3M6 8h4M6 10.6h4" /></>,
 }
 const Icon = ({ n }: { n: keyof typeof I }) => <svg className="i" viewBox="0 0 16 16" aria-hidden="true">{I[n]}</svg>
 
@@ -47,6 +49,18 @@ function status(s: RunUI): [string, string] {
   return ["", names.length ? `Agents are working on ${names.join(" and ")}` : "Running"]
 }
 
+// A station a teammate reviews or does: who, and how far they are.
+function teamSub(s: RunUI["steps"][number]): string | null {
+  const x = s.shared
+  if (!x) return null
+  if (x.kind === "handed") return s.status === "done" ? `Done by ${x.from_name}` : null
+  if (x.kind === "review") return x.state === "answered" ? (s.status === "done" ? `Approved by ${x.by ?? x.to_name}` : null)
+    : s.status === "ask" ? `${x.to_name} reviews` : null
+  if (s.status === "failed" || s.status === "done") return s.status === "done" ? `Done by ${x.to_name}` : null
+  const p = x.progress
+  return x.state === "accepted" ? `With ${x.to_name}${p ? ` · ${p.done}/${p.total}` : ""}` : `Waiting for ${x.to_name}`
+}
+
 const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
 
 type Props = { runId: number; project: Project; onYourTurn: (on: boolean) => void; onOpenRun?: (runId: number) => void
@@ -61,6 +75,7 @@ export function RunView({ runId, project, onYourTurn, onOpenRun, onAgents }: Pro
   const [mode, setMode] = useState<GraphLayout>("topology")
   const [overlay, setOverlay] = useState<Overlay>("none")
   const [peek, setPeek] = useState<string | null>(null) // the ask you opened the transcript for
+  const [showReport, setShowReport] = useState(false)
   const ended = !!state && ENDED.includes(state.run.status)
   const pending = !!state && state.pending.length > 0
 
@@ -97,8 +112,8 @@ export function RunView({ runId, project, onYourTurn, onOpenRun, onAgents }: Pro
   const stations: StationIn[] = steps.map(s => ({
     id: s.id, no: s.no, name: s.name, type: s.type, parallelGroup: s.parallel_group, backTo: s.on_send_back ?? s.on_fail ?? null, state: s.status, loopOn: state.reworking.includes(s.id),
     stage: s.stage ?? null, secs: stepSecs(s, t), cost: s.cost, tokens: s.tokens,
-    sub: s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t)) + (Object.keys(s.subagents ?? {}).length ? " · " + plural(Object.keys(s.subagents!).length, "subagent") : "")
-      : s.status === "done" ? (s.type === "gate" ? "Approved" : fmtT(stepSecs(s, t))) : s.status === "failed" ? "Failed" : s.machine ? `On ${s.machine}` : KIND_SUB[s.type],
+    sub: teamSub(s) ?? (s.assign && s.status === "wait" ? `For ${s.assign.split("@")[0]}` : null) ?? (s.status === "ask" ? "Your turn" : s.status === "run" ? "Working · " + fmtT(stepSecs(s, t)) + (Object.keys(s.subagents ?? {}).length ? " · " + plural(Object.keys(s.subagents!).length, "subagent") : "")
+      : s.status === "done" ? (s.type === "gate" ? "Approved" : fmtT(stepSecs(s, t))) : s.status === "failed" ? "Failed" : s.machine ? `On ${s.machine}` : KIND_SUB[s.type]),
   }))
   const asked = ask0 && pickedDuring !== ask0.ask_id ? steps.find(s => s.id === ask0.step_id) : undefined
   const step = asked ?? steps.find(s => s.id === sel) ?? defaultStep(state)
@@ -124,6 +139,7 @@ export function RunView({ runId, project, onYourTurn, onOpenRun, onAgents }: Pro
           <div title={`Started at ${clock(run.started_at)}`}><span><Icon n="clock" />Since {clock(run.started_at)}</span><b className="num">{fmtT(t - run.started_at)}</b></div>
         </div>
         <div className="hact">
+          <button className="gbtn" type="button" onClick={() => setShowReport(true)} title="A summary with evidence, to attach to a ticket or pull request"><Icon n="doc" />Report</button>
           <button className="gbtn" type="button" disabled={!canPause} onClick={run.status === "paused" ? resume : pause}>
             <Icon n={run.status === "paused" ? "play" : "pause"} />{run.status === "paused" ? "Resume" : "Pause"}
           </button>
@@ -141,6 +157,7 @@ export function RunView({ runId, project, onYourTurn, onOpenRun, onAgents }: Pro
         </div>
       </header>
       {error && <p className="err" role="alert">{error}</p>}
+      {showReport && <ReportDialog runId={run.id} onClose={() => setShowReport(false)} />}
 
       <section className="mapcard" aria-label="Pipeline map">
         <div className="maphead">
