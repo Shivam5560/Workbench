@@ -28,7 +28,7 @@ def server_file() -> Path:
 
 
 def _read_server() -> dict | None:
-    """The running server's url and tokens, or None when there is none (no file, or nothing answers there)."""
+    """The running server's url, or None when there is none (no file, or nothing answers there)."""
     try:
         srv = json.loads(server_file().read_text(encoding="utf-8"))
         _call(srv, "GET", "/api/health")
@@ -39,7 +39,7 @@ def _read_server() -> dict | None:
 
 def _call(srv: dict, method: str, path: str, body: dict | None = None) -> dict:
     req = urllib.request.Request(srv["url"] + path, json.dumps(body).encode() if body is not None else None,
-                                 {"x-workbench-token": srv["cli_token"], "content-type": "application/json"},
+                                 {"content-type": "application/json"},
                                  method=method)
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
@@ -138,7 +138,7 @@ def main(argv: list[str]) -> int:
     except (PipelineError, ValueError, ApiError) as e:
         print(getattr(e, "message", None) or str(e), file=sys.stderr)
         return 2
-    link = f"{srv['url']}/?t={srv['token']}"
+    link = f"{srv['url']}/"
     print(f"Run {rid} started: {link}", flush=True)
     if not a.wait:
         return 0

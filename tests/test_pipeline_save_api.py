@@ -32,7 +32,7 @@ def api(home):
     store = Store(home)
     providers = {"claude-code": FakeProvider({}), "codex": NotReady({}, name="codex")}
     svc = Services(store, Runner(store, providers, SlotLocks(), EventBus(), home / "checkpoints.sqlite"))
-    with TestClient(create_app(TOKEN, 4567, svc), base_url="http://127.0.0.1:4567",
+    with TestClient(create_app(4567, svc), base_url="http://127.0.0.1:4567",
                     headers={"X-Workbench-Token": TOKEN}) as c:
         yield c
 

@@ -1,12 +1,5 @@
 import fnmatch
 import re
-import secrets
-
-
-def new_token() -> str:
-    return secrets.token_urlsafe(24)
-
-
 _SECRET_PATTERNS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
     re.compile(r"AKIA[0-9A-Z]{16}"),

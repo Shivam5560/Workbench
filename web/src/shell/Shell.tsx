@@ -53,7 +53,6 @@ export function ShellFoot({ conn, agents, agent = "claude-code" }: { conn: Conn;
   const a = agents?.find(x => x.name === agent)
   const text = conn === "reconnecting" ? "Reconnecting…"
     : conn === "offline" ? "Can't reach Workbench. Is it still running in your terminal?"
-    : conn === "stale" ? "Workbench restarted. Use the new tab or the link in your terminal."
     : !agents ? null : a?.available ? `${a.label} connected` : `${a?.label ?? AGENT_LABEL[agent]} not found`
   const [on, setOn] = useState(alertsOn)
   const toggle = () => {

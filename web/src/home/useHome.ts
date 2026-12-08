@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, getHome, token, type HomeJson } from "../api"
+import { getHome, type HomeJson } from "../api"
 
-export type Conn = "live" | "reconnecting" | "offline" | "stale" // stale: the server answers but no longer knows this tab's token
-const RETRY_MS = 3000   // reopen after the server went away (EventSource gives up on a non-200, e.g. a new token)
+export type Conn = "live" | "reconnecting" | "offline"
+const RETRY_MS = 3000   // reopen after the server went away (EventSource gives up on a non-200)
 const BURST_MS = 250    // events inside this window cause one refetch
 const OFFLINE_MS = 30_000
 
@@ -15,25 +15,20 @@ export function useHome() {
   const doRefresh = useRef(() => {})
 
   useEffect(() => {
-    let es: EventSource | null = null, retry = 0, burst = 0, offline = 0, gone = false, stale = false
-    const goStale = () => { stale = true; es?.close(); es = null; clearTimeout(retry); clearTimeout(offline); setConn("stale") }
+    let es: EventSource | null = null, retry = 0, burst = 0, offline = 0, gone = false
     const refresh = () => {
-      getHome().then(h => { if (!gone) setHome(h) }).catch(e => {
-        if (!gone && e instanceof ApiError && e.status === 401) goStale() // a restarted server: nothing here will work again
-        // anything else: the connection state tells the story
-      })
+      getHome().then(h => { if (!gone) setHome(h) }).catch(() => {}) // the connection state tells the story
     }
     doRefresh.current = refresh
     const open = () => {
-      if (gone || stale || es) return
-      es = new EventSource(`/api/events?t=${encodeURIComponent(token())}`)
+      if (gone || es) return
+      es = new EventSource("/api/events") // a restarted Workbench picks this tab up again
       es.onopen = () => { clearTimeout(offline); offline = 0; setConn("live"); refresh() }
       es.onmessage = () => {
         setTick(t => t + 1)
         if (!burst) burst = window.setTimeout(() => { burst = 0; refresh() }, BURST_MS)
       }
       es.onerror = () => {
-        if (stale) return
         setConn(c => (c === "offline" ? c : "reconnecting"))
         if (!offline) offline = window.setTimeout(() => setConn("offline"), OFFLINE_MS)
         if (es?.readyState === EventSource.CLOSED) { es = null; retry = window.setTimeout(open, RETRY_MS) }

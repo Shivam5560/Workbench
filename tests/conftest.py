@@ -14,8 +14,8 @@ def no_real_agent_homes(tmp_path_factory, monkeypatch):
 
 @pytest.fixture
 def client_factory():
-    def make(token="t", port=4567, **kw):
-        return TestClient(create_app(token, port, **kw))
+    def make(port=4567, **kw):
+        return TestClient(create_app(port, **kw))
 
     return make
 

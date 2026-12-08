@@ -38,13 +38,6 @@ test("the status line and the mute button carry their text as a label and title"
   expect(screen.getByRole("button", { name: "Alerts on" }).getAttribute("title")).toBe("Alerts on")
 })
 
-test("a stale tab says Workbench restarted, in grey", () => {
-  render(<ShellFoot conn="stale" agents={null} />)
-  const s = screen.getByRole("status")
-  expect(s.textContent).toBe("Workbench restarted. Use the new tab or the link in your terminal.")
-  expect(s.querySelector("i")!.className).toBe("off")
-})
-
 test("the foot names the project's agent", () => {
   const { unmount } = render(<ShellFoot conn="live" agents={[{ name: "codex", label: "Codex", available: true, reason: "" }]} agent="codex" />)
   expect(screen.getByRole("status").textContent).toBe("Codex connected")

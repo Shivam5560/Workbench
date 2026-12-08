@@ -277,7 +277,7 @@ def test_alerts_shared_and_report_endpoints(tmp_path, monkeypatch):
     (proj / PIPE).parent.mkdir(parents=True)
     (proj / PIPE).write_text(yaml.safe_dump({"name": "x", "steps": [agent("a", assign="bob@x.io")]}))
     store = Store(home)
-    app = create_app("tok", 4567, Services(store, Runner(store, {"claude-code": FakeProvider({})}, SlotLocks(), EventBus(),
+    app = create_app(4567, Services(store, Runner(store, {"claude-code": FakeProvider({})}, SlotLocks(), EventBus(),
                                                                home / "cp.sqlite")))
     with TestClient(app, base_url="http://127.0.0.1:4567", headers={"X-Workbench-Token": "tok"}) as c:
         key = c.post("/api/projects", json={"path": str(proj)}).json()["key"]

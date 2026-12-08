@@ -1,0 +1,117 @@
+# Builds the shareable zip: the wheel (web app inside), start.bat, start.sh and README.txt.
+# Push a tag like v0.3.0 to publish it as a GitHub Release with that version.
+# On a pull request, or run by hand (Actions > Release > Run workflow), it tests and builds the zip as an artifact,
+# without a release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write  # to create the release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.zip.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          sed -i "s/^version = \".*\"/version = \"$v\"/" pyproject.toml
+          grep -q "^version = \"$v\"" pyproject.toml
+
+      - name: Test
+        run: |
+          git config --global user.email ci@example.com
+          git config --global user.name CI
+          (cd web && npm ci && npx tsc --noEmit -p . && npx vitest run)
+          uv run pytest -q
+
+      - name: Build the zip
+        run: sh packaging/release.sh
+
+      - name: Name the zip
+        id: zip
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "path=dist/workbench-$v.zip" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workbench-${{ steps.zip.outputs.version }}
+          path: ${{ steps.zip.outputs.path }}
+
+  # Unzip the release and start it twice, as a recipient would: the first start installs what is missing,
+  # the second installs nothing.
+  try-start:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: workbench-${{ needs.release.outputs.version }}
+
+      - name: Unzip
+        shell: pwsh
+        run: Expand-Archive -Path workbench-*.zip -DestinationPath .
+
+      - name: Start twice (start.bat)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: workbench-${{ needs.release.outputs.version }}
+        run: |
+          foreach ($n in 1, 2) {
+            $out = cmd /c "start.bat --help < NUL" 2>&1 | Out-String
+            Write-Output "--- start $n ---" $out
+            if ($LASTEXITCODE -ne 0 -or $out -notmatch "usage: workbench") { exit 1 }
+          }
+          if ($out -match "Installing") { Write-Output "The second start installed something again."; exit 1 }
+
+      - name: Start twice (start.sh)
+        if: runner.os != 'Windows'
+        shell: bash
+        working-directory: workbench-${{ needs.release.outputs.version }}
+        run: |
+          for n in 1 2; do
+            out=$(sh start.sh --help 2>&1)
+            printf -- '--- start %s ---\n%s\n' "$n" "$out"
+            echo "$out" | grep -q "usage: workbench"
+          done
+          if echo "$out" | grep -q "Installing"; then echo "The second start installed something again."; exit 1; fi
+
+  publish:
+    needs: [release, try-start]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: workbench-${{ needs.release.outputs.version }}
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" workbench-*.zip --repo "$GITHUB_REPOSITORY" \
+            --title "Workbench ${{ needs.release.outputs.version }}" --generate-notes

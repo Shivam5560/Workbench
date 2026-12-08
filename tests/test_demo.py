@@ -24,7 +24,7 @@ def test_demo_run_goes_through_asks_and_finishes(home, tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "DEMO_DELAY", 0)
     project = tmp_path / "demo project"
     shutil.copytree(DEMO, project)
-    app = create_app("t", 4567, cli.build_services(home, demo=True))
+    app = create_app(4567, cli.build_services(home, demo=True))
     with TestClient(app, base_url="http://127.0.0.1:4567", headers={"X-Workbench-Token": "t"}) as c:
         key = c.post("/api/projects", json={"path": str(project)}).json()["key"]
         rid = c.post(f"/api/projects/{key}/runs", json={"pipeline_file": PIPE, "title": "BRK-1482"}).json()["run_id"]

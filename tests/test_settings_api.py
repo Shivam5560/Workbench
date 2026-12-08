@@ -29,7 +29,7 @@ def api(home, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: None)  # neither CLI is installed here
     store = Store(home)
     providers = {"claude-code": FakeProvider({}), "codex": CodexProvider(), "github-copilot": CopilotProvider()}
-    app = create_app(TOKEN, 4567, Services(store, Runner(store, providers, SlotLocks(), EventBus(), home / "checkpoints.sqlite")))
+    app = create_app(4567, Services(store, Runner(store, providers, SlotLocks(), EventBus(), home / "checkpoints.sqlite")))
     with TestClient(app, base_url="http://127.0.0.1:4567", headers={"X-Workbench-Token": TOKEN}) as c:
         yield c
 
