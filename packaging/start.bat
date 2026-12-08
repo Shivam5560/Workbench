@@ -42,10 +42,11 @@ goto fail
 rem Workbench: installed once per version
 set "LIST=%TEMP%\workbench-tools-%RANDOM%.txt"
 "%UV%" tool list > "%LIST%" 2>nul
-findstr /x /c:"workbench v%VERSION%" "%LIST%" >nul
-set "SAME=%ERRORLEVEL%"
+set "INSTALLED="
+rem uv ends lines with LF only, which findstr /x doesn't match: read the version and compare it instead
+for /f "tokens=2" %%v in ('findstr /b /c:"workbench v" "%LIST%"') do set "INSTALLED=%%v"
 del "%LIST%" >nul 2>nul
-if "%SAME%"=="0" goto installed
+if "%INSTALLED%"=="v%VERSION%" goto installed
 echo Installing Workbench %VERSION% (once; Python comes too if this computer has none)...
 "%UV%" tool install --force --python 3.12 "%WHEEL%"
 if errorlevel 1 goto fail
