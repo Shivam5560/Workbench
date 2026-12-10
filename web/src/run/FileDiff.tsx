@@ -7,7 +7,7 @@ export function FileRow({ path, counts, open, onOpen }: { path: string; counts: 
   return (
     <li className={"fd" + (open ? " on" : "")}>
       <button type="button" aria-pressed={open} onClick={onOpen} title={open ? "Showing this diff" : "Show this file's diff"}>
-        <Ico n="read" /><code>{path}</code>{counts && <Diff d={counts} />}
+        <Ico n="read" /><code>{path.split("/").flatMap((p, i) => i ? ["/", <wbr key={i} />, p] : [p])}</code>{counts && <Diff d={counts} />}
       </button>
     </li>
   )

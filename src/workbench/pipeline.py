@@ -234,13 +234,35 @@ def check_output_refs(p: Pipeline, s: Step, text: str) -> None:
             raise ValueError(f"{s.id} refers to {ref}.output, which must be an earlier step")
 
 
+HANDOFF = re.compile(r"^#{1,3}[ \t]*Handoff[ \t]*:?[ \t]*$", re.M | re.I)
+
+
+def handoff(text: str) -> str:
+    """What a later prompt gets of an output: the part after its last `## Handoff` heading, or all of it."""
+    found = list(HANDOFF.finditer(text))
+    part = text[found[-1].end():].strip() if found else ""
+    return part or text
+
+
+def is_referenced(p: Pipeline, step_id: str, pipeline_path: Path) -> bool:
+    """Whether a later prompt names {{ step_id.output }}. A prompt file that can't be read counts as not naming it."""
+    for s in flat_steps(p):
+        try:
+            if step_id in output_refs(step_prompt(s, pipeline_path)):
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def render_outputs(text: str, outputs: dict[str, str]) -> tuple[str, list[str]]:
-    """Put each referenced step's output in, in one pass (an output holding {{ }} is not expanded again)."""
+    """Put each referenced step's output in, in one pass (an output holding {{ }} is not expanded again).
+    An output with a `## Handoff` section gives only that section."""
     missing: list[str] = []
 
     def sub(m: re.Match) -> str:
         if m.group(1) in outputs:
-            return outputs[m.group(1)]
+            return handoff(outputs[m.group(1)])
         missing.append(m.group(1))
         return f"({m.group(1)} has no output)"
 

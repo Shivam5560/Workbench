@@ -110,6 +110,8 @@ Open an ended run (done, failed or stopped), pick a station and press **Re-run f
 
 `{{ step-id.output }}` in a prompt (or a prompt file) puts in that step's result: an agent or action step's last message, or the end of a check's command output, up to 20,000 characters each. The step must come earlier, and not at the same time. Gates and input steps have no output; input values are already at the top of every prompt. After a send-back or a fix loop the latest output is used. A step with no output yet becomes `(step-id has no output)`.
 
+A later prompt gets only the hand-off, not the whole reply. An agent step whose output a later prompt names is asked to end its reply with a `## Handoff` section (decisions, file paths, open questions, under 300 words), and only that section is put in. An output with no such section, such as a check's command output, goes in whole. The step's panel still shows the full reply.
+
 ## Prompt files
 
 `prompt_file: prompts/review.md` on an agent or action step keeps its instructions in a file, relative to the pipeline file's folder and inside the project. A step takes `prompt` or `prompt_file`, not both. The file is read when the step runs. The editor shows it read-only; edit the file itself.

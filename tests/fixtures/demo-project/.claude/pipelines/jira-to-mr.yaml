@@ -3,55 +3,66 @@ default: true
 agent: claude-code
 steps:
 - id: fetch-ticket
+  stage: Plan
   name: Fetch ticket
   type: agent
   prompt: Fetch the Jira ticket and its attachments with the Jira MCP server.
 - id: doc-review
+  stage: Plan
   name: Doc review
   type: gate
   approver: run-owner
   on_send_back: fetch-ticket
 - id: write-spec
+  stage: Plan
   name: Write spec
   type: agent
   prompt: /openspec-propose
 - id: impact-scan
+  stage: Plan
   name: Impact scan
   type: agent
   prompt: List the modules this change touches, including linked folders.
   linked_folders:
   - broker-frontend
 - id: spec-review
+  stage: Plan
   name: Spec review
   type: gate
   approver: run-owner
   on_send_back: write-spec
 - parallel:
   - id: implement
+    stage: Build
     name: Implement
     type: agent
     prompt: Implement the spec. Keep changes inside the modules from the impact scan.
     linked_folders:
     - broker-frontend
   - id: write-tests
+    stage: Build
     name: Write tests
     type: agent
     prompt: Write unit tests for every scenario in the spec.
 - id: run-tests
+  stage: Verify
   name: Run tests
   type: check
   run: python -c "print('ok')"
 - id: code-review
+  stage: Verify
   name: Code review
   type: agent
   agent: codex
   prompt: /code-review
 - id: sign-off
+  stage: Ship
   name: Sign-off
   type: gate
   approver: run-owner
   on_send_back: implement
 - id: open-mr
+  stage: Ship
   name: Open MR
   type: action
   prompt: Open a GitLab merge request to develop.

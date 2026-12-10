@@ -41,11 +41,11 @@ svg.person circle, svg.person path { fill: var(--on-human); }
 .foot .themes button { flex: 1; justify-content: center; height: 26px; border-radius: 5px; color: var(--ink-3); font-size: 12px; }
 .foot .themes button[aria-checked=true] { background: var(--sunk); color: var(--ink); font-weight: 600; }
 .foot .themes svg.i { width: 13px; height: 13px; }
-.toast { position: fixed; right: 22px; top: 14px; z-index: 6; width: 340px; max-width: calc(100% - 44px); background: var(--panel); border-radius: 14px; box-shadow: var(--shadow-float); padding: 12px 14px; display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; animation: toastin .55s var(--ease); }
+.toast { position: fixed; right: 22px; top: 14px; z-index: 6; width: 340px; max-width: calc(100% - 44px); background: var(--panel); border-radius: var(--r-lg); box-shadow: var(--shadow-float); padding: 12px 14px; display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; animation: toastin .55s var(--ease); }
 .toast .bullet { --c: var(--human); width: 28px; height: 28px; }
 .toast b { display: block; font-size: 13.5px; }
 .toast span { font-size: 12.5px; color: var(--ink-3); }
-.toast button { height: 30px; padding: 0 12px; border-radius: 8px; border: 0; background: var(--human); color: var(--on-human); font-weight: 600; font-size: 13px; cursor: pointer; }
+.toast button { height: 30px; padding: 0 12px; border-radius: var(--r-sm); border: 0; background: var(--human); color: var(--on-human); font-weight: 600; font-size: 13px; cursor: pointer; }
 @keyframes toastin { from { transform: translateY(-130%); opacity: 0; } }
 
 .main { padding: 18px 22px 20px 22px; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
@@ -135,3 +135,13 @@ svg.person circle, svg.person path { fill: var(--on-human); }
 .app.rail .limits { display: none; }
 @media (prefers-reduced-motion: reduce) { .lim .meter i { transition: none; } }
 .pill.you { background: var(--human-tint); color: var(--human-text); }
+
+/* Page changes (App.tsx go): only the main area moves; the sidebar stays still. Exit is faster than entry. */
+.main { view-transition-name: page; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-old(page) { animation: vtout .12s ease-in both; }
+::view-transition-new(page) { animation: vtin .26s var(--ease) both; }
+@keyframes vtout { to { opacity: 0; } }
+@keyframes vtin { from { opacity: 0; transform: translateY(6px); } }
+.toast.out { animation: toastout .18s ease-in both; }
+@keyframes toastout { to { transform: translateY(-20%); opacity: 0; } }

@@ -1,14 +1,15 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react"
 import { agentName, ENDED, type RunUI, type Step } from "./reducer"
+import { SlashText } from "./Slash"
 
 export const SendIcon = () => (
   <svg className="i" style={{ width: 14, height: 14 }} viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h10M9 4.5L12.5 8 9 11.5" /></svg>
 )
 
 // Enter sends, Shift+Enter is a new line. Shared by the run composer and the step panel.
-export function MessageBox({ enabled, placeholder, hint, label, onSend, children }: {
+export function MessageBox({ enabled, placeholder, hint, label, onSend, children, project, agent, context }: {
   enabled: boolean; placeholder: string; hint: string; label: string; onSend: (text: string) => void
-  children?: React.ReactNode
+  children?: React.ReactNode; project?: string; agent?: string | null; context?: string | null // for the `/` list
 }) {
   const [text, setText] = useState("")
   const submit = (e?: FormEvent) => {
@@ -21,8 +22,8 @@ export function MessageBox({ enabled, placeholder, hint, label, onSend, children
   const key = (e: KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit() } }
   return (
     <form className={"composer" + (enabled ? "" : " off")} autoComplete="off" onSubmit={submit}>
-      <textarea rows={2} aria-label={label} disabled={!enabled} placeholder={placeholder} value={text}
-        onChange={e => setText(e.target.value)} onKeyDown={key} />
+      <SlashText rows={2} aria-label={label} disabled={!enabled} placeholder={placeholder} value={text}
+        onChange={setText} onKeyDown={key} project={project} agent={agent} context={context} />
       <div className="cbar">
         {children}
         <span className="hint" style={children ? undefined : { marginLeft: 0 }}>{enabled ? hint : ""}</span>
@@ -52,6 +53,7 @@ export function Composer({ state, onSend }: { state: RunUI; onSend: (stepId: str
     : "Nothing is running right now."
   return (
     <MessageBox enabled={on} placeholder={placeholder} hint="Enter to send" label="Message to the agent"
+      project={state.run.project_path} agent={target?.agent} context={target?.context}
       onSend={t => target && onSend(target.id, t)}>
       <div className="to">
         {on && <>To {targets.map(t => (

@@ -1,42 +1,63 @@
-/* Carbon: neutral black or warm white, lime for agents and progress, blue only for "your task", red only for failure.
-   Exactly two themes, chosen in the app (shell/theme.ts sets [data-theme]); dark is the default. No system mode.
-   Older token names are kept as aliases so every screen follows: --line is the accent, --signal-red* is now your-task blue. */
+/* Obsidian & Champagne: the Departure Board as a station hall at night. Dark is warm obsidian black with one
+   champagne gold; Light is warm parchment with ink. Titles are set in a serif, labels in Inter Tight caps, numbers in mono.
+   Exactly two themes, chosen in the app (shell/theme.ts sets [data-theme]).
+   Meanings: gold = an agent is working, blue = waiting for you, red = failed, violet = done (lamp, plate edge and the cleared track), rose = a send-back loop. No green anywhere.
+   Older token names stay as aliases below so every screen follows. */
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
 @import "@fontsource/jetbrains-mono/600.css";
+@import "@fontsource/inter-tight/400.css";
+@import "@fontsource/inter-tight/500.css";
+@import "@fontsource/inter-tight/600.css";
+@import "@fontsource/inter-tight/700.css";
+@import "@fontsource/instrument-serif/400.css";
 
 :root {
-  --ground: #0A0A0A; --chrome: #0D0D0D; --panel: #101010; --sunk: #171717;
-  --ink: #EDEDED; --ink-2: #A8A8A8; --ink-3: #858585;
-  --rule: #222222; --rule-2: #2E2E2E;
-  --accent: #A3E635; --accent-text: #C8F27A; --accent-tint: rgba(163,230,53,.10); --on-accent: #0A0A0A;
-  --human: #60A5FA; --human-text: #A9CCFC; --human-tint: rgba(96,165,250,.12); --human-dim: #2E4F78; --on-human: #04152B;
-  --danger: #F87171; --danger-text: #FCA5A5; --danger-tint: rgba(248,113,113,.10);
-  --loop: #FB923C;
-  --proj-1: #A3E635; --proj-2: #22D3EE; --proj-3: #FB923C; --proj-4: #C084FC;
-  --diff-add: #BEF264; --diff-add-bg: rgba(163,230,53,.08); --diff-del: #FCA5A5; --diff-del-bg: rgba(248,113,113,.09);
-  --yaml-key: #C4B5FD; --yaml-value: #5EEAD4; --yaml-type: #FCD34D;
-  --shadow-float: 0 14px 36px -8px rgba(0,0,0,.7), 0 2px 6px rgba(0,0,0,.5);
+  --ground: #0B0A09; --chrome: #0E0D0B; --panel: #141210; --sunk: #0F0D0B;
+  --ink: #F4EFE6; --ink-2: #C3BCB0; --ink-3: #958D81;
+  --rule: #25211C; --rule-2: #3A342C;
+  --accent: #E2B260; --accent-text: #F0CC8A; --accent-tint: rgba(226,178,96,.12); --on-accent: #1A1408;
+  --accent-fill: linear-gradient(180deg, #E9CB8C, #C89B4E); --on-primary: #1A1408;
+  --human: #8FB2FF; --human-text: #C3D5FF; --human-tint: rgba(143,178,255,.10); --human-dim: #2C3A5C; --on-human: #0B1226;
+  --danger: #F06A5F; --danger-text: #FFA79F; --danger-tint: rgba(240,106,95,.11);
+  --done: #B9A3FF; --paint: #9F86F0; --track: #3A342C; --enamel: #110F0D; --enamel-2: #171410; --plate: #0E0C0A;
+  --loop: #E2B260; --sendback: #F08DB4;
+  --proj-1: #E2B260; --proj-2: #8FB2FF; --proj-3: #E8875A; --proj-4: #B8C0CC;
+  --diff-add: #A9C4FF; --diff-add-bg: rgba(143,178,255,.09); --diff-del: #FFA79F; --diff-del-bg: rgba(240,106,95,.09);
+  --yaml-key: #D7B8F2; --yaml-value: #F0CC8A; --yaml-type: #A9C4FF;
+  --glow: radial-gradient(70% 45% at 85% -10%, rgba(212,175,106,.10), transparent 60%);
+  --shadow-float: 0 18px 40px -12px rgba(0,0,0,.8), 0 2px 6px rgba(0,0,0,.5);
+  --bevel: inset 0 1px 0 rgba(255,240,210,.04);
+  --flap-top: #2A251E; --flap-split: #050403; --flap-bot: #1E1A15; --flap-edge: #000; --flap-ink: #F4EFE6;
+  --flap-amber: #F0CC8A; --flap-blue: #A9C4FF; --flap-red: #FF8A80; --flap-done: #C9B8FF; --flap-dim: #958D81;
   color-scheme: dark;
 
-  --font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font: "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --display: "Inter Tight", -apple-system, system-ui, sans-serif;
+  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
   --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
   --ease: cubic-bezier(.16,1,.3,1);
-  --r-xs: 5px; --r-sm: 7px; --r-md: 9px; --r-lg: 12px; --r-xl: 12px; --r-pill: 99px;
+  --r-xs: 3px; --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-xl: 14px; --r-pill: 999px;
   --s-xxs: 4px; --s-xs: 8px; --s-sm: 10px; --s-md: 14px; --s-lg: 18px; --s-xl: 22px;
 }
 :root[data-theme="light"] {
-  --ground: #F6F6F4; --chrome: #FBFBFA; --panel: #FFFFFF; --sunk: #F1F1EE;
-  --ink: #111111; --ink-2: #4D4D4D; --ink-3: #6B6B6B;
-  --rule: #E4E4E0; --rule-2: #D4D4CF;
-  --accent: #65A30D; --accent-text: #3F6212; --accent-tint: rgba(101,163,13,.10); --on-accent: #FFFFFF;
-  --human: #2563EB; --human-text: #1D4ED8; --human-tint: rgba(37,99,235,.08); --human-dim: #C9D8FA; --on-human: #FFFFFF;
-  --danger: #DC2626; --danger-text: #B91C1C; --danger-tint: rgba(220,38,38,.07);
-  --loop: #C2410C;
-  --proj-1: #65A30D; --proj-2: #0891B2; --proj-3: #EA580C; --proj-4: #9333EA;
-  --diff-add: #166534; --diff-add-bg: rgba(22,163,74,.09); --diff-del: #B91C1C; --diff-del-bg: rgba(220,38,38,.07);
-  --yaml-key: #7A3FB0; --yaml-value: #0B7A6C; --yaml-type: #9A5B00;
-  --shadow-float: 0 12px 32px -8px rgba(17,17,17,.22), 0 2px 6px rgba(17,17,17,.08);
+  --ground: #F7F3EC; --chrome: #F2ECE2; --panel: #FFFDF9; --sunk: #F1EBE0;
+  --ink: #1B1712; --ink-2: #4A4339; --ink-3: #6F675A;
+  --rule: #E8E0D3; --rule-2: #D6CBBA;
+  --accent: #B8862E; --accent-text: #7E5913; --accent-tint: rgba(184,134,46,.12); --on-accent: #FFFFFF;
+  --accent-fill: linear-gradient(180deg, #2A241C, #1B1712); --on-primary: #F4E3C0;
+  --human: #3B63D6; --human-text: #2A4CAE; --human-tint: rgba(59,99,214,.07); --human-dim: #CCD8F6; --on-human: #FFFFFF;
+  --danger: #C8392F; --danger-text: #A12A21; --danger-tint: rgba(200,57,47,.08);
+  --done: #6A4FD0; --paint: #7C62DB; --track: #D9CFBF; --enamel: #FBF8F2; --enamel-2: #F4EEE4; --plate: #FFFFFF;
+  --loop: #9C6F1E; --sendback: #B83F74;
+  --proj-1: #B8862E; --proj-2: #3B63D6; --proj-3: #C9642E; --proj-4: #5E6673;
+  --diff-add: #1F47B8; --diff-add-bg: rgba(59,99,214,.08); --diff-del: #A12A21; --diff-del-bg: rgba(200,57,47,.07);
+  --yaml-key: #7A3FB0; --yaml-value: #8A5A00; --yaml-type: #2A4CAE;
+  --glow: radial-gradient(70% 45% at 85% -10%, rgba(180,140,70,.10), transparent 60%);
+  --shadow-float: 0 14px 32px -10px rgba(60,40,10,.22), 0 2px 6px rgba(60,40,10,.08);
+  --bevel: inset 0 1px 0 rgba(255,255,255,.8);
+  --flap-top: #FFFDF9; --flap-split: #CDBFA9; --flap-bot: #F1EBE0; --flap-edge: #D6CBBA; --flap-ink: #1B1712;
+  --flap-amber: #7E5913; --flap-blue: #2A4CAE; --flap-red: #A12A21; --flap-done: #5A3FBF; --flap-dim: #6F675A;
   color-scheme: light;
 }
 
@@ -58,8 +79,8 @@
 * { scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
 html, body { margin: 0; height: 100%; }
 body {
-  background: var(--ground); color: var(--ink);
-  font: 400 14px/1.45 var(--font); font-feature-settings: "tnum", "cv11";
+  background: var(--glow) fixed, var(--ground); color: var(--ink);
+  font: 400 14px/1.45 var(--font); font-feature-settings: "tnum";
   -webkit-font-smoothing: antialiased;
 }
 body, .panel, .side, .nav, .gbtn, .status { transition: background-color .25s var(--ease), color .25s var(--ease), border-color .25s var(--ease); }
@@ -67,6 +88,8 @@ body, .panel, .side, .nav, .gbtn, .status { transition: background-color .25s va
 button, textarea, input, select { font: inherit; color: inherit; }
 textarea, input { caret-color: var(--accent); }
 code, pre { font-family: var(--mono); }
+/* Titles are set in the serif; small panel headings override this with Inter Tight caps. */
+h1, h2, h3 { font-family: var(--serif); font-weight: 400; letter-spacing: -.005em; }
 button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .num { font-variant-numeric: tabular-nums; }
 [hidden] { display: none !important; }

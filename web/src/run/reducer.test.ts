@@ -182,3 +182,12 @@ test("a teammate's review answer counts as a send-back and names them", () => {
   expect(s.sentBack).toBe(gate.on_send_back ? 1 : 0)
   expect(s.feed.at(-1)!.text).toBe("Ana: Sent back: add tests")
 })
+
+test("each step keeps its stretches of work and of waiting for you, for the timeline", () => {
+  let s = initial
+  for (const [seq, status] of [[10, "run"], [15, "ask"], [20, "run"], [30, "failed"], [40, "run"], [45, "done"]] as const)
+    s = applyEvent(s, ev(seq, "step_status", "implement", { status }))
+  expect(s.steps.find(x => x.id === "implement")!.spans).toEqual([
+    { a: 10, b: 15, k: "run" }, { a: 15, b: 20, k: "ask" }, { a: 20, b: 30, k: "run", end: "failed" }, { a: 40, b: 45, k: "run", end: "done" },
+  ])
+})

@@ -617,3 +617,17 @@ def test_placement_and_start_on_a_new_branch(api, fake, git_repo):
     assert api.post(f"/api/projects/{key}/runs", json=body | {"switch": "bring"}).status_code == 200
     bad = api.post(f"/api/projects/{key}/placement", json={"query": "x", "agent": "codex"})
     assert bad.status_code == 400
+
+
+def test_commands_list_skills_for_a_known_project_only(api, project):
+    key = open_project(api, project)["key"]
+    sk = project / ".codex/skills/release-notes"
+    sk.mkdir(parents=True)
+    (sk / "SKILL.md").write_text("---\nname: release-notes\ndescription: Write the release notes\n---\nbody", encoding="utf-8")
+    got = api.get("/api/commands", params={"project": key, "agent": "codex"}).json()
+    assert {"name": "release-notes", "description": "Write the release notes", "hint": "",
+            "insert": "$release-notes "} in got["commands"]
+    by_path = api.get("/api/commands", params={"project": str(project), "agent": "github-copilot"}).json()
+    assert by_path["commands"] == [] or all(c["insert"].startswith("Use the ") for c in by_path["commands"])
+    assert api.get("/api/commands", params={"project": "/etc", "agent": "codex"}).status_code == 404
+    assert api.get("/api/commands", params={"project": key, "agent": "claude-code"}).json() == {"commands": [], "error": ""}

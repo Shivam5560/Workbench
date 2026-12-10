@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import alerts, limits, machines, placement, report, shared
+from . import alerts, commands, limits, machines, placement, report, shared
 from .handoff import Hub
 from .audit import audit_lines
 from .linked import LinkedFolder, check_folder, linked_folders, saved, set_access
@@ -489,6 +489,32 @@ def create_app(port: int, services: Services | None = None, static_dir: Path | N
             return {"models": [], "error": str(e) or "it took too long to answer"}
         model_lists[name] = (time.monotonic(), found)
         return {"models": found, "error": ""}
+
+    command_lists: dict[tuple[str, str, str], tuple[float, list[dict]]] = {}
+
+    @app.get("/api/commands")
+    async def agent_commands(project: str, agent: str = "claude-code", context: str = "full"):
+        """What a prompt box offers after `/` for a project you added (named by key or folder), for one agent."""
+        where = next((Path(p["path"]) for p in svc.store.projects() if project in (p["key"], p["path"])), None)
+        if where is None:
+            raise HTTPException(404, "unknown project")
+        if agent not in AGENT_LABELS or context not in ("full", "project", "lean"):
+            raise HTTPException(404, "unknown agent or context")
+        key = (str(where), agent, context)
+        at, found = command_lists.get(key, (0.0, []))
+        if found and time.monotonic() - at < 600:
+            return {"commands": found, "error": ""}
+        try:
+            if agent == "claude-code":
+                prov = svc.runner.providers.get(agent)
+                ask = getattr(prov, "commands", None)  # the fake and demo agents have none
+                found = commands.claude_list(await asyncio.wait_for(ask(where, context), 30)) if ask else []
+            else:
+                found = await asyncio.to_thread(commands.skills_for, agent, where)
+        except Exception as e:  # not installed or not signed in: the box still takes typed text
+            return {"commands": [], "error": str(e) or "it took too long to answer"}
+        command_lists[key] = (time.monotonic(), found)
+        return {"commands": found, "error": ""}
 
     @app.get("/api/agents")
     def agents():

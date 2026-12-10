@@ -2,6 +2,8 @@ import { Usage, fmtTokens } from "./Usage"
 import { useEffect, useState } from "react"
 import { getPipelines, rerunFrom, type PipelineInfo, type Project } from "../api"
 import { RunGraph, type GraphLayout, type Overlay } from "../lineMap/RunGraph"
+import { Timeline } from "../lineMap/Timeline"
+import { Flap } from "../board/Flap"
 import { PersonMark } from "../shell/Shell"
 import { KIND_SUB, type StationIn } from "../lineMap/layout"
 import { agentName, ENDED, fmtT, plural, stepSecs, usd, type RunUI } from "./reducer"
@@ -26,6 +28,9 @@ const Icon = ({ n }: { n: keyof typeof I }) => <svg className="i" viewBox="0 0 1
 const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1)
 const KEY = /\b[A-Z][A-Z0-9]+-\d+\b/
 
+const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
+// The status chip's flap word, per chip class.
+const BOARD: Record<string, string> = { ask: "Your turn", done: "Arrived", failed: "Failed", paused: "Held", "": "Working" }
 // The status chip, in words.
 function status(s: RunUI): [string, string] {
   const st = s.run.status, ask = firstAsk(s), step = ask && s.steps.find(x => x.id === ask.step_id)
@@ -74,6 +79,7 @@ export function RunView({ runId, project, onYourTurn, onOpenRun, onAgents }: Pro
   const [pipe, setPipe] = useState<PipelineInfo | null>(null)
   const [mode, setMode] = useState<GraphLayout>("topology")
   const [overlay, setOverlay] = useState<Overlay>("none")
+  const [view, setView] = useState<"map" | "timeline">("map")
   const [peek, setPeek] = useState<string | null>(null) // the ask you opened the transcript for
   const [showReport, setShowReport] = useState(false)
   const ended = !!state && ENDED.includes(state.run.status)
@@ -150,7 +156,10 @@ export function RunView({ runId, project, onYourTurn, onOpenRun, onAgents }: Pro
             title={`${state.iterates ? "Another round of" : "Started from"} run ${run.from_run}${run.from_step ? ` at ${state.steps.find(x => x.id === run.from_step)?.name ?? run.from_step}` : ""}`}>
             {state.iterates ? "Round after" : "From"} run {run.from_run}</button>}</div>
         <div className="metaline">
-          <span className={"status " + cls}><i className="lamp" /><span>{words}</span></span>
+          <span className={"status " + cls}>{/* the run's row on the departures board: status, where it is now, then the sentence */}
+            <i className="lamp" /><Flap decor text={BOARD[cls] ?? "Working"} size={9} />
+            {live && !ended && <><small>at</small><Flap decor text={live.name} size={Math.min(16, live.name.length)} tone={live.status === "ask" ? "blue" : "amber"} /></>}
+            <span>{cap(words.replace(/^Your turn · /, ""))}</span></span>
           {agents && <span><Icon n="run" />{agents}</span>}
           {stageNames.length > 0 && <span>Stage <b style={{ fontWeight: 600, color: "var(--ink)" }}>{stageNow ?? (run.status === "done" ? "all done" : "—")}</b>{stageNow && ` · ${stageNames.indexOf(stageNow) + 1} of ${stageNames.length}`}</span>}
           {run.branch && <span><Icon n="branch" />{run.branch}</span>}
@@ -164,20 +173,27 @@ export function RunView({ runId, project, onYourTurn, onOpenRun, onAgents }: Pro
           <div className="ln"><i className="bullet">{project.name.charAt(0).toUpperCase()}</i>{pipe?.name ?? ""}
             <small>{pipe?.default ? "default pipeline · " : ""}{steps.length} stations</small></div>
           <div className="legend2" aria-hidden="true">
-            <span><i className="lg-a" />Agent</span><span><PersonMark size={12} />Your task</span><span><i className="lg-r" />Running</span>
+            <span><i className="lg-a" />Done</span><span><i className="lg-r" />Agent working</span><span><PersonMark size={12} />Your task</span>
             <span><i className="lg-f" />Failed</span><span><i className="lg-w" />Ahead</span>
           </div>
           <div className="gtools">
+            <div className="seg" role="group" aria-label="Run picture">
+              {(["map", "timeline"] as const).map(v => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{v === "map" ? "Map" : "Timeline"}</button>)}
+            </div>
+            {view === "map" && <>
             <div className="seg" role="group" aria-label="Graph layout">
               {(["topology", "time"] as const).map(m => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{m === "topology" ? "Topology" : "Time"}</button>)}
             </div>
             <div className="seg" role="group" aria-label="Graph overlay">
               {(["none", "duration", "cost"] as const).map(o => <button key={o} type="button" aria-pressed={overlay === o} onClick={() => setOverlay(o)}>{o === "none" ? "Plain" : o === "duration" ? "Duration" : "Cost"}</button>)}
             </div>
+            </>}
           </div>
         </div>
-        <RunGraph stations={stations} mode={mode} overlay={overlay} selected={step?.id ?? null} onSelect={id => { setHover(null); setSel(id); setPickedDuring(state.pending[0]?.ask_id ?? null) }}
-          onHover={(id, el) => setHover(id && el ? { id, el } : null)} />
+        {view === "timeline" ? <Timeline rows={steps.map(s => ({ id: s.id, name: s.name, you: s.type === "gate" || s.type === "input", spans: s.spans ?? [] }))}
+          startedAt={run.started_at} now={t} sentBack={state.sentBack} selected={step?.id ?? null}
+          onSelect={id => { setSel(id); setPickedDuring(state.pending[0]?.ask_id ?? null) }} /> : <RunGraph stations={stations} mode={mode} overlay={overlay} selected={step?.id ?? null} onSelect={id => { setHover(null); setSel(id); setPickedDuring(state.pending[0]?.ask_id ?? null) }}
+          onHover={(id, el) => setHover(id && el ? { id, el } : null)} />}
         {tipStep && hover && <StationCard step={tipStep} el={hover.el} now={t} asking={state.pending.find(a => a.step_id === tipStep.id)?.kind} />}
       </section>
 

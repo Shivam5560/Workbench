@@ -1,0 +1,11 @@
+/* Split-flap cells (Flap.tsx): black cells on the dark board, parchment cells with ink letters in light (tokens.css --flap-*). */
+.flap { display: inline-flex; vertical-align: middle; }
+.flap .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.flap .cells { display: inline-flex; gap: 1.5px; }
+.flap i { font-style: normal; display: inline-grid; place-items: center; width: .74em; height: 1.34em; border-radius: 2px;
+  background: linear-gradient(180deg, var(--flap-top) 0 49%, var(--flap-split) 49% 51%, var(--flap-bot) 51%); color: var(--flap-ink);
+  font: 600 .92em/1 var(--mono); text-transform: uppercase; box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 1px var(--flap-edge); }
+.flap i.turn { animation: flapturn .28s cubic-bezier(.3,.6,.4,1) both; }
+@keyframes flapturn { 50% { transform: rotateX(86deg); filter: brightness(.45); } }
+.flap.amber i { color: var(--flap-amber); } .flap.blue i { color: var(--flap-blue); } .flap.red i { color: var(--flap-red); } .flap.green i { color: var(--flap-done); } .flap.dim i { color: var(--flap-dim); }
+@media (prefers-reduced-motion: reduce) { .flap i.turn { animation: none; } }

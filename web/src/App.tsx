@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { flushSync } from "react-dom"
 import { getAgents, getInbox, getProjects, type Project, type TeamRequest } from "./api"
 import { ForYou } from "./team/ForYou"
 import { ConfirmBar } from "./editor/ConfirmBar"
@@ -61,7 +62,13 @@ export function App() {
     sessionStorage.setItem(RUN, JSON.stringify({ id, key }))
     setRun({ id, key }); setSelected(key); setPage("run")
   }
+  // Page changes cross-fade where the browser has view transitions; the shell stays put (shell.css).
   const go = (p: Place) => {
+    const doc = document as Document & { startViewTransition?: (f: () => void) => unknown }
+    if (doc.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) doc.startViewTransition(() => flushSync(() => goNow(p)))
+    else goNow(p)
+  }
+  const goNow = (p: Place) => {
     setEditing(null); setDirty(false); setPending(null)
     const key = p.key ?? selected
     if (p.key) setSelected(p.key)

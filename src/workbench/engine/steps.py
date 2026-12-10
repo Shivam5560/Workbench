@@ -14,7 +14,7 @@ from workbench import limits, machines, report
 from workbench.engine.state import RunState
 from workbench.inputs import inputs_dir, prompt_head
 from workbench.linked import LinkedFolder, fenced, linked_folders, set_access, step_folders
-from workbench.pipeline import DEFAULT_TRIES, Step, all_fields, flat_steps, render_outputs, step_prompt
+from workbench.pipeline import DEFAULT_TRIES, Step, all_fields, flat_steps, is_referenced, render_outputs, step_prompt
 from workbench.procs import kill_tree
 from workbench.providers.base import FolderAsk, PermissionAsk, QuestionAsk, StepRequest
 from workbench.settings_local import add_allow
@@ -33,6 +33,8 @@ FIX_TAIL = 8000  # characters of a failed check's output sent back to its on_fai
 
 
 REPORT_REF = re.compile(r"\{\{\s*report\s*\}\}")
+HANDOFF_ASK = ("A later step reads your reply. End it with a section headed `## Handoff` holding only what that step "
+               "needs: decisions, file paths, open questions, in under 300 words. Only that section is passed on.")
 
 
 class StepFailed(Exception):
@@ -72,6 +74,8 @@ class Steps:
             prompt += f"\n\nNote from review: {state['note']}"
         if state.get("fix_from"):
             prompt += "\n\n" + self._fix_note(run, state)
+        if is_referenced(run.pipeline, step.id, run.project / row.pipeline_file):  # a short hand-off, not the whole reply
+            prompt += "\n\n" + HANDOFF_ASK
         R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "prompt", "text": prompt})
         every = linked_folders(R.store, run.project)
         folders, missing = step_folders(every, step.linked_folders)  # D16: main folder

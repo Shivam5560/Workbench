@@ -1,78 +1,114 @@
-/* The run graph (RunGraph.tsx). Lime = agents and progress, blue = your task, red = failed, muted = ahead. */
-/* the card's full width (set inline); wider pipelines scroll sideways inside the card */
-.rg-scroll { overflow-x: auto; overflow-y: hidden; }
-svg.rg { height: auto; display: block; margin: 10px auto 0; overflow: visible; font-family: var(--font); }
+/* The run graph as a signal-box mimic panel (RunGraph.tsx).
+   Track: dark when ahead, white paint once done (route set), amber marching while an agent works on the block ahead,
+   blue while the run is held at your signal, red when a step failed. Plates carry the station's name and lamp. */
+.rg-wrap { position: relative; }
+.rg-zoom { position: absolute; z-index: 2; right: 10px; bottom: 10px; display: flex; border-radius: var(--r-sm); background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--rule-2); box-shadow: var(--shadow-float); backdrop-filter: blur(6px); overflow: hidden; }
+.rg-zoom button { height: 28px; min-width: 30px; padding: 0 8px; border: 0; background: transparent; color: var(--ink-2); font: 600 15px/1 var(--mono); cursor: pointer; }
+.rg-zoom button.pct { min-width: 52px; font-size: 11.5px; border-left: 1px solid var(--rule); border-right: 1px solid var(--rule); }
+.rg-zoom button:hover:not(:disabled) { color: var(--ink); background: var(--accent-tint); }
+.rg-zoom button:disabled { opacity: .35; cursor: default; }
+.rg-scroll { display: grid; overflow: auto; border-radius: var(--r-lg); background: transparent; box-shadow: inset 0 0 0 1px var(--rule); padding: 6px 4px 2px; margin-top: 10px; cursor: grab; touch-action: pan-x pan-y; }
+.rg-scroll:active { cursor: grabbing; }
+svg.rg { height: auto; display: block; margin: auto; overflow: visible; font-family: var(--font); }
 
+/* stage sections: enamel panels with an engraved label and a done count */
 .band { pointer-events: none; }
-.band rect:first-child { fill: color-mix(in srgb, var(--ink) 2.5%, transparent); transition: fill .3s var(--ease); }
-.band.run rect:first-child { fill: var(--accent-tint); }
-.band.ask rect:first-child { fill: var(--human-tint); }
-.band .bl { font: 600 10.5px var(--mono); letter-spacing: .1em; fill: var(--ink-3); }
-.band.run .bl { fill: var(--accent-text); }
-.band.ask .bl { fill: var(--human-text); }
+.band rect:first-child { fill: var(--sunk); stroke: none; transition: fill .3s var(--ease); } /* a soft shaded area per stage, no outline */
+.band.run rect:first-child { fill: color-mix(in srgb, var(--accent) 9%, transparent); }
+.band.ask rect:first-child { fill: color-mix(in srgb, var(--human) 10%, transparent); }
+.band .bl { font: 700 11px var(--display); letter-spacing: .18em; fill: var(--ink-3); }
+.band .bn { font: 600 11px var(--mono); fill: var(--ink-3); }
+.band.run .bl, .band.run .bn { fill: var(--accent-text); }
+.band.ask .bl, .band.ask .bn { fill: var(--human-text); }
 .band .bt { fill: var(--rule-2); }
-.band .bf { fill: var(--accent); transition: width .6s var(--ease); }
+.band .bf { fill: var(--done); transform-box: fill-box; transform-origin: left; transition: transform .6s var(--ease); }
 
-.tk { fill: none; stroke: var(--rule-2); stroke-linecap: round; stroke-linejoin: round; transition: stroke .4s, stroke-width .4s var(--ease); }
-.tk.done { stroke: var(--accent); }
-.tk.run { stroke: var(--accent); stroke-dasharray: 7 6; animation: rgflow .9s linear infinite; }
-.tk.ask { stroke: var(--human); stroke-dasharray: 7 6; animation: rgflow .9s linear infinite; }
+.tk { fill: none; stroke: var(--track); stroke-linecap: butt; stroke-linejoin: round; transition: stroke .4s var(--ease), stroke-width .4s var(--ease); }
+.tk.done { stroke: var(--paint); }
+.tk.run { stroke: var(--accent); stroke-dasharray: 12 7; animation: rgflow .8s linear infinite; }
+.tk.ask { stroke: var(--human); stroke-dasharray: 12 7; animation: rgflow .8s linear infinite; }
 .tk.failed { stroke: var(--danger); }
-@keyframes rgflow { to { stroke-dashoffset: -13; } }
+@keyframes rgflow { to { stroke-dashoffset: -19; } }
+.origin .tk { stroke-width: 7; }
+.origin rect { fill: var(--paint); }
 
-.rw { fill: none; stroke: var(--rule-2); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; transition: stroke .3s; }
-.rw.on { stroke: var(--loop); animation: rgflow 1s linear infinite reverse; }
-.rwl { font-size: 11.5px; fill: var(--ink-3); }
-.rwl.on { fill: var(--loop); font-weight: 600; }
+/* the send-back loop is a siding: dotted while idle, amber and running backwards while it is being worked */
+.rw { fill: none; stroke: color-mix(in srgb, var(--sendback) 45%, var(--track)); stroke-width: 4; stroke-dasharray: 2 7; stroke-linecap: round; transition: stroke .3s; }
+.rw.on { stroke: var(--sendback); stroke-dasharray: 10 6; animation: rgflow .8s linear infinite reverse; }
+.rwl { font: 700 10.5px var(--display); letter-spacing: .16em; fill: color-mix(in srgb, var(--sendback) 70%, var(--ink-3)); }
+.rwl.on { fill: var(--sendback); }
 
+/* name plates */
 .node { cursor: pointer; outline: none; }
-.node .c { fill: var(--panel); stroke: var(--rule-2); stroke-width: 2.5; transition: fill .45s, stroke .45s; }
-.node .ic { fill: none; stroke: var(--ink-3); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: stroke .3s; }
-.node .mark circle, .node .mark path { fill: var(--human); transition: fill .3s; }
-.node.you .c { stroke: var(--human-dim); }
+.node .c { fill: var(--plate); stroke: var(--rule-2); stroke-width: 1.5; transition: stroke .35s var(--ease), fill .35s var(--ease); transform-box: fill-box; transform-origin: center; }
+.node .n { font: 600 10.5px var(--display); letter-spacing: .02em; fill: var(--ink-2); pointer-events: none; }
+.node .s { font: 500 11px var(--mono); fill: var(--ink-3); pointer-events: none; }
+.node .lp { fill: var(--rule-2); transition: fill .3s; }
+.node.done .lp { fill: var(--done); }
+.node.done .c { stroke: color-mix(in srgb, var(--done) 60%, var(--rule-2)); }
+.node.done .n, .node.run .n, .node.ask .n { fill: var(--ink); }
+.node.run .c { stroke: var(--accent); stroke-width: 2.2; }
+.node.run .lp { fill: var(--accent); }
+.node.run .s { fill: var(--accent-text); }
+.node.ask .c { stroke: var(--human); stroke-width: 2.2; fill: color-mix(in srgb, var(--human) 12%, var(--plate)); }
+.node.ask .lp { fill: var(--human); animation: rgblink 1.1s steps(2) infinite; }
+.node.ask .s { fill: var(--human-text); }
+.node.failed .c { stroke: var(--danger); stroke-width: 2.2; fill: color-mix(in srgb, var(--danger) 10%, var(--plate)); }
+.node.failed .lp { fill: var(--danger); }
+.node.failed .n, .node.failed .s { fill: var(--danger-text); }
+.node.wait .n { fill: var(--ink-3); }
+@keyframes rgblink { 50% { opacity: .25; } }
 
-.node.agent.done .c { fill: var(--accent); stroke: var(--accent); }
-.node.agent.done .ic { stroke: var(--on-accent); }
-.node.you.done .c { fill: var(--human-dim); stroke: var(--human); stroke-width: 1.5; }
-.node.you.done .mark circle, .node.you.done .mark path { fill: var(--human-text); }
-.node.run .c { stroke: var(--accent); stroke-width: 3; }
-.node.run .ic { stroke: var(--accent-text); }
-.node.ask .c { fill: var(--human); stroke: var(--human); }
-.node.ask .mark circle, .node.ask .mark path { fill: var(--on-human); }
-.node.failed .c { fill: var(--danger); stroke: var(--danger); }
-.node.failed .ic { stroke: var(--panel); stroke-width: 2.2; }
+/* your tasks: a signal and the person mark above the plate */
+.node .sig line { stroke: var(--ink-3); stroke-width: 1.5; }
+.node .sig .hd { fill: var(--sunk); stroke: var(--rule-2); stroke-width: 1.2; }
+.node .sig .asp { fill: var(--rule-2); transition: fill .3s; }
+.node.ask .sig .asp { fill: var(--human); animation: rgblink 1.1s steps(2) infinite; }
+.node.done .sig .asp { fill: var(--done); }
+.node .mark circle, .node .mark path { fill: var(--human); }
 
 .node .halo { fill: none; stroke: var(--ink); stroke-width: 1.5; opacity: 0; transition: opacity .2s; }
-.node.sel .halo, .node:focus-visible .halo { opacity: .8; }
+.node.sel .halo, .node:focus-visible .halo { opacity: .85; }
 .node:hover .halo { opacity: .35; }
-.node .ping { fill: var(--accent); opacity: 0; transform-box: fill-box; transform-origin: center; }
-.node.run .ping { animation: rgping 1.8s var(--ease) infinite; }
-.node.ask .ping { fill: var(--human); animation: rgping 1.5s var(--ease) infinite; }
-@keyframes rgping { from { opacity: .55; transform: scale(.9); } to { opacity: 0; transform: scale(2); } }
+.node:hover .c { fill: color-mix(in srgb, var(--ink) 5%, var(--plate)); }
+.node .ping { fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; pointer-events: none; }
 
-.node .n { font-size: 13px; font-weight: 500; fill: var(--ink-2); }
-.node .s { font-size: 11.5px; fill: var(--ink-3); font-family: var(--mono); }
-.node.sel .n, .node.run .n { fill: var(--ink); font-weight: 600; }
-.node.wait .n { fill: var(--ink-3); }
-.node.ask .n { fill: var(--human-text); font-weight: 600; }
-.node.ask .s { fill: var(--human); }
-.node.run .s { fill: var(--accent-text); }
-.node.failed .n, .node.failed .s { fill: var(--danger-text); }
+/* trains: one per live block; they glide when the run moves on */
+.trains { pointer-events: none; }
+.train { transition: transform .7s var(--ease), opacity .3s; }
+.train rect { fill: var(--accent); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 70%, transparent)); }
+.train.ask rect { fill: var(--human); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--human) 70%, transparent)); }
+.train text { font: 700 8.5px var(--mono); fill: var(--on-accent); letter-spacing: .04em; }
+.train.ask text { fill: var(--on-human); }
 
 /* the graph toolbar and legend in the map card */
 .gtools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--sunk); border: 1px solid var(--rule); }
-.seg button { height: 24px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-3); font-size: 12px; cursor: pointer; }
-.seg button[aria-pressed="true"] { background: var(--panel); color: var(--ink); font-weight: 600; }
+.seg button { height: 26px; padding: 0 10px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--ink-3); font: 600 12px var(--display); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; transition: background .15s, color .15s; }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: var(--bevel), 0 1px 2px rgba(0,0,0,.3); }
 .legend2 { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink-3); }
 .legend2 span { display: inline-flex; align-items: center; gap: 6px; }
-.legend2 .lg-a { width: 11px; height: 11px; border-radius: 50%; background: var(--accent); }
-.legend2 .lg-r { width: 18px; height: 3px; background: repeating-linear-gradient(90deg, var(--accent) 0 5px, transparent 5px 9px); }
-.legend2 .lg-f { width: 11px; height: 11px; border-radius: 50%; background: var(--danger); }
-.legend2 .lg-w { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--rule-2); }
+.legend2 .lg-a { width: 16px; height: 4px; background: var(--paint); }
+.legend2 .lg-r { width: 16px; height: 4px; background: repeating-linear-gradient(90deg, var(--accent) 0 6px, transparent 6px 9px); }
+.legend2 .lg-f { width: 16px; height: 4px; background: var(--danger); }
+.legend2 .lg-w { width: 16px; height: 4px; background: var(--track); }
 
 /* The Map Never Squeezes Rule: keep 840px and scroll inside the card. */
 @container (max-width: 1180px) {
   svg.rg { min-width: 840px; }
 }
-.origin circle { fill: var(--accent); }
+
+/* Live change (RunGraph adds "now" for one second; never on load).
+   Done: the plate is stamped and one ring goes out; the track to the next station draws in.
+   Failed: one short shake and a red ring. Your-turn keeps its blinking signal. */
+.node.done.now .c { animation: rgstamp .42s var(--ease); }
+.node.done.now .ping, .node.failed.now .ping { animation: rgping .7s var(--ease) 1; }
+.node.you.done.now .ping { stroke: var(--human); }
+.node.failed.now .ping { stroke: var(--danger); }
+.node.failed.now .c { animation: rgshake .32s cubic-bezier(.36,.07,.19,.97); }
+.tk.now { stroke-dasharray: 1 1; animation: rgdraw .55s var(--ease) both; }
+@keyframes rgstamp { 0% { transform: scale(1); } 35% { transform: scale(1.08); } 100% { transform: scale(1); } }
+@keyframes rgshake { 20%, 60% { transform: translateX(-2.5px); } 40%, 80% { transform: translateX(2.5px); } }
+@keyframes rgdraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes rgping { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(1.35); } }
