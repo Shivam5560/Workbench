@@ -631,3 +631,13 @@ def test_commands_list_skills_for_a_known_project_only(api, project):
     assert by_path["commands"] == [] or all(c["insert"].startswith("Use the ") for c in by_path["commands"])
     assert api.get("/api/commands", params={"project": "/etc", "agent": "codex"}).status_code == 404
     assert api.get("/api/commands", params={"project": key, "agent": "claude-code"}).json() == {"commands": [], "error": ""}
+
+
+def test_mac_dialog_cancel_and_paths(monkeypatch):
+    import subprocess
+    from workbench import api as mod
+    got = iter([subprocess.CompletedProcess([], 1, "", "execution error: User canceled. (-128)"),
+                subprocess.CompletedProcess([], 0, "/a/b\n/c d/e\n", "")])
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: next(got))
+    assert mod._mac_choose("x") == []
+    assert mod._mac_choose("x") == ["/a/b", "/c d/e"]
