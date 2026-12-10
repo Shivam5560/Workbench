@@ -30,7 +30,8 @@ test("step status, feed rows and send back", () => {
   s = applyEvent(s, ev(3, "thinking", "implement", { text: "Cap first." }, "agent"))
   s = applyEvent(s, ev(4, "step_status", "write-tests", { status: "skipped" }))
   s = applyEvent(s, ev(5, "step_status", "implement", { status: "done" }))
-  expect(s.steps.map(x => x.status)).toEqual(["done", "wait", "wait", "wait"])
+  expect(s.steps.map(x => x.status)).toEqual(["done", "done", "wait", "wait"])
+  expect(s.steps[1].skipped).toBe(true)
   expect(s.steps[0]).toMatchObject({ start: 1, end: 5 })
   expect(applyEvent(s, ev(9, "step_status", "implement", { status: "run" })).steps[0]).toMatchObject({ start: 9, end: null }) // sent back: the clock restarts
   expect(s.feed.map(f => f.kind)).toEqual(["tool", "think", "ms"])

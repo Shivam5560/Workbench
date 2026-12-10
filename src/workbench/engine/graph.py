@@ -33,6 +33,8 @@ def compile_pipeline(p: Pipeline, steps: StepRunner, checkpointer, start: str | 
 
     def agent_node(s: Step):
         async def run(state: RunState):
+            if (s.when or s.when_ask) and not await steps.wanted(s, state):
+                return {"status": {s.id: "skipped"}}
             update = await steps.agent(s, state)
             return {**update, "status": {**update.get("status", {}), s.id: "done"}}
         return run

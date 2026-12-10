@@ -24,15 +24,21 @@ function SessionFields({ model, node, onChange }: { model: EdModel; node: EdNode
   const paired = stages(model).some((g) => g.length === 2 && g.includes(node))
   const from = continuesFrom(model, node.key)
   const on = node.session === "continue" && !paired
+  const handed = node.session === "handoff"
   const level = node.context ?? model.context ?? "full"
+  // a prompt cache belongs to one model, so a different one pays to read the whole history again
+  const switches = on && from && (from.model ?? "") !== (node.model ?? "")
   return <>
     <div className="fld"><label htmlFor="f-session">Session</label>
-      <select id="f-session" value={on ? "continue" : "fresh"} disabled={paired}
-        onChange={(e) => onChange({ session: e.target.value === "continue" ? "continue" : null })}>
+      <select id="f-session" value={on ? "continue" : handed ? "handoff" : "fresh"}
+        onChange={(e) => onChange({ session: e.target.value === "fresh" ? null : e.target.value as "continue" | "handoff" })}>
         <option value="fresh">Start fresh</option>
-        <option value="continue">Continue the earlier session</option>
+        <option value="handoff">Start fresh with a hand-off</option>
+        <option value="continue" disabled={paired}>Continue the earlier session</option>
       </select>
-      <span className="lb">{paired ? "Stations that run side by side each start fresh."
+      <span className="lb">{handed ? "Gets only the earlier station's summary, which that station writes at the end of its reply."
+        : paired ? "Stations that run side by side each start fresh."
+        : switches ? `${from.name} runs on another model, so this one reads that whole history again. A hand-off is usually cheaper.`
         : !on ? "Sees only its instructions and the files: right for an independent review."
         : from ? `Carries on from ${from.name}, with what it already read and did. Cheaper to start.`
         : `No earlier ${AGENT_LABEL[agent]} station, so it starts fresh.`}</span></div>
@@ -221,6 +227,21 @@ export function Inspector({ model, selectedKey, agents, linked = [], members = [
           <ModelFields key={n.key} agent={n.agent ?? model.agent} model={n.model ?? null} effort={n.effort ?? null} onChange={set} />
         )}
         {(n.kind === "agent" || n.kind === "action") && <SessionFields model={model} node={n} onChange={set} />}
+        {(n.kind === "agent" || n.kind === "action") && (
+          <div className="fld"><label htmlFor="f-runs">Runs</label>
+            <select id="f-runs" value={n.whenAsk != null ? "ask" : n.when != null ? "command" : "always"}
+              onChange={(e) => set({ whenAsk: e.target.value === "ask" ? "" : null, when: e.target.value === "command" ? "" : null })}>
+              <option value="always">Always</option>
+              <option value="ask">Only if needed: a small agent decides (Haiku)</option>
+              <option value="command">Only if a command succeeds</option>
+            </select>
+            {n.whenAsk != null && <textarea aria-label="Question for the small agent" rows={4} value={n.whenAsk}
+              placeholder="A yes/no question. {{ step-id.output }} puts in an earlier station's reply."
+              onChange={(e) => set({ whenAsk: e.target.value })} />}
+            {n.when != null && <input aria-label="Command" value={n.when} placeholder="Shell command; a non-zero exit skips the station."
+              onChange={(e) => set({ when: e.target.value })} />}
+          </div>
+        )}
         {(n.kind === "agent" || n.kind === "action") && n.promptFile && <PromptFile path={n.promptFile} read={readPromptFile} />}
         {(n.kind === "agent" || n.kind === "action") && !n.promptFile && (
           <div className="fld"><label htmlFor="f-prompt">Instructions</label>

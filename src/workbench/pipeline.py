@@ -89,12 +89,17 @@ class Step(BaseModel):
     model: str | None = Field(default=None, pattern=MODEL_PATTERN)
     effort: Effort | None = None  # reasoning effort; None = the agent's own setting
     context: Context | None = None  # None = the pipeline's
-    session: Literal["fresh", "continue"] | None = None  # continue: carry on the last same-agent step's session
+    # continue: carry on the last same-agent step's session. handoff: start fresh with that step's summary only
+    session: Literal["fresh", "continue", "handoff"] | None = None
     # a check only: the name of a machine set up on this computer (workbench.machines); None = here
     machine: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
     prompt: str | None = None
     prompt_file: str | None = None  # relative to the pipeline file's folder; read when the step runs
     run: str | None = None
+    # an agent or action step only: a shell command run in the run's folder; a non-zero exit skips the step
+    when: str | None = None
+    # the same, decided by a small agent instead: a yes/no question; it may name {{ step.output }}
+    when_ask: str | None = None
     approver: Literal["run-owner"] = "run-owner"
     on_send_back: str | None = None
     stage: str | None = Field(default=None, min_length=1, max_length=40)  # a label grouping steps on the run graph
@@ -123,6 +128,10 @@ class Step(BaseModel):
             raise ValueError(f"only agent and action steps take a model or effort (step {self.id!r})")
         if (self.context is not None or self.session is not None) and self.type not in ("agent", "action"):
             raise ValueError(f"only agent and action steps take a context or session (step {self.id!r})")
+        if (self.when is not None or self.when_ask is not None) and self.type not in ("agent", "action"):
+            raise ValueError(f"only agent and action steps take a when or when_ask (step {self.id!r})")
+        if self.when is not None and self.when_ask is not None:
+            raise ValueError(f"step {self.id!r} takes when or when_ask, not both")
         if self.machine is not None and self.type != "check":
             raise ValueError(f"only check steps run on another machine for now (step {self.id!r})")
         if self.prompt is not None and self.prompt_file is not None:
@@ -209,6 +218,7 @@ class Pipeline(BaseModel):
             if s.on_fail and (t is None or t.type not in ("agent", "action") or group[t.id] >= group[s.id]):
                 raise ValueError(f"on_fail of {s.id!r} must point to an earlier agent or action step")
             check_output_refs(self, s, s.prompt or "")
+            check_output_refs(self, s, s.when_ask or "")
         return self
 
 
@@ -244,11 +254,27 @@ def handoff(text: str) -> str:
     return part or text
 
 
+def handoff_sources(p: Pipeline, step: Step) -> list[Step]:
+    """Who a `session: handoff` step may take its summary from, nearest first: earlier agent and action steps of
+    the same agent, up to the first that always runs."""
+    grps = groups(p)
+    k = next(i for i, g in enumerate(grps) if any(s.id == step.id for s in g))
+    agent, out = step.agent or p.agent, []
+    for s in reversed([s for g in grps[:k] for s in g]):
+        if s.type in ("agent", "action") and (s.agent or p.agent) == agent:
+            out.append(s)
+            if not (s.when or s.when_ask):
+                break
+    return out
+
+
 def is_referenced(p: Pipeline, step_id: str, pipeline_path: Path) -> bool:
     """Whether a later prompt names {{ step_id.output }}. A prompt file that can't be read counts as not naming it."""
     for s in flat_steps(p):
+        if s.session == "handoff" and any(x.id == step_id for x in handoff_sources(p, s)):
+            return True
         try:
-            if step_id in output_refs(step_prompt(s, pipeline_path)):
+            if step_id in output_refs(step_prompt(s, pipeline_path) + (s.when_ask or "")):
                 return True
         except OSError:
             pass

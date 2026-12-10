@@ -4,8 +4,10 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import tempfile
 import time
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from langgraph.types import interrupt
@@ -14,7 +16,7 @@ from workbench import limits, machines, report
 from workbench.engine.state import RunState
 from workbench.inputs import inputs_dir, prompt_head
 from workbench.linked import LinkedFolder, fenced, linked_folders, set_access, step_folders
-from workbench.pipeline import DEFAULT_TRIES, Step, all_fields, flat_steps, is_referenced, render_outputs, step_prompt
+from workbench.pipeline import DEFAULT_TRIES, Step, all_fields, flat_steps, handoff, handoff_sources, is_referenced, render_outputs, step_prompt
 from workbench.procs import kill_tree
 from workbench.providers.base import FolderAsk, PermissionAsk, QuestionAsk, StepRequest
 from workbench.settings_local import add_allow
@@ -23,6 +25,8 @@ if TYPE_CHECKING:
     from workbench.engine.runner import Runner
 
 BUDGET_RAISE_USD = 5.0
+DECIDER = "haiku"  # answers a step's `when_ask`
+DECIDE_S = 120
 FRESH_FIX = "Couldn't continue its earlier session, so it starts a new one with the check's output."
 FRESH_NOTE = "Couldn't continue its earlier session, so it starts a new one with the note."
 LIMIT_SLACK_S = 60  # after a plan limit resets: how long to wait before carrying on by itself
@@ -96,6 +100,11 @@ class Steps:
             resume = R.session_before(run, step)
             if resume:  # known from the start: a follow-up elsewhere must see the session is busy
                 R._session(run, step.id, resume)
+        if resume is None and step.session == "handoff":  # a new session that gets only the earlier step's summary
+            src = next((x for x in handoff_sources(run.pipeline, step) if x.id in run.outputs), None)
+            if src:
+                prompt += f"\n\nHand-off from {src.name}:\n{handoff(run.outputs[src.id])}"
+                R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "prompt", "text": prompt})
         req = StepRequest(run.id, step.id, prompt, run.cwd, folders, resume, row.budget_usd - row.cost_usd,
                           fenced(every, folders), step.model, step.effort, step.context or run.pipeline.context)
         run.running.add(step.id)
@@ -210,6 +219,57 @@ class Steps:
         self._output(run, step.id, output)
         R._step(run, step.id, "done" if code == 0 else "failed")
         return code, output
+
+    async def wanted(self, step: Step, state: RunState) -> bool:
+        """Whether the step is needed: its `when` command, or a small agent answering `when_ask`. A skipped step
+        starts no session of its own."""
+        R = self.runner
+        run = R._runs[state["run_id"]]
+        await run.may_run.wait()
+        if step.when:
+            code, _ = await self._here(run, step.model_copy(update={"run": step.when}))
+            yes, why = not code, f"`{step.when}` exited {code}."
+        else:
+            yes, why = await self._decide(run, step, state)
+        R._emit(run.id, "text", step.id, {"text": f"{step.name} {'needed' if yes else 'skipped'}: {why}"})
+        if not yes:
+            R._step(run, step.id, "skipped")
+        return yes
+
+    async def _decide(self, run, step: Step, state: RunState) -> tuple[bool, str]:
+        """Ask a small agent the step's yes/no question. It works in an empty folder, so it can't touch the project.
+        No clear answer means the step runs: doing unneeded work is safer than leaving needed work out."""
+        R = self.runner
+        row = R.store.get_run(run.id)
+        values = {**row.inputs, **(state.get("values") or {})}
+        question, _ = render_outputs(step.when_ask, run.outputs)
+        prompt = (prompt_head(row.title, all_fields(run.pipeline), values) + "\n\n"
+                  "Decide whether one step of this pipeline is needed. Use no tools: answer from what is above and "
+                  f"below.\n\n{question}\n\nReply with YES or NO as the first word, then one sentence saying why.")
+        claude = (step.agent or run.pipeline.agent) == "claude-code"
+
+        async def ignore(event) -> None:
+            pass
+
+        async def refuse(ask):
+            return None if isinstance(ask, QuestionAsk) else "deny"
+
+        R._step(run, step.id, "run")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty:
+            req = StepRequest(run.id, step.id, prompt, Path(empty), [], None,
+                              max(0.01, min(0.5, row.budget_usd - row.cost_usd)),
+                              model=DECIDER if claude else None, effort="high" if claude else None, context="lean")
+            try:
+                res = await asyncio.wait_for(R._provider(run, step.id).run_step(req, ignore, refuse), DECIDE_S)
+            except asyncio.TimeoutError:
+                await R._provider(run, step.id).cancel(run.id, step.id)
+                return True, "the decider took too long, so the step runs."
+        R._usage(run, step.id, res)
+        first = res.summary.strip().lstrip("*# ").split(None, 1) if res.ok else []
+        word = first[0].strip(".,:;!*").upper() if first else ""
+        if word not in ("YES", "NO"):
+            return True, "the decider gave no clear answer, so the step runs."
+        return word == "YES", first[1].lstrip("*:,.- ").strip() if len(first) > 1 else word
 
     async def handoff(self, block: list[Step], state: RunState) -> dict:
         """A teammate does these steps on their computer (handoff.Hub)."""

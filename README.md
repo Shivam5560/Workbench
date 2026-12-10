@@ -49,6 +49,8 @@ Codex loads the same at every level. For Copilot only `lean` differs: no built-i
 
 Claude Code steps run with Claude Code's own system prompt, plus a short rule to read narrowly: search before reading, line ranges instead of whole files, a read-only `Explore` subagent on Haiku for surveys across files, in place of Claude Code's own, which can run on Opus (not on `lean`), and the Write tool for new files. A command may print 15,000 characters into the step (set `BASH_MAX_OUTPUT_LENGTH` to change it).
 
+`session: handoff` starts a new session that gets only the earlier same-agent step's `## Handoff` summary. That step is asked to write one just when a later step needs it. Use it when the next step runs on a different model: a prompt cache belongs to one model, so `continue` would make the new model read the whole history again.
+
 **Subagents.** A Claude Code step that starts background subagents (for example with a subagent-driven skill) waits for them: it ends only when none is still running and the agent's last turn is over. The station shows how many are running (`Working · 2:10 · 2 subagents`), and the feed says when each starts and ends. Background shells, such as a dev server, don't hold a step open. If the fix loop can't continue a step's earlier session, the step starts a new one with the check's output.
 
 ## Where a run works
@@ -105,6 +107,21 @@ When the check fails and it has tries left, the `on_fail` step runs again. It co
 ## Re-run from a step
 
 Open an ended run (done, failed or stopped), pick a station and press **Re-run from here**. You get a new run of the same pipeline, with the same start inputs, budget, title and branch. Steps before that station (before its whole group, if it runs at the same time as another) are carried: they count as done at no cost, and their sessions, outputs and input answers are copied. The new run uses the pipeline file as it is now, so to change a prompt, save the pipeline first. Files are not rolled back. A step before the chosen one that is new, or that didn't finish in the old run, refuses the re-run. The new run's header links to the run it came from.
+
+## Skip a station that isn't needed
+
+Two ways, on an agent or action step; in the editor, pick them under **Runs**.
+
+`when_ask:` is a yes/no question that a small agent (Haiku 5.5, high effort, for Claude Code) answers from the run's inputs and any `{{ step-id.output }}` in the question. It runs in an empty folder, so it can't touch the project, and costs a small call. If it gives no clear answer, the step runs.
+
+`when:` is a shell command run in the run's folder just before the step. Exit 0 runs the step; anything else skips it, with no agent session and no cost. A step takes `when` or `when_ask`, not both. The station shows **Skipped**, and `{{ step-id.output }}` of it reads `(step-id has no output)`. A gate that sends back to a skipped step gives its note to the steps after it, so send back to a step that always runs.
+
+```yaml
+- id: ux-design
+  type: agent
+  when: grep -qx 'ui: yes' notes/brief.md
+  prompt: Design the screens.
+```
 
 ## Step outputs in prompts
 
