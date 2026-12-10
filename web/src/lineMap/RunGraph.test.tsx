@@ -124,3 +124,27 @@ test("the graph takes the card's full width, and a long pipeline widens and scro
   expect(many.style.width).toBe("100%")
   expect(parseFloat(many.style.minWidth)).toBeGreaterThan(1800) // wider than most cards: it scrolls instead of squeezing
 })
+
+test("names are shown in full on the map, however long", () => {
+  const names = ["Implement", "Run tests", "Open MR", "Check the release notes against the spec"]
+  const { container: c } = render(<RunGraph stations={names.map((n, i) => st("s" + i, "agent", "done", { name: n }))} />)
+  expect([...c.querySelectorAll(".node .n")].map(t => t.textContent?.toLowerCase())).toEqual(names.map(n => n.toLowerCase()))
+  expect(c.textContent).not.toContain("…")
+})
+
+test("the map zooms in and out, and the percentage resets it", () => {
+  const { container: c, getByLabelText } = render(<RunGraph stations={[st("a", "agent", "done"), st("b", "agent", "wait")]} />)
+  const width = () => (c.querySelector("svg.rg") as SVGElement).style.width
+  expect(width()).toBe("100%")
+  fireEvent.click(getByLabelText("Zoom in"))
+  const zoomed = parseFloat(width())
+  expect(getByLabelText("Reset zoom").textContent).toBe("110%")
+  fireEvent.click(getByLabelText("Zoom out"))
+  fireEvent.click(getByLabelText("Zoom out"))
+  expect(parseFloat(width())).toBeLessThan(zoomed)
+  fireEvent.click(getByLabelText("Reset zoom"))
+  expect(width()).toBe("100%")
+  for (let i = 0; i < 6; i++) fireEvent.click(getByLabelText("Zoom out"))
+  expect(getByLabelText("Reset zoom").textContent).toBe("50%")
+  expect((getByLabelText("Zoom out") as HTMLButtonElement).disabled).toBe(true)
+})

@@ -1,14 +1,19 @@
 /* The run graph as a signal-box mimic panel (RunGraph.tsx).
    Track: dark when ahead, white paint once done (route set), amber marching while an agent works on the block ahead,
    blue while the run is held at your signal, red when a step failed. Plates carry the station's name and lamp. */
-.rg-scroll { overflow-x: auto; overflow-y: hidden; border-radius: var(--r-lg); background: var(--enamel); box-shadow: inset 0 0 0 1px var(--rule), inset 0 2px 14px rgba(0,0,0,.35); padding: 6px 4px 2px; margin-top: 10px; }
-svg.rg { height: auto; display: block; margin: 0 auto; overflow: visible; font-family: var(--font); }
+.rg-wrap { position: relative; }
+.rg-zoom { position: absolute; z-index: 2; right: 10px; bottom: 10px; display: flex; border-radius: var(--r-sm); background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--rule-2); box-shadow: var(--shadow-float); backdrop-filter: blur(6px); overflow: hidden; }
+.rg-zoom button { height: 28px; min-width: 30px; padding: 0 8px; border: 0; background: transparent; color: var(--ink-2); font: 600 15px/1 var(--mono); cursor: pointer; }
+.rg-zoom button.pct { min-width: 52px; font-size: 11.5px; border-left: 1px solid var(--rule); border-right: 1px solid var(--rule); }
+.rg-zoom button:hover:not(:disabled) { color: var(--ink); background: var(--accent-tint); }
+.rg-zoom button:disabled { opacity: .35; cursor: default; }
+.rg-scroll { display: grid; overflow: auto; border-radius: var(--r-lg); background: transparent; box-shadow: inset 0 0 0 1px var(--rule); padding: 6px 4px 2px; margin-top: 10px; cursor: grab; touch-action: pan-x pan-y; }
+.rg-scroll:active { cursor: grabbing; }
+svg.rg { height: auto; display: block; margin: auto; overflow: visible; font-family: var(--font); }
 
 /* stage sections: enamel panels with an engraved label and a done count */
 .band { pointer-events: none; }
-.band rect:first-child { fill: var(--enamel-2); stroke: var(--rule); stroke-width: 1.2; transition: stroke .3s var(--ease); }
-.band.run rect:first-child { stroke: color-mix(in srgb, var(--accent) 55%, transparent); }
-.band.ask rect:first-child { stroke: color-mix(in srgb, var(--human) 60%, transparent); }
+.band rect:first-child { fill: none; stroke: none; } /* stages are named by their label and progress rule, not boxed */
 .band .bl { font: 700 11px var(--display); letter-spacing: .18em; fill: var(--ink-3); }
 .band .bn { font: 600 11px var(--mono); fill: var(--ink-3); }
 .band.run .bl, .band.run .bn { fill: var(--accent-text); }
@@ -26,10 +31,10 @@ svg.rg { height: auto; display: block; margin: 0 auto; overflow: visible; font-f
 .origin rect { fill: var(--paint); }
 
 /* the send-back loop is a siding: dotted while idle, amber and running backwards while it is being worked */
-.rw { fill: none; stroke: var(--track); stroke-width: 4; stroke-dasharray: 2 7; stroke-linecap: round; transition: stroke .3s; }
-.rw.on { stroke: var(--loop); stroke-dasharray: 10 6; animation: rgflow .8s linear infinite reverse; }
-.rwl { font: 700 10.5px var(--display); letter-spacing: .16em; fill: var(--ink-3); }
-.rwl.on { fill: var(--loop); }
+.rw { fill: none; stroke: color-mix(in srgb, var(--sendback) 45%, var(--track)); stroke-width: 4; stroke-dasharray: 2 7; stroke-linecap: round; transition: stroke .3s; }
+.rw.on { stroke: var(--sendback); stroke-dasharray: 10 6; animation: rgflow .8s linear infinite reverse; }
+.rwl { font: 700 10.5px var(--display); letter-spacing: .16em; fill: color-mix(in srgb, var(--sendback) 70%, var(--ink-3)); }
+.rwl.on { fill: var(--sendback); }
 
 /* name plates */
 .node { cursor: pointer; outline: none; }
@@ -38,6 +43,7 @@ svg.rg { height: auto; display: block; margin: 0 auto; overflow: visible; font-f
 .node .s { font: 500 11px var(--mono); fill: var(--ink-3); pointer-events: none; }
 .node .lp { fill: var(--rule-2); transition: fill .3s; }
 .node.done .lp { fill: var(--done); }
+.node.done .c { stroke: color-mix(in srgb, var(--done) 60%, var(--rule-2)); }
 .node.done .n, .node.run .n, .node.ask .n { fill: var(--ink); }
 .node.run .c { stroke: var(--accent); stroke-width: 2.2; }
 .node.run .lp { fill: var(--accent); }

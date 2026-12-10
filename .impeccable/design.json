@@ -57,20 +57,21 @@
    },
    "done": {
     "role": "tertiary",
-    "displayName": "Ink Lamp",
-    "canonical": "#F4EFE6",
+    "displayName": "Violet Lamp",
+    "canonical": "#B9A3FF",
     "tonalRamp": [
-     "oklch(15% 0.15 85)",
-     "oklch(25% 0.15 85)",
-     "oklch(35% 0.15 85)",
-     "oklch(48% 0.15 85)",
-     "oklch(60% 0.15 85)",
-     "oklch(72% 0.15 85)",
-     "oklch(84% 0.15 85)",
-     "oklch(95% 0.15 85)"
+     "oklch(15% 0.12 295)",
+     "oklch(25% 0.12 295)",
+     "oklch(35% 0.12 295)",
+     "oklch(45% 0.12 295)",
+     "oklch(55% 0.12 295)",
+     "oklch(65% 0.12 295)",
+     "oklch(75% 0.12 295)",
+     "oklch(85% 0.12 295)",
+     "oklch(92% 0.12 295)"
     ],
     "meaning": "done (lamp); no green",
-    "light": "#1B1712"
+    "light": "#6A4FD0"
    },
    "paint": {
     "role": "neutral",
@@ -312,7 +313,7 @@
   "rules": [
    {
     "name": "The One Meaning Rule",
-    "body": "Gold = agent working, blue = waiting for you, red = failed, ink lamp / ink track = done. No green. No colour appears for decoration. Text on a tint uses the -text variant, never the raw signal colour.",
+    "body": "Gold = agent working, blue = waiting for you, red = failed, violet = done (lamp, plate edge, cleared track). No green. No colour appears for decoration. Text on a tint uses the -text variant, never the raw signal colour.",
     "section": "colors"
    },
    {

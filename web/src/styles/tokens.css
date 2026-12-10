@@ -1,7 +1,7 @@
 /* Obsidian & Champagne: the Departure Board as a station hall at night. Dark is warm obsidian black with one
    champagne gold; Light is warm parchment with ink. Titles are set in a serif, labels in Inter Tight caps, numbers in mono.
    Exactly two themes, chosen in the app (shell/theme.ts sets [data-theme]).
-   Meanings: gold = an agent is working, blue = waiting for you, red = failed, ink lamp / ink track = done. No green anywhere.
+   Meanings: gold = an agent is working, blue = waiting for you, red = failed, violet = done (lamp, plate edge and the cleared track), rose = a send-back loop. No green anywhere.
    Older token names stay as aliases below so every screen follows. */
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
@@ -20,9 +20,9 @@
   --accent-fill: linear-gradient(180deg, #E9CB8C, #C89B4E); --on-primary: #1A1408;
   --human: #8FB2FF; --human-text: #C3D5FF; --human-tint: rgba(143,178,255,.10); --human-dim: #2C3A5C; --on-human: #0B1226;
   --danger: #F06A5F; --danger-text: #FFA79F; --danger-tint: rgba(240,106,95,.11);
-  --done: #F4EFE6; --paint: #F4EFE6; --track: #3A342C; --enamel: #110F0D; --enamel-2: #171410; --plate: #0E0C0A;
-  --loop: #E2B260;
-  --proj-1: #E2B260; --proj-2: #8FB2FF; --proj-3: #E8875A; --proj-4: #C9A2F0;
+  --done: #B9A3FF; --paint: #9F86F0; --track: #3A342C; --enamel: #110F0D; --enamel-2: #171410; --plate: #0E0C0A;
+  --loop: #E2B260; --sendback: #F08DB4;
+  --proj-1: #E2B260; --proj-2: #8FB2FF; --proj-3: #E8875A; --proj-4: #B8C0CC;
   --diff-add: #A9C4FF; --diff-add-bg: rgba(143,178,255,.09); --diff-del: #FFA79F; --diff-del-bg: rgba(240,106,95,.09);
   --yaml-key: #D7B8F2; --yaml-value: #F0CC8A; --yaml-type: #A9C4FF;
   --glow: radial-gradient(70% 45% at 85% -10%, rgba(212,175,106,.10), transparent 60%);
@@ -46,9 +46,9 @@
   --accent-fill: linear-gradient(180deg, #2A241C, #1B1712); --on-primary: #F4E3C0;
   --human: #3B63D6; --human-text: #2A4CAE; --human-tint: rgba(59,99,214,.07); --human-dim: #CCD8F6; --on-human: #FFFFFF;
   --danger: #C8392F; --danger-text: #A12A21; --danger-tint: rgba(200,57,47,.08);
-  --done: #1B1712; --paint: #1B1712; --track: #D9CFBF; --enamel: #FBF8F2; --enamel-2: #F4EEE4; --plate: #FFFFFF;
-  --loop: #9C6F1E;
-  --proj-1: #B8862E; --proj-2: #3B63D6; --proj-3: #C9642E; --proj-4: #8A4FC7;
+  --done: #6A4FD0; --paint: #7C62DB; --track: #D9CFBF; --enamel: #FBF8F2; --enamel-2: #F4EEE4; --plate: #FFFFFF;
+  --loop: #9C6F1E; --sendback: #B83F74;
+  --proj-1: #B8862E; --proj-2: #3B63D6; --proj-3: #C9642E; --proj-4: #5E6673;
   --diff-add: #1F47B8; --diff-add-bg: rgba(59,99,214,.08); --diff-del: #A12A21; --diff-del-bg: rgba(200,57,47,.07);
   --yaml-key: #7A3FB0; --yaml-value: #8A5A00; --yaml-type: #2A4CAE;
   --glow: radial-gradient(70% 45% at 85% -10%, rgba(180,140,70,.10), transparent 60%);

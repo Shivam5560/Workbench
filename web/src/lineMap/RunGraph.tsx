@@ -5,7 +5,7 @@
 //   amber while an agent works on the block ahead, blue while the run is held at your signal;
 // - your tasks (gates and inputs) stand behind a signal with the person mark; a train marks every live block;
 // - topology or time-scaled x, and a Duration or Cost overlay.
-import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react"
 import { layout, stages, timeXs, type StationIn } from "./layout"
 import "./runGraph.css"
 
@@ -56,7 +56,8 @@ const human = (s: StationIn) => s.type === "gate" || s.type === "input"
 const BAND_GAP = 12 // drawing units of clear space between stage bands
 const PX_PER_UNIT = 1.08 // screen px per drawing unit: the text size the run graph is drawn for
 const MIN_GAP = 112 // drawing units between stages before the graph widens: room for a name plate
-const PLATE_MAX = 200, CHAR_W = 6.8 // name plates: widest plate, and drawing units per capital letter
+const ZOOM_MIN = 0.5, ZOOM_MAX = 2, ZOOM_STEP = 0.1
+const PLATE_MAX = 320, CHAR_W = 6.8 // name plates: widest plate, and drawing units per capital letter
 const fmtT = (secs: number) => { const s = Math.max(0, Math.round(secs)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` }
 
 function meta(s: StationIn, overlay: Overlay): string {
@@ -100,6 +101,7 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
   const box = useRef<HTMLDivElement>(null)
   const seen = useRef<Map<string, string> | null>(null), since = useRef(new Map<string, number>())
   const [cardPx, setCardPx] = useState(0)
+  const [zoom, setZoom] = useState(1) // 1 = the map at its normal size; the card scrolls when it is wider
   useLayoutEffect(() => {
     const el = box.current
     if (!el || typeof ResizeObserver === "undefined") return
@@ -107,9 +109,48 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+  // Zoom works like a map: the box keeps its size, the drawing scales inside it around the box's centre.
+  const centre = useRef<[number, number] | null>(null)
+  const zoomBy = (d: number) => setZoom(z => {
+    const el = box.current
+    if (el) centre.current = [(el.scrollLeft + el.clientWidth / 2) / el.scrollWidth, (el.scrollTop + el.clientHeight / 2) / el.scrollHeight]
+    return d === 0 ? 1 : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, +(z + d).toFixed(2)))
+  })
+  useLayoutEffect(() => {
+    const el = box.current, c = centre.current
+    if (!el || !c) return
+    el.scrollLeft = c[0] * el.scrollWidth - el.clientWidth / 2
+    el.scrollTop = c[1] * el.scrollHeight - el.clientHeight / 2
+    centre.current = null
+  }, [zoom])
+  useEffect(() => { // pinch on a trackpad (or Ctrl + wheel) zooms; a plain wheel scrolls as usual
+    const el = box.current
+    if (!el) return
+    const wheel = (e: WheelEvent) => { if (!e.ctrlKey) return; e.preventDefault(); zoomBy(e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP) }
+    el.addEventListener("wheel", wheel, { passive: false })
+    return () => el.removeEventListener("wheel", wheel)
+  }, [])
+  // drag the drawing to move around it; a drag is not a click on the station under the pointer
+  const drag = useRef<{ x: number, y: number, l: number, t: number, moved: boolean } | null>(null)
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    const el = e.currentTarget
+    drag.current = { x: e.clientX, y: e.clientY, l: el.scrollLeft, t: el.scrollTop, moved: false }
+  }
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current
+    if (!d) return
+    const dx = e.clientX - d.x, dy = e.clientY - d.y
+    if (!d.moved && Math.hypot(dx, dy) < 4) return
+    d.moved = true
+    e.currentTarget.scrollLeft = d.l - dx
+    e.currentTarget.scrollTop = d.t - dy
+  }
+  const up = () => { setTimeout(() => { drag.current = null }) }
+  const swallow = (e: MouseEvent<HTMLDivElement>) => { if (drag.current?.moved) e.stopPropagation() }
   // Each gap holds the widest full name plate, so names are not cut short; a long pipeline scrolls instead.
   const fullPlate = (s: StationIn) => Math.max(64, Math.min(PLATE_MAX, 31 + s.name.length * CHAR_W))
-  const gap = Math.max(MIN_GAP, ...stations.map(fullPlate).map(w => w + 12))
+  const gap = Math.max(MIN_GAP, ...stations.map(fullPlate).map(w => w + 36))
   const minW = 90 + (stages(stations).length - 1) * gap
   const W = Math.max(minW, cardPx ? Math.round(cardPx / PX_PER_UNIT) : 1000) // 1000 until the card is measured
   const xs = mode === "time" ? timeXs(stations, W, gap) : undefined
@@ -118,6 +159,8 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
   const st = stages(stations)
   const bs = bands(st, g => pos[g[0].id].x, W)
   const h = H + (bs.length ? BAND_H : 0)
+  const baseW = Math.max(cardPx, minW * PX_PER_UNIT) // the drawing's width at 100%
+  const boxH = Math.round(baseW * h / W) + 10 // the box keeps this height whatever the zoom (padding included)
   const key = (id: string) => (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect?.(id) }
   }
@@ -128,8 +171,9 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
   const roomAt = (x: number) => { const i = sx.indexOf(x), l = i > 0 ? x - sx[i - 1] : Infinity, r = i < sx.length - 1 ? sx[i + 1] - x : Infinity
     return Math.min(l, r) === Infinity ? W : Math.min(l, r) }
   const plate = (s: StationIn) => {
-    const w = Math.min(Math.max(64, roomAt(pos[s.id].x) - 8), fullPlate(s)) // only time mode squeezes a plate: a short stretch of time is a short gap
-    const room = Math.floor((w - 31) / CHAR_W)
+    // every name is shown in full; only time mode squeezes a plate, as a short stretch of time is a short gap
+    const w = mode === "time" ? Math.min(Math.max(64, roomAt(pos[s.id].x) - 8), fullPlate(s)) : fullPlate(s)
+    const room = Math.floor((w - 31) / CHAR_W + 1e-6) // 9 letters must fit a plate made for 9
     return { w, name: s.name.length > room ? s.name.slice(0, Math.max(1, room - 1)) + "…" : s.name }
   }
   // A station whose state just changed gets "now" for a second: the stamp and the track draw-in play only on a live change, never on load.
@@ -139,8 +183,15 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
   const fresh = (id: string) => t - (since.current.get(id) ?? -Infinity) < 1000
   const trains = stations.filter(s => s.state === "run" || s.state === "ask")
   return (
-    <div className="rg-scroll" ref={box}>
-    <svg className="rg" viewBox={`0 0 ${W} ${h}`} style={{ width: "100%", minWidth: Math.round(minW * PX_PER_UNIT * 0.85) }} /* narrow cards shrink text to 85% before scrolling */ role="group" data-mode={mode}
+    <div className="rg-wrap">
+    <div className="rg-zoom" role="group" aria-label="Zoom the map">
+      <button type="button" onClick={() => zoomBy(-ZOOM_STEP)} disabled={zoom <= ZOOM_MIN} aria-label="Zoom out" title="Zoom out">−</button>
+      <button type="button" className="pct" onClick={() => zoomBy(0)} aria-label="Reset zoom" title="Back to 100%">{Math.round(zoom * 100)}%</button>
+      <button type="button" onClick={() => zoomBy(ZOOM_STEP)} disabled={zoom >= ZOOM_MAX} aria-label="Zoom in" title="Zoom in">+</button>
+    </div>
+    <div className="rg-scroll" ref={box} style={cardPx ? { height: boxH } : undefined}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} onClickCapture={swallow}>
+    <svg className="rg" viewBox={`0 0 ${W} ${h}`} style={cardPx || zoom !== 1 ? { width: Math.round(baseW * zoom) } : { width: "100%", minWidth: Math.round(minW * PX_PER_UNIT) }} /* text keeps its size: a narrow card scrolls sideways */ role="group" data-mode={mode}
       aria-label="Stations of the pipeline and where the run is now">
       {bs.map(b => (
         <g key={b.label + b.x} className={"band" + (b.active ? " " + b.active : "")} data-stage={b.label}>
@@ -203,6 +254,7 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
           </g>) })}
       </g>
     </svg>
+    </div>
     </div>
   )
 }

@@ -19,7 +19,7 @@ colors:
   on-human: "#0B1226"
   danger: "#F06A5F"
   danger-text: "#FFA79F"
-  done: "#F4EFE6"
+  done: "#B9A3FF"
   paint: "#F4EFE6"
   track: "#3A342C"
   enamel: "#110F0D"
@@ -33,7 +33,7 @@ colors:
   light-accent-text: "#7E5913"
   light-human: "#3B63D6"
   light-danger: "#C8392F"
-  light-done: "#1B1712"
+  light-done: "#6A4FD0"
   light-paint: "#1B1712"
   light-track: "#D9CFBF"
   light-enamel: "#FBF8F2"
@@ -138,7 +138,7 @@ A warm obsidian ground carrying one gold, one blue and one red that mean state, 
 
 ### Tertiary
 - **Danger Red** (danger): a step failed. Failed plate, track, lamp, timeline dot.
-- **Ink Lamp** (done) with **Ivory Paint** (paint): done. Track turns to paint (ivory in dark, ink in light) once a block is cleared; the plate lamp turns ink. There is no green.
+- **Violet Lamp** (done, #B9A3FF dark / #6A4FD0 light) with **Ivory Paint** (paint): done. A cleared block's track, the plate edge, the lamp and stage progress all turn violet (track #9F86F0 dark / #7C62DB light). There is no green.
 
 ### Neutral
 - **Board Ground / Chrome / Panel / Sunk**: page, sidebar housing, panels, recessed wells (chips, segmented controls, status chip).
@@ -148,7 +148,7 @@ A warm obsidian ground carrying one gold, one blue and one red that mean state, 
 - Light theme swaps every neutral and darkens each signal colour for contrast (see `light-*` tokens); meanings do not change.
 
 ### Named Rules
-**The One Meaning Rule.** Gold = agent working, blue = waiting for you, red = failed, ink lamp / ink track = done. No green. No colour appears for decoration. Text on a tint uses the `-text` variant, never the raw signal colour.
+**The One Meaning Rule.** Gold = agent working, blue = waiting for you, red = failed, violet = done (lamp, plate edge, cleared track). No green. No colour appears for decoration. Text on a tint uses the `-text` variant, never the raw signal colour.
 
 **The Project Bullet Rule.** A project's own colour (proj-1..4) marks only its bullet. Tracks and progress always use the state colours.
 
@@ -206,7 +206,7 @@ A sunk 36px chip with 3px corners: a lamp, a flap word ("YOUR TURN", "RUNNING"),
 One cell per character, 0.74em by 1.34em, 2px corners, top half lighter than the bottom with a black split line, inset highlight and a 1px black outline. Cells are warm black in **both** themes, as on a real board. Letters are JetBrains Mono 600. Letter tones: gold, blue, red, ivory (done), dim. Screen readers read the plain text; cells are decoration.
 
 ### Mimic panel (signature: the run map)
-- **Stage sections:** enamel-2 panels with an engraved caps label at the bottom left and a done count in mono at the right, over a thin progress rule that fills with ink. The section edge takes gold while an agent works in it, blue while it waits for you.
+- **Stage sections:** enamel-2 panels with an engraved caps label at the bottom left and a done count in mono at the right, over a thin progress rule that fills violet. The section edge takes gold while an agent works in it, blue while it waits for you.
 - **Name plates:** plate fill, rule-2 edge, caps name, a lamp at the left, a mono sub-line (time, "Your turn", type). Running: gold edge and lamp. Your turn: blue edge, blue-tinted fill, blinking lamp. Failed: red edge, red tint, red text. Done: ink lamp.
 - **Track:** dark ahead; paint (ivory or ink) once done; gold marching dashes on the block an agent works; blue marching dashes at your signal; red when failed.
 - **Signals and person mark:** a step that needs you (gate, input) stands behind a signal post with a head and an aspect lamp, and a person mark above the plate. The aspect blinks blue at your turn and goes ink when done.

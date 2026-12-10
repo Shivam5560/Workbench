@@ -7,5 +7,5 @@
   font: 600 .92em/1 var(--mono); text-transform: uppercase; box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 1px #000; }
 .flap i.turn { animation: flapturn .28s cubic-bezier(.3,.6,.4,1) both; }
 @keyframes flapturn { 50% { transform: rotateX(86deg); filter: brightness(.45); } }
-.flap.amber i { color: #F0CC8A; } .flap.blue i { color: #A9C4FF; } .flap.red i { color: #FF8A80; } .flap.green i { color: #F4EFE6; } .flap.dim i { color: #958D81; }
+.flap.amber i { color: #F0CC8A; } .flap.blue i { color: #A9C4FF; } .flap.red i { color: #FF8A80; } .flap.green i { color: #C9B8FF; } /* done */ .flap.dim i { color: #958D81; }
 @media (prefers-reduced-motion: reduce) { .flap i.turn { animation: none; } }
