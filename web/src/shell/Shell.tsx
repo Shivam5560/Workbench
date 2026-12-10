@@ -104,10 +104,12 @@ export function Shell({ lines, current, onNavigate, foot, limits, children, forY
       <div className={"app" + (rail ? " rail" : "")}>
         <aside className="side">
           <div className="brand">
-            <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
-              <path d="M3 20 H10 L18 10 H27" fill="none" stroke="var(--line)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M3 10 H10" fill="none" stroke="var(--line-orange)" strokeWidth="5" strokeLinecap="round" />
-              <circle cx="14" cy="15" r="5.2" fill="var(--panel)" stroke="var(--ink)" strokeWidth="2.6" />
+            <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">{/* the logo: one split-flap cell turned to W (public/favicon.svg is the same mark) */}
+              <rect x="1" y="1" width="30" height="30" rx="4" fill="#0B0C0D" />
+              <rect x="2.5" y="2.5" width="27" height="13" rx="2.5" fill="#26292d" /><rect x="2.5" y="16.5" width="27" height="13" rx="2.5" fill="#1b1d20" />
+              <path d="M6.6 8.4 L11 23.6 L16 12.6 L21 23.6 L25.4 8.4" fill="none" stroke="#F4EFE6" strokeWidth="3.3" />
+              <rect x="1" y="15.4" width="30" height="1.2" fill="#000" />
+              <rect x="1" y="14.6" width="2.2" height="2.8" rx=".6" fill="#55595e" /><rect x="28.8" y="14.6" width="2.2" height="2.8" rx=".6" fill="#55595e" />
             </svg>
             <div><b>Workbench</b><small>Local · this machine</small></div>
           </div>

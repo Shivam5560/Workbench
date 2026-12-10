@@ -56,7 +56,7 @@ const human = (s: StationIn) => s.type === "gate" || s.type === "input"
 const BAND_GAP = 12 // drawing units of clear space between stage bands
 const PX_PER_UNIT = 1.08 // screen px per drawing unit: the text size the run graph is drawn for
 const MIN_GAP = 112 // drawing units between stages before the graph widens: room for a name plate
-const PLATE_MAX = 190, CHAR_W = 6.1 // name plates: widest plate, and drawing units per capital letter
+const PLATE_MAX = 200, CHAR_W = 6.8 // name plates: widest plate, and drawing units per capital letter
 const fmtT = (secs: number) => { const s = Math.max(0, Math.round(secs)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` }
 
 function meta(s: StationIn, overlay: Overlay): string {

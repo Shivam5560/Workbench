@@ -1,53 +1,58 @@
-/* Departure Board: a signal box. Dark is the board itself (matte flap black on brushed steel, white paint);
-   Light is a white enamel panel with black paint. Exactly two themes, chosen in the app (shell/theme.ts sets [data-theme]).
-   Meanings: amber = an agent is working (and the primary action), blue = waiting for you, red = failed,
-   white paint / green lamp = done. Older token names stay as aliases below so every screen follows. */
+/* Obsidian & Champagne: the Departure Board as a station hall at night. Dark is warm obsidian black with one
+   champagne gold; Light is warm parchment with ink. Titles are set in a serif, labels in Inter Tight caps, numbers in mono.
+   Exactly two themes, chosen in the app (shell/theme.ts sets [data-theme]).
+   Meanings: gold = an agent is working, blue = waiting for you, red = failed, ink lamp / ink track = done. No green anywhere.
+   Older token names stay as aliases below so every screen follows. */
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
 @import "@fontsource/jetbrains-mono/600.css";
-@import "@fontsource/saira-semi-condensed/400.css";
-@import "@fontsource/saira-semi-condensed/500.css";
-@import "@fontsource/saira-semi-condensed/600.css";
-@import "@fontsource/saira-semi-condensed/700.css";
-@import "@fontsource/saira-condensed/600.css";
-@import "@fontsource/saira-condensed/700.css";
+@import "@fontsource/inter-tight/400.css";
+@import "@fontsource/inter-tight/500.css";
+@import "@fontsource/inter-tight/600.css";
+@import "@fontsource/inter-tight/700.css";
+@import "@fontsource/instrument-serif/400.css";
 
 :root {
-  --ground: #131517; --chrome: #0B0C0D; --panel: #1A1D20; --sunk: #0E0F10;
-  --ink: #F2F1EC; --ink-2: #B9BFC4; --ink-3: #8A9197;
-  --rule: #272B2F; --rule-2: #383E43;
-  --accent: #FFB21A; --accent-text: #FFC95C; --accent-tint: rgba(255,178,26,.12); --on-accent: #121212;
-  --human: #5AA9FF; --human-text: #A8D0FF; --human-tint: rgba(90,169,255,.13); --human-dim: #24496F; --on-human: #05172B;
-  --danger: #FF4A3D; --danger-text: #FF9C94; --danger-tint: rgba(255,74,61,.12);
-  --done: #5FD27A; --paint: #F2F1EC; --track: #39434A; --enamel: #161C20; --enamel-2: #1C2429; --plate: #0E1316;
-  --loop: #FFB21A;
-  --proj-1: #FFB21A; --proj-2: #22D3EE; --proj-3: #FF7A45; --proj-4: #C084FC;
-  --diff-add: #8EE6A0; --diff-add-bg: rgba(95,210,122,.09); --diff-del: #FF9C94; --diff-del-bg: rgba(255,74,61,.09);
-  --yaml-key: #C4B5FD; --yaml-value: #5EEAD4; --yaml-type: #FCD34D;
-  --shadow-float: 0 16px 38px -10px rgba(0,0,0,.75), 0 2px 6px rgba(0,0,0,.5);
-  --bevel: inset 0 1px 0 rgba(255,255,255,.05);
+  --ground: #0B0A09; --chrome: #0E0D0B; --panel: #141210; --sunk: #0F0D0B;
+  --ink: #F4EFE6; --ink-2: #C3BCB0; --ink-3: #958D81;
+  --rule: #25211C; --rule-2: #3A342C;
+  --accent: #E2B260; --accent-text: #F0CC8A; --accent-tint: rgba(226,178,96,.12); --on-accent: #1A1408;
+  --accent-fill: linear-gradient(180deg, #E9CB8C, #C89B4E); --on-primary: #1A1408;
+  --human: #8FB2FF; --human-text: #C3D5FF; --human-tint: rgba(143,178,255,.10); --human-dim: #2C3A5C; --on-human: #0B1226;
+  --danger: #F06A5F; --danger-text: #FFA79F; --danger-tint: rgba(240,106,95,.11);
+  --done: #F4EFE6; --paint: #F4EFE6; --track: #3A342C; --enamel: #110F0D; --enamel-2: #171410; --plate: #0E0C0A;
+  --loop: #E2B260;
+  --proj-1: #E2B260; --proj-2: #8FB2FF; --proj-3: #E8875A; --proj-4: #C9A2F0;
+  --diff-add: #A9C4FF; --diff-add-bg: rgba(143,178,255,.09); --diff-del: #FFA79F; --diff-del-bg: rgba(240,106,95,.09);
+  --yaml-key: #D7B8F2; --yaml-value: #F0CC8A; --yaml-type: #A9C4FF;
+  --glow: radial-gradient(70% 45% at 85% -10%, rgba(212,175,106,.10), transparent 60%);
+  --shadow-float: 0 18px 40px -12px rgba(0,0,0,.8), 0 2px 6px rgba(0,0,0,.5);
+  --bevel: inset 0 1px 0 rgba(255,240,210,.04);
   color-scheme: dark;
 
-  --font: "Saira Semi Condensed", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --display: "Saira Condensed", "Saira Semi Condensed", system-ui, sans-serif;
+  --font: "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --display: "Inter Tight", -apple-system, system-ui, sans-serif;
+  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
   --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
   --ease: cubic-bezier(.16,1,.3,1);
-  --r-xs: 2px; --r-sm: 3px; --r-md: 4px; --r-lg: 6px; --r-xl: 6px; --r-pill: 3px;
+  --r-xs: 3px; --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-xl: 14px; --r-pill: 999px;
   --s-xxs: 4px; --s-xs: 8px; --s-sm: 10px; --s-md: 14px; --s-lg: 18px; --s-xl: 22px;
 }
 :root[data-theme="light"] {
-  --ground: #E7E8E4; --chrome: #F6F6F3; --panel: #FFFFFF; --sunk: #F0F0EC;
-  --ink: #111315; --ink-2: #44494E; --ink-3: #5F656A;
-  --rule: #DCDDD8; --rule-2: #C3C5C0;
-  --accent: #F2A200; --accent-text: #8A5300; --accent-tint: rgba(242,162,0,.13); --on-accent: #111111;
-  --human: #1F6FD1; --human-text: #17569F; --human-tint: rgba(31,111,209,.09); --human-dim: #C6DBF6; --on-human: #FFFFFF;
-  --danger: #C8231A; --danger-text: #A61C14; --danger-tint: rgba(200,35,26,.08);
-  --done: #1E8A43; --paint: #111315; --track: #C9CCC7; --enamel: #F7F7F4; --enamel-2: #EFF0EC; --plate: #FFFFFF;
-  --loop: #C77F00;
-  --proj-1: #D98F00; --proj-2: #0891B2; --proj-3: #E4572E; --proj-4: #9333EA;
-  --diff-add: #166534; --diff-add-bg: rgba(22,163,74,.09); --diff-del: #B91C1C; --diff-del-bg: rgba(220,38,38,.07);
-  --yaml-key: #7A3FB0; --yaml-value: #0B7A6C; --yaml-type: #9A5B00;
-  --shadow-float: 0 12px 30px -8px rgba(17,17,17,.22), 0 2px 6px rgba(17,17,17,.08);
+  --ground: #F7F3EC; --chrome: #F2ECE2; --panel: #FFFDF9; --sunk: #F1EBE0;
+  --ink: #1B1712; --ink-2: #4A4339; --ink-3: #6F675A;
+  --rule: #E8E0D3; --rule-2: #D6CBBA;
+  --accent: #B8862E; --accent-text: #7E5913; --accent-tint: rgba(184,134,46,.12); --on-accent: #FFFFFF;
+  --accent-fill: linear-gradient(180deg, #2A241C, #1B1712); --on-primary: #F4E3C0;
+  --human: #3B63D6; --human-text: #2A4CAE; --human-tint: rgba(59,99,214,.07); --human-dim: #CCD8F6; --on-human: #FFFFFF;
+  --danger: #C8392F; --danger-text: #A12A21; --danger-tint: rgba(200,57,47,.08);
+  --done: #1B1712; --paint: #1B1712; --track: #D9CFBF; --enamel: #FBF8F2; --enamel-2: #F4EEE4; --plate: #FFFFFF;
+  --loop: #9C6F1E;
+  --proj-1: #B8862E; --proj-2: #3B63D6; --proj-3: #C9642E; --proj-4: #8A4FC7;
+  --diff-add: #1F47B8; --diff-add-bg: rgba(59,99,214,.08); --diff-del: #A12A21; --diff-del-bg: rgba(200,57,47,.07);
+  --yaml-key: #7A3FB0; --yaml-value: #8A5A00; --yaml-type: #2A4CAE;
+  --glow: radial-gradient(70% 45% at 85% -10%, rgba(180,140,70,.10), transparent 60%);
+  --shadow-float: 0 14px 32px -10px rgba(60,40,10,.22), 0 2px 6px rgba(60,40,10,.08);
   --bevel: inset 0 1px 0 rgba(255,255,255,.8);
   color-scheme: light;
 }
@@ -70,7 +75,7 @@
 * { scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
 html, body { margin: 0; height: 100%; }
 body {
-  background: var(--ground); color: var(--ink);
+  background: var(--glow) fixed, var(--ground); color: var(--ink);
   font: 400 14px/1.45 var(--font); font-feature-settings: "tnum";
   -webkit-font-smoothing: antialiased;
 }
@@ -79,8 +84,8 @@ body, .panel, .side, .nav, .gbtn, .status { transition: background-color .25s va
 button, textarea, input, select { font: inherit; color: inherit; }
 textarea, input { caret-color: var(--accent); }
 code, pre { font-family: var(--mono); }
-/* Board lettering: headings are painted in condensed caps. */
-h1, h2, h3 { font-family: var(--display); font-weight: 700; text-transform: uppercase; letter-spacing: .02em; }
+/* Titles are set in the serif; small panel headings override this with Inter Tight caps. */
+h1, h2, h3 { font-family: var(--serif); font-weight: 400; letter-spacing: -.005em; }
 button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .num { font-variant-numeric: tabular-nums; }
 [hidden] { display: none !important; }

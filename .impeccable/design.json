@@ -1,170 +1,170 @@
 {
  "schemaVersion": 2,
- "generatedAt": "2026-12-10T17:56:52.929505+00:00",
+ "generatedAt": "2026-12-11T00:00:00+00:00",
  "title": "Design System: Workbench",
  "extensions": {
   "colorMeta": {
    "accent": {
     "role": "primary",
-    "displayName": "Signal Amber",
-    "canonical": "#FFB21A",
+    "displayName": "Champagne Gold",
+    "canonical": "#E2B260",
     "tonalRamp": [
-     "oklch(15% 0.16 75)",
-     "oklch(25% 0.16 75)",
-     "oklch(35% 0.16 75)",
-     "oklch(48% 0.16 75)",
-     "oklch(60% 0.16 75)",
-     "oklch(72% 0.16 75)",
-     "oklch(84% 0.16 75)",
-     "oklch(95% 0.16 75)"
+     "oklch(15% 0.16 80)",
+     "oklch(25% 0.16 80)",
+     "oklch(35% 0.16 80)",
+     "oklch(48% 0.16 80)",
+     "oklch(60% 0.16 80)",
+     "oklch(72% 0.16 80)",
+     "oklch(84% 0.16 80)",
+     "oklch(95% 0.16 80)"
     ],
-    "meaning": "agent working; primary action",
-    "light": "#F2A200"
+    "meaning": "agent working; focus ring, live train",
+    "light": "#B8862E"
    },
    "human": {
     "role": "secondary",
     "displayName": "Calling-On Blue",
-    "canonical": "#5AA9FF",
+    "canonical": "#8FB2FF",
     "tonalRamp": [
-     "oklch(15% 0.15 255)",
-     "oklch(25% 0.15 255)",
-     "oklch(35% 0.15 255)",
-     "oklch(48% 0.15 255)",
-     "oklch(60% 0.15 255)",
-     "oklch(72% 0.15 255)",
-     "oklch(84% 0.15 255)",
-     "oklch(95% 0.15 255)"
+     "oklch(15% 0.15 265)",
+     "oklch(25% 0.15 265)",
+     "oklch(35% 0.15 265)",
+     "oklch(48% 0.15 265)",
+     "oklch(60% 0.15 265)",
+     "oklch(72% 0.15 265)",
+     "oklch(84% 0.15 265)",
+     "oklch(95% 0.15 265)"
     ],
     "meaning": "waiting for you",
-    "light": "#1F6FD1"
+    "light": "#3B63D6"
    },
    "danger": {
     "role": "tertiary",
     "displayName": "Danger Red",
-    "canonical": "#FF4A3D",
+    "canonical": "#F06A5F",
     "tonalRamp": [
-     "oklch(15% 0.2 29)",
-     "oklch(25% 0.2 29)",
-     "oklch(35% 0.2 29)",
-     "oklch(48% 0.2 29)",
-     "oklch(60% 0.2 29)",
-     "oklch(72% 0.2 29)",
-     "oklch(84% 0.2 29)",
-     "oklch(95% 0.2 29)"
+     "oklch(15% 0.2 27)",
+     "oklch(25% 0.2 27)",
+     "oklch(35% 0.2 27)",
+     "oklch(48% 0.2 27)",
+     "oklch(60% 0.2 27)",
+     "oklch(72% 0.2 27)",
+     "oklch(84% 0.2 27)",
+     "oklch(95% 0.2 27)"
     ],
     "meaning": "failed",
-    "light": "#C8231A"
+    "light": "#C8392F"
    },
    "done": {
     "role": "tertiary",
-    "displayName": "Lamp Green",
-    "canonical": "#5FD27A",
+    "displayName": "Ink Lamp",
+    "canonical": "#F4EFE6",
     "tonalRamp": [
-     "oklch(15% 0.15 148)",
-     "oklch(25% 0.15 148)",
-     "oklch(35% 0.15 148)",
-     "oklch(48% 0.15 148)",
-     "oklch(60% 0.15 148)",
-     "oklch(72% 0.15 148)",
-     "oklch(84% 0.15 148)",
-     "oklch(95% 0.15 148)"
+     "oklch(15% 0.15 85)",
+     "oklch(25% 0.15 85)",
+     "oklch(35% 0.15 85)",
+     "oklch(48% 0.15 85)",
+     "oklch(60% 0.15 85)",
+     "oklch(72% 0.15 85)",
+     "oklch(84% 0.15 85)",
+     "oklch(95% 0.15 85)"
     ],
-    "meaning": "done (lamp)",
-    "light": "#1E8A43"
+    "meaning": "done (lamp); no green",
+    "light": "#1B1712"
    },
    "paint": {
     "role": "neutral",
-    "displayName": "White Paint",
-    "canonical": "#F2F1EC",
+    "displayName": "Ivory Paint",
+    "canonical": "#F4EFE6",
     "tonalRamp": [
-     "oklch(15% 0.005 100)",
-     "oklch(25% 0.005 100)",
-     "oklch(35% 0.005 100)",
-     "oklch(48% 0.005 100)",
-     "oklch(60% 0.005 100)",
-     "oklch(72% 0.005 100)",
-     "oklch(84% 0.005 100)",
-     "oklch(95% 0.005 100)"
+     "oklch(15% 0.005 85)",
+     "oklch(25% 0.005 85)",
+     "oklch(35% 0.005 85)",
+     "oklch(48% 0.005 85)",
+     "oklch(60% 0.005 85)",
+     "oklch(72% 0.005 85)",
+     "oklch(84% 0.005 85)",
+     "oklch(95% 0.005 85)"
     ],
-    "meaning": "done (track); black paint #111315 in light"
+    "meaning": "done (track); ink #1B1712 in light"
    },
    "track": {
     "role": "neutral",
     "displayName": "Unlit Track",
-    "canonical": "#39434A",
+    "canonical": "#3A342C",
     "tonalRamp": [
-     "oklch(15% 0.015 230)",
-     "oklch(25% 0.015 230)",
-     "oklch(35% 0.015 230)",
-     "oklch(48% 0.015 230)",
-     "oklch(60% 0.015 230)",
-     "oklch(72% 0.015 230)",
-     "oklch(84% 0.015 230)",
-     "oklch(95% 0.015 230)"
+     "oklch(15% 0.015 80)",
+     "oklch(25% 0.015 80)",
+     "oklch(35% 0.015 80)",
+     "oklch(48% 0.015 80)",
+     "oklch(60% 0.015 80)",
+     "oklch(72% 0.015 80)",
+     "oklch(84% 0.015 80)",
+     "oklch(95% 0.015 80)"
     ],
-    "light": "#C9CCC7"
+    "light": "#D9CFBF"
    },
    "enamel": {
     "role": "neutral",
     "displayName": "Panel Enamel",
-    "canonical": "#161C20",
+    "canonical": "#110F0D",
     "tonalRamp": [
-     "oklch(15% 0.012 230)",
-     "oklch(25% 0.012 230)",
-     "oklch(35% 0.012 230)",
-     "oklch(48% 0.012 230)",
-     "oklch(60% 0.012 230)",
-     "oklch(72% 0.012 230)",
-     "oklch(84% 0.012 230)",
-     "oklch(95% 0.012 230)"
+     "oklch(15% 0.012 70)",
+     "oklch(25% 0.012 70)",
+     "oklch(35% 0.012 70)",
+     "oklch(48% 0.012 70)",
+     "oklch(60% 0.012 70)",
+     "oklch(72% 0.012 70)",
+     "oklch(84% 0.012 70)",
+     "oklch(95% 0.012 70)"
     ],
-    "light": "#F7F7F4"
+    "light": "#FBF8F2"
    },
    "ground": {
     "role": "neutral",
-    "displayName": "Board Steel",
-    "canonical": "#131517",
+    "displayName": "Obsidian Ground",
+    "canonical": "#0B0A09",
     "tonalRamp": [
-     "oklch(15% 0.005 250)",
-     "oklch(25% 0.005 250)",
-     "oklch(35% 0.005 250)",
-     "oklch(48% 0.005 250)",
-     "oklch(60% 0.005 250)",
-     "oklch(72% 0.005 250)",
-     "oklch(84% 0.005 250)",
-     "oklch(95% 0.005 250)"
+     "oklch(15% 0.005 70)",
+     "oklch(25% 0.005 70)",
+     "oklch(35% 0.005 70)",
+     "oklch(48% 0.005 70)",
+     "oklch(60% 0.005 70)",
+     "oklch(72% 0.005 70)",
+     "oklch(84% 0.005 70)",
+     "oklch(95% 0.005 70)"
     ],
-    "light": "#E7E8E4"
+    "light": "#F7F3EC"
    },
    "flap-black": {
     "role": "neutral",
     "displayName": "Flap Black",
-    "canonical": "linear-gradient(180deg, #2d3135 0 49%, #050505 49% 51%, #222528 51%)",
+    "canonical": "linear-gradient(180deg, #2A251E 0 49%, #050403 49% 51%, #1E1A15 51%)",
     "tonalRamp": [
-     "oklch(15% 0.004 250)",
-     "oklch(25% 0.004 250)",
-     "oklch(35% 0.004 250)",
-     "oklch(48% 0.004 250)",
-     "oklch(60% 0.004 250)",
-     "oklch(72% 0.004 250)",
-     "oklch(84% 0.004 250)",
-     "oklch(95% 0.004 250)"
+     "oklch(15% 0.004 70)",
+     "oklch(25% 0.004 70)",
+     "oklch(35% 0.004 70)",
+     "oklch(48% 0.004 70)",
+     "oklch(60% 0.004 70)",
+     "oklch(72% 0.004 70)",
+     "oklch(84% 0.004 70)",
+     "oklch(95% 0.004 70)"
     ],
     "meaning": "same in both themes"
    }
   },
   "typographyMeta": {
    "display": {
-    "displayName": "Board Caps",
-    "purpose": "Run and page titles, uppercase."
+    "displayName": "Serif Title",
+    "purpose": "Run and page titles, brand and project names (Instrument Serif)."
    },
    "title": {
     "displayName": "Panel Heading",
-    "purpose": "Panel headings, uppercase."
+    "purpose": "Panel headings, Inter Tight caps."
    },
    "label": {
-    "displayName": "Engraved Label",
-    "purpose": "Buttons, KPI captions, table heads, stage and siding labels, uppercase."
+    "displayName": "Caps Label",
+    "purpose": "Buttons, KPI captions, table heads, stage and siding labels, Inter Tight caps."
    },
    "body": {
     "displayName": "Body",
@@ -172,13 +172,13 @@
    },
    "numeral": {
     "displayName": "Mono Numerals",
-    "purpose": "Every number, time, cost, path."
+    "purpose": "Every number, time, cost, path and flap letter (JetBrains Mono)."
    }
   },
   "shadows": [
    {
     "name": "bevel",
-    "value": "inset 0 1px 0 rgba(255,255,255,.05)",
+    "value": "inset 0 1px 0 rgba(255,240,210,.04)",
     "purpose": "Resting panels, buttons, selected nav (light: rgba(255,255,255,.8))."
    },
    {
@@ -193,7 +193,7 @@
    },
    {
     "name": "float",
-    "value": "0 16px 38px -10px rgba(0,0,0,.75), 0 2px 6px rgba(0,0,0,.5)",
+    "value": "0 18px 40px -12px rgba(0,0,0,.8), 0 2px 6px rgba(0,0,0,.5)",
     "purpose": "Hover cards and floating layers only."
    }
   ],
@@ -221,7 +221,7 @@
    {
     "name": "march",
     "value": "dash 12 7, .8s linear infinite",
-    "purpose": "Live track (amber) and your signal (blue); reversed on a worked siding."
+    "purpose": "Live track (gold) and your signal (blue); reversed on a worked siding."
    },
    {
     "name": "blink",
@@ -246,17 +246,17 @@
    "name": "Button",
    "kind": "button",
    "refersTo": "button",
-   "description": "Painted plate, condensed caps.",
+   "description": "Inter Tight caps, 6px corners.",
    "html": "<button class=\"ds-btn\">PAUSE</button>",
-   "css": ".ds-btn{height:34px;padding:0 13px;border:1px solid var(--rule-2);border-radius:3px;background:var(--panel);color:var(--ink);font:600 13.5px var(--display);letter-spacing:.07em;text-transform:uppercase;box-shadow:var(--bevel);cursor:pointer;transition:background .15s,transform .12s}.ds-btn:hover{background:var(--sunk)}.ds-btn:active{transform:translateY(1px)}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+   "css": ".ds-btn{height:34px;padding:0 13px;border:1px solid var(--rule-2);border-radius:6px;background:var(--panel);color:var(--ink);font:600 13.5px var(--display);letter-spacing:.07em;text-transform:uppercase;box-shadow:var(--bevel);cursor:pointer;transition:background .15s,transform .12s}.ds-btn:hover{background:var(--sunk)}.ds-btn:active{transform:translateY(1px)}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
   },
   {
    "name": "Primary Button",
    "kind": "button",
    "refersTo": "button-primary",
-   "description": "Amber: the one main action.",
+   "description": "Gold gradient: the one main action.",
    "html": "<button class=\"ds-btn-p\">START RUN</button>",
-   "css": ".ds-btn-p{height:34px;padding:0 13px;border:1px solid var(--accent);border-radius:3px;background:var(--accent);color:var(--on-accent);font:600 13.5px var(--display);letter-spacing:.07em;text-transform:uppercase;cursor:pointer}.ds-btn-p:hover{opacity:.9}.ds-btn-p:active{transform:translateY(1px)}.ds-btn-p:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+   "css": ".ds-btn-p{height:34px;padding:0 13px;border:1px solid var(--accent);border-radius:6px;background:var(--accent-fill);color:var(--on-primary);font:600 13.5px var(--display);letter-spacing:.07em;text-transform:uppercase;cursor:pointer}.ds-btn-p:hover{opacity:.9}.ds-btn-p:active{transform:translateY(1px)}.ds-btn-p:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
   },
   {
    "name": "Segmented control",
@@ -270,9 +270,9 @@
    "name": "Split-flap word",
    "kind": "custom",
    "refersTo": "flap-cell",
-   "description": "Status words; matte black in both themes.",
+   "description": "Status words; warm black in both themes.",
    "html": "<span class=\"ds-flap\"><i>Y</i><i>O</i><i>U</i><i>R</i><i> </i><i>T</i><i>U</i><i>R</i><i>N</i></span>",
-   "css": ".ds-flap{display:inline-flex;gap:1.5px;font-size:14px}.ds-flap i{font-style:normal;display:inline-grid;place-items:center;width:.74em;height:1.34em;padding-top:.1em;border-radius:2px;background:linear-gradient(180deg,#2d3135 0 49%,#050505 49% 51%,#222528 51%);color:#7CBBFF;font:600 1em/1 var(--display);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px #000}"
+   "css": ".ds-flap{display:inline-flex;gap:1.5px;font-size:14px}.ds-flap i{font-style:normal;display:inline-grid;place-items:center;width:.74em;height:1.34em;padding-top:.1em;border-radius:2px;background:linear-gradient(180deg,#2A251E 0 49%,#050403 49% 51%,#1E1A15 51%);color:#8FB2FF;font:600 1em/1 var(--display);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px #000}"
   },
   {
    "name": "Status chip",
@@ -296,15 +296,15 @@
    "refersTo": "panel",
    "description": "Flat panel with a one-pixel bevel.",
    "html": "<section class=\"ds-panel\"><h3>FILES CHANGED</h3><p>Fetch ticket finished.</p></section>",
-   "css": ".ds-panel{background:var(--panel);border:1px solid var(--rule);border-radius:6px;box-shadow:var(--bevel);padding:14px 18px;color:var(--ink)}.ds-panel h3{margin:0 0 8px;font:700 14px var(--display);letter-spacing:.12em}"
+   "css": ".ds-panel{background:var(--panel);border:1px solid var(--rule);border-radius:12px;box-shadow:var(--bevel);padding:14px 18px;color:var(--ink)}.ds-panel h3{margin:0 0 8px;font:700 14px var(--display);letter-spacing:.12em}"
   }
  ],
  "narrative": {
   "northStar": "The Signal Box",
-  "overview": "Workbench is a signal box. A run is a train on its route: the departure board says what runs, the mimic panel shows where it is, the train graph shows where the time went. Dark is the board itself, matte flap black on brushed steel with white paint. Light is a white enamel panel with black paint. There are exactly two themes, chosen in the app.\n\nThe system is dense and instrument-like: condensed painted caps, mono numerals, small corners, one-pixel bevels, and colour that means state and nothing else. It refuses the dark dev-tool dashboard of cards with one neon accent.",
+  "overview": "Workbench is a signal box. A run is a train on its route: the departure board says what runs, the mimic panel shows where it is, the train graph shows where the time went. Dark is a station hall at night: warm obsidian black, one champagne gold, ivory paint. Light is warm parchment with ink. The Departure Board stays: flap cells, a mimic panel, a train graph. There are exactly two themes, chosen in the app.\n\nThe system is dense and instrument-like: serif titles, small Inter Tight caps labels, mono numerals, 3 to 14px corners, hairline bevels, and colour that means state and nothing else. It refuses the dark dev-tool dashboard of cards with one neon accent.",
   "keyCharacteristics": [
-   "Four state colours, each with one meaning, in both themes.",
-   "Split-flap cells for status words, matte black in both themes.",
+   "Four state meanings, each with one colour, in both themes. No green anywhere.",
+   "Split-flap cells for status words, warm black in both themes.",
    "The run view is a mimic panel: stage sections, name plates, track, trains, signals, sidings.",
    "Motion marks a live change only. Nothing animates on load.",
    "Copy is plain, in ASD-STE100 style."
@@ -312,7 +312,7 @@
   "rules": [
    {
     "name": "The One Meaning Rule",
-    "body": "Amber = agent working, blue = waiting for you, red = failed, white track / green lamp = done. No colour appears for decoration. Text on a tint uses the -text variant, never the raw signal colour.",
+    "body": "Gold = agent working, blue = waiting for you, red = failed, ink lamp / ink track = done. No green. No colour appears for decoration. Text on a tint uses the -text variant, never the raw signal colour.",
     "section": "colors"
    },
    {
@@ -321,8 +321,8 @@
     "section": "colors"
    },
    {
-    "name": "The Painted Caps Rule",
-    "body": "Headings, buttons, plate names and labels are condensed caps. Sentences stay sentence case in the body face.",
+    "name": "The Serif Titles Rule",
+    "body": "Titles and names are Instrument Serif. Small headings, buttons, plate names and labels are Inter Tight caps. Sentences stay sentence case.",
     "section": "typography"
    },
    {
@@ -353,14 +353,14 @@
   ],
   "dos": [
    "Do keep each signal colour to its one meaning in both themes (The One Meaning Rule).",
-   "Do set headings, buttons, plate names and labels in Saira Condensed caps, and every number in JetBrains Mono.",
-   "Do keep flap cells matte black in light theme too.",
+   "Do set headings, buttons, plate names and labels in Instrument Serif caps, and every number in JetBrains Mono.",
+   "Do keep flap cells warm black in light theme too.",
    "Do show your steps with a signal and the person mark, and send-backs as a siding.",
    "Do animate only on live change, and honour reduced motion.",
    "Do write copy in ASD-STE100 style: short active sentences, one idea per sentence, one term per thing (pipeline, step, station, stage, gate, check, run, \"Your turn\")."
   ],
   "donts": [
-   "Don't use amber, blue, red or green for decoration, branding or emphasis.",
+   "Don't use gold, blue or red for decoration, branding or emphasis. Don't use green anywhere.",
    "Don't use a project's colour on track or progress.",
    "Don't turn a flap cell on first render or on a re-render that does not change its character.",
    "Don't use corners above 6px or drop shadows on resting surfaces.",

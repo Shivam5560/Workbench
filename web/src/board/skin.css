@@ -4,35 +4,35 @@
 
 /* sidebar: the board's black housing */
 .side { background: var(--chrome); }
-.brand b { font: 700 18px/1 var(--display); text-transform: uppercase; letter-spacing: .06em; }
+.brand b { font: 400 22px/1 var(--serif); letter-spacing: .005em; }
 .brand small { font-family: var(--mono); font-size: 11px; letter-spacing: .02em; }
 .grp { font: 700 11px var(--display); letter-spacing: .18em; }
 .nav { font-weight: 500; border-radius: var(--r-sm); transition: background-color .15s var(--ease), color .15s var(--ease); }
 .nav.on { background: var(--panel); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--rule); }
 .search { border-radius: var(--r-sm); background: var(--sunk); }
-kbd { border-radius: 2px; }
-.pill { font: 700 11px var(--display); letter-spacing: .1em; text-transform: uppercase; border-radius: 2px; padding: 1px 6px; }
-.themes, .themes button { border-radius: 2px; }
+kbd { border-radius: var(--r-xs); }
+.pill { font: 700 11px var(--display); letter-spacing: .1em; text-transform: uppercase; border-radius: var(--r-xs); padding: 1px 6px; }
+.themes, .themes button { border-radius: var(--r-xs); }
 
 /* headers */
 .crumbs { font: 500 12px var(--mono); letter-spacing: .02em; text-transform: uppercase; }
 .title h2 { font-size: 28px; letter-spacing: .02em; line-height: 1.05; font-weight: 700; }
 .kpis span { font: 600 11px var(--display); letter-spacing: .14em; text-transform: uppercase; }
 .kpis b { font: 600 17px var(--mono); letter-spacing: 0; }
-.key { font-family: var(--mono); border-radius: 2px; background: var(--sunk); }
+.key { font-family: var(--mono); border-radius: var(--r-xs); background: var(--sunk); }
 .meter { border-radius: 1px; height: 4px; }
 .meter i { border-radius: 1px; background: var(--accent); }
 
 /* buttons: painted plates with condensed caps; they sink 1px while held */
 .gbtn, .sbtn, .send, .acts button { font-family: var(--display); font-weight: 600; text-transform: uppercase; letter-spacing: .07em; border-radius: var(--r-sm); }
 .gbtn { font-size: 13.5px; box-shadow: var(--bevel); }
-.gbtn.p, .send { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-.chip { border-radius: 2px; font: 500 11px var(--mono); letter-spacing: .02em; text-transform: lowercase; }
+.gbtn.p, .send { background: var(--accent-fill); color: var(--on-primary); border-color: transparent; }
+.chip { border-radius: var(--r-xs); font: 500 11px var(--mono); letter-spacing: .02em; text-transform: lowercase; }
 
 /* the run's status chip: a flap word, then the plain sentence */
-.status { height: 32px; gap: 10px; padding: 0 12px 0 8px; border-radius: var(--r-sm); background: var(--sunk); border: 1px solid var(--rule); color: var(--ink-2); font-weight: 500; }
-.status .flap { font-size: 14px; }
-.status { height: 36px; padding-right: 14px; }
+.status { height: 32px; gap: 8px; padding: 0 12px 0 8px; border-radius: var(--r-sm); background: var(--sunk); border: 1px solid var(--rule); color: var(--ink-2); font-weight: 500; }
+.status .flap { font-size: 12px; }
+.status { height: 36px; padding-right: 14px; white-space: nowrap; margin-right: 10px; }
 .status small { font: 600 10.5px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
 .status .lamp { width: 9px; height: 9px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .status.ask { background: var(--sunk); color: var(--human-text); border-color: color-mix(in srgb, var(--human) 45%, var(--rule)); }
@@ -53,7 +53,7 @@ kbd { border-radius: 2px; }
 .lrow { border-radius: 0; border: 0; border-bottom: 1px solid var(--rule); background: transparent; padding: 14px 18px; transition: background-color .15s var(--ease); }
 .lrow:hover { background: color-mix(in srgb, var(--ink) 3.5%, transparent); }
 .lrow.need { background: var(--human-tint); }
-.lrow .who b { font: 700 18px/1.1 var(--display); text-transform: uppercase; letter-spacing: .04em; }
+.lrow .who b { font: 400 22px/1.1 var(--serif); letter-spacing: 0; }
 .lrow .mid .t { font-weight: 500; }
 .lrow .stt { gap: 4px; }
 .lrow .stt .flap { font-size: 14px; }
@@ -75,13 +75,13 @@ kbd { border-radius: 2px; }
 
 /* history */
 .view.hist .seg { border-radius: var(--r-sm); background: var(--sunk); padding: 2px; }
-.view.hist .seg button { font: 600 12.5px var(--display); letter-spacing: .08em; text-transform: uppercase; border-radius: 2px; padding: 6px 12px; }
+.view.hist .seg button { font: 600 12.5px var(--display); letter-spacing: .08em; text-transform: uppercase; border-radius: var(--r-xs); padding: 6px 12px; }
 .view.hist .seg button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: var(--bevel), 0 1px 2px rgba(0,0,0,.3); }
 .runs th { font: 600 11px var(--display); letter-spacing: .14em; text-transform: uppercase; }
 
 /* toast: a board notice */
 .toast { border-radius: var(--r-lg); border: 1px solid var(--rule-2); }
-.toast b { font: 700 15px var(--display); text-transform: uppercase; letter-spacing: .04em; }
+.toast b { font: 400 18px var(--serif); }
 .toast button { border-radius: var(--r-sm); font: 600 13px var(--display); letter-spacing: .08em; text-transform: uppercase; }
 
 /* the theme is a lamp change, not a flash */

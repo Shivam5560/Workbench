@@ -3,9 +3,9 @@
 .flap .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .flap .cells { display: inline-flex; gap: 1.5px; }
 .flap i { font-style: normal; display: inline-grid; place-items: center; width: .74em; height: 1.34em; border-radius: 2px;
-  background: linear-gradient(180deg, #2d3135 0 49%, #050505 49% 51%, #222528 51%); color: #F2F1EC; padding-top: .1em; /* Saira sits low in its box */
-  font: 600 1em/1 var(--display); text-transform: uppercase; box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 1px #000; }
+  background: linear-gradient(180deg, #2A251E 0 49%, #050403 49% 51%, #1E1A15 51%); color: #F4EFE6;
+  font: 600 .92em/1 var(--mono); text-transform: uppercase; box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 1px #000; }
 .flap i.turn { animation: flapturn .28s cubic-bezier(.3,.6,.4,1) both; }
 @keyframes flapturn { 50% { transform: rotateX(86deg); filter: brightness(.45); } }
-.flap.amber i { color: #FFB21A; } .flap.blue i { color: #7CBBFF; } .flap.red i { color: #FF5A4E; } .flap.green i { color: #6EDB89; } .flap.dim i { color: #8A9197; }
+.flap.amber i { color: #F0CC8A; } .flap.blue i { color: #A9C4FF; } .flap.red i { color: #FF8A80; } .flap.green i { color: #F4EFE6; } .flap.dim i { color: #958D81; }
 @media (prefers-reduced-motion: reduce) { .flap i.turn { animation: none; } }
