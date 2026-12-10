@@ -4,6 +4,7 @@ import json
 import os
 import re
 import stat
+import sys
 import tempfile
 import threading
 import time
@@ -55,8 +56,23 @@ def clean_path(raw: str) -> str:
     return s
 
 
+def _mac_choose(script: str) -> list[str]:
+    """macOS: Tk may open a window only on the main thread and kills the server otherwise, so ask Finder's dialog
+    through osascript, which works from any thread. [] if cancelled."""
+    import subprocess
+    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+    if r.returncode:
+        if "-128" in r.stderr:  # the person pressed Cancel
+            return []
+        raise RuntimeError(r.stderr.strip() or "the folder dialog failed")
+    return [ln for ln in r.stdout.splitlines() if ln]
+
+
 def pick_folder() -> str | None:
     """Show this machine's folder dialog (Workbench runs locally). None if cancelled; RuntimeError if there is none."""
+    if sys.platform == "darwin":
+        got = _mac_choose('POSIX path of (choose folder with prompt "Open a folder in Workbench")')
+        return str(Path(got[0])) if got else None
     try:
         import tkinter
         from tkinter import filedialog
@@ -78,6 +94,10 @@ def pick_folder() -> str | None:
 
 def pick_files() -> list[str]:
     """Show this machine's file dialog. [] if cancelled; RuntimeError if there is none."""
+    if sys.platform == "darwin":
+        return [str(Path(p)) for p in _mac_choose(
+            'set fs to choose file with prompt "Pick files for this run" with multiple selections allowed\n'
+            'set out to ""\nrepeat with f in fs\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out')]
     try:
         import tkinter
         from tkinter import filedialog
