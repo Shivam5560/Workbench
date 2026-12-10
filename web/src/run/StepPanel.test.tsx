@@ -152,3 +152,15 @@ test("shows new and cached tokens, the peak context and what filled it", () => {
   expect(screen.getByText("Peak context").nextElementSibling!.textContent).toMatch(/176.*4 calls/)
   expect(screen.getAllByRole("listitem").map(l => l.textContent)).toEqual([expect.stringContaining("cat 30000"), expect.stringContaining("cat 3000")])
 })
+
+test("the transcript opens full screen and comes back with the same button or Esc", () => {
+  render(panel(base("run")))
+  const box = () => screen.getByLabelText("Transcript")
+  fireEvent.click(screen.getByRole("button", { name: "Full screen" }))
+  expect(box().classList.contains("tx-full")).toBe(true)
+  fireEvent.click(screen.getByRole("button", { name: "Back to normal size" }))
+  expect(box().classList.contains("tx-full")).toBe(false)
+  fireEvent.click(screen.getByRole("button", { name: "Full screen" }))
+  fireEvent.keyDown(document, { key: "Escape" })
+  expect(box().classList.contains("tx-full")).toBe(false)
+})

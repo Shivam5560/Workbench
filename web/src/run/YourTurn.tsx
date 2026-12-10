@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react"
+import { SlashText } from "./Slash"
 import { PersonMark } from "../shell/Shell"
 import { cleanValues, FieldInputs, initialValues, missingRequired, type FieldJson, type Values } from "../fields/Fields"
 import { pickFiles } from "../api"
@@ -91,8 +92,9 @@ function Gate({ ask, step, state, busy, answer }: { ask: Ask; step: Step; state:
         <div className="fact"><span>Changes</span><Bar parts={a + d ? [[(a / (a + d)) * 100, "var(--diff-add)"], [(d / (a + d)) * 100, "var(--diff-del)"]] : []} /><b className="num">+{a} −{d}</b></div>
         <div className="fact"><span>Cost</span><Bar parts={[[(run.cost_usd / run.budget_usd) * 100, "var(--line)"]]} /><b className="num">{usd(run.cost_usd)}</b></div>
       </div>
-      {step.on_send_back && <textarea aria-label="Note for the agent if you send it back" placeholder="Sending it back? Say what to change (optional)"
-        value={note} onChange={e => setNote(e.target.value)} />}
+      {step.on_send_back && <SlashText aria-label="Note for the agent if you send it back" placeholder="Sending it back? Say what to change (optional)"
+        value={note} onChange={setNote} project={state.run.project_path}
+        agent={state.steps.find(x => x.id === step.on_send_back)?.agent} context={state.steps.find(x => x.id === step.on_send_back)?.context} />}
       <div className="acts two">
         <button type="button" className="p" disabled={busy} onClick={() => answer(ask.ask_id, "approve", n)}>
           {next ? `Approve and ${lower(next.name)}` : "Approve"}

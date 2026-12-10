@@ -28,6 +28,8 @@
   --glow: radial-gradient(70% 45% at 85% -10%, rgba(212,175,106,.10), transparent 60%);
   --shadow-float: 0 18px 40px -12px rgba(0,0,0,.8), 0 2px 6px rgba(0,0,0,.5);
   --bevel: inset 0 1px 0 rgba(255,240,210,.04);
+  --flap-top: #2A251E; --flap-split: #050403; --flap-bot: #1E1A15; --flap-edge: #000; --flap-ink: #F4EFE6;
+  --flap-amber: #F0CC8A; --flap-blue: #A9C4FF; --flap-red: #FF8A80; --flap-done: #C9B8FF; --flap-dim: #958D81;
   color-scheme: dark;
 
   --font: "Inter Tight", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -54,6 +56,8 @@
   --glow: radial-gradient(70% 45% at 85% -10%, rgba(180,140,70,.10), transparent 60%);
   --shadow-float: 0 14px 32px -10px rgba(60,40,10,.22), 0 2px 6px rgba(60,40,10,.08);
   --bevel: inset 0 1px 0 rgba(255,255,255,.8);
+  --flap-top: #FFFDF9; --flap-split: #CDBFA9; --flap-bot: #F1EBE0; --flap-edge: #D6CBBA; --flap-ink: #1B1712;
+  --flap-amber: #7E5913; --flap-blue: #2A4CAE; --flap-red: #A12A21; --flap-done: #5A3FBF; --flap-dim: #6F675A;
   color-scheme: light;
 }
 

@@ -65,6 +65,13 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun, 
   const [found, setFound] = useState<string | null>(null) // Iterate: what testing found; null = box closed
   useEffect(() => { setRerunErr(""); setFound(null) }, [s.id])
   const rerun = (note?: string) => { setRerunErr(""); onRerun?.(s.id, note).catch((e: Error) => setRerunErr(e.message)) }
+  const [big, setBig] = useState(false) // the transcript and its message box fill the window
+  useEffect(() => {
+    if (!big) return
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setBig(false) }
+    document.addEventListener("keydown", esc)
+    return () => document.removeEventListener("keydown", esc)
+  }, [big])
   const [openFile, setOpenFile] = useState<string | null>(null) // a changed file whose diff takes the middle column
   useEffect(() => { setOpenFile(null) }, [s.id])
   const gate = s.type === "gate" || s.type === "input", live = s.status === "run" || s.status === "ask"
@@ -155,8 +162,14 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun, 
         </div>
         <div className="dbody"><DiffView runId={state.run.id} path={openFile} tick={items.length} /></div>
       </section>
-    ) : <section className="panel" aria-label="Transcript">
-      <div className="phead"><h3>{live ? "Live transcript" : "Transcript"} · {s.no} {s.name}{s.carried_from ? ` · from run ${s.carried_from}` : ""}</h3></div>
+    ) : <section className={"panel" + (big ? " tx-full" : "")} aria-label="Transcript" aria-modal={big || undefined} role={big ? "dialog" : undefined}>
+      <div className="phead"><h3>{live ? "Live transcript" : "Transcript"} · {s.no} {s.name}{s.carried_from ? ` · from run ${s.carried_from}` : ""}</h3>
+        <button type="button" className="tx-size" onClick={() => setBig(b => !b)} aria-pressed={big}
+          aria-label={big ? "Back to normal size" : "Full screen"} title={big ? "Back to normal size (Esc)" : "Full screen"}>
+          <svg viewBox="0 0 16 16" aria-hidden="true">{big
+            ? <path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4" />
+            : <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />}</svg>
+        </button></div>
       <div className="dbody">
         {gate
           ? <div className="gaterec"><div><span>Audit</span>Every decision and note is kept in the run's audit log.</div></div>
@@ -165,6 +178,7 @@ export function StepPanel({ state, step: s, now, send, followUp, turn, onRerun, 
       </div>
       {talks && (
         <MessageBox key={s.id} enabled={can} placeholder={placeholder} label="Message to this step"
+          project={state.run.project_path} agent={s.agent} context={s.context}
           hint={s.status === "done" ? "Follow-ups are kept in the audit log" : "Enter to send"}
           onSend={t => (s.status === "done" ? followUp(s.id, t) : send(s.id, t, target?.name))} />
       )}

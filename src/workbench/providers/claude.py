@@ -661,6 +661,16 @@ class ClaudeCodeProvider:
     async def models(self) -> list[dict]:
         return await list_models()
 
+    async def commands(self, cwd: Path, context: str = "full") -> list[dict]:
+        """The commands a step at this context level would have: Claude Code lists them when it starts, no model call."""
+        client = ClaudeSDKClient(self._options(cwd, context=context))
+        await client.connect()
+        try:
+            info = await client.get_server_info() or {}
+        finally:
+            await client.disconnect()
+        return info.get("commands") or []
+
     async def follow_up(self, session_id: str, cwd: Path, text: str, on_event: OnEvent,
                         folders: list[LinkedFolder] = (), model: str | None = None,
                         effort: str | None = None, context: str = "full") -> StepResult:

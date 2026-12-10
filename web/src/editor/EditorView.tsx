@@ -182,7 +182,7 @@ export function EditorView({ projectKey, projectName, file: initialFile, default
           <YamlPane path={path} lines={yaml.lines} selectedKey={sel} badLine={err?.line ?? null} flash={flash} />
         </div>
         <div className="edright">
-          <Inspector model={model} selectedKey={sel} agents={agents} linked={linked} members={members} onChange={m => edit(m)} onSelect={setSel}
+          <Inspector model={model} selectedKey={sel} agents={agents} linked={linked} members={members} project={projectKey} onChange={m => edit(m)} onSelect={setSel}
             readPromptFile={readPromptFile} />
           <section className="panel insp" aria-label="Run inputs">
             <div className="phead"><h3>Run inputs</h3></div>

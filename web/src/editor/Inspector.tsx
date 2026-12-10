@@ -1,5 +1,6 @@
 // The station inspector: the prototype's drawInsp(), driven by the pure editor model.
 import { useEffect, useState } from "react"
+import { SlashText } from "../run/Slash"
 import { getAgentModels, getMachines, type Machine, type ModelList } from "../api"
 import { FieldsEditor } from "./FieldsEditor"
 import { AGENT_LABEL, continuesFrom, fieldIds, removeNode, setKind, stages, updateNode,
@@ -93,6 +94,7 @@ type Props = {
   selectedKey: string | null
   agents: AgentInfo[]
   linked?: string[] // linked folder names for this project
+  project?: string // the project key: the `/` list in the instructions box
   members?: Member[] // teammates seen in the project's shared database
   onChange: (m: EdModel) => void
   onSelect: (key: string | null) => void
@@ -177,7 +179,7 @@ function PromptFile({ path, read }: { path: string; read?: (path: string) => Pro
   )
 }
 
-export function Inspector({ model, selectedKey, agents, linked = [], members = [], onChange, onSelect, readPromptFile }: Props) {
+export function Inspector({ model, selectedKey, agents, linked = [], members = [], onChange, onSelect, readPromptFile, project }: Props) {
   const i = model.nodes.findIndex((n) => n.key === selectedKey)
   if (i < 0) return (
     <section className="panel insp" aria-label="Station inspector">
@@ -222,8 +224,9 @@ export function Inspector({ model, selectedKey, agents, linked = [], members = [
         {(n.kind === "agent" || n.kind === "action") && n.promptFile && <PromptFile path={n.promptFile} read={readPromptFile} />}
         {(n.kind === "agent" || n.kind === "action") && !n.promptFile && (
           <div className="fld"><label htmlFor="f-prompt">Instructions</label>
-            <textarea id="f-prompt" value={n.prompt} onChange={(e) => set({ prompt: e.target.value })}
-              placeholder="What should the agent do? A slash command like /code-review works too." /></div>
+            <SlashText id="f-prompt" value={n.prompt} onChange={v => set({ prompt: v })} project={project}
+              agent={n.agent ?? model.agent} context={n.context ?? model.context}
+              placeholder="What should the agent do? Type / for the agent's commands and skills." /></div>
         )}
         {n.kind === "agent" && linked.length > 0 && (
           <label className="check"><input type="checkbox" checked={n.linkedFolders.length > 0}
