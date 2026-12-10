@@ -197,7 +197,7 @@ def test_model_rejected(tmp_path, yaml_text, msg):
 
 # ---- prompt_file, on_fail, output refs ----
 
-from workbench.pipeline import render_outputs, rework_range, step_prompt  # noqa: E402
+from workbench.pipeline import handoff, render_outputs, rework_range, step_prompt  # noqa: E402
 
 B = "  - id: b\n    name: B\n    type: agent\n    prompt: q\n"
 G = "  - id: g\n    name: G\n    type: gate\n"
@@ -298,6 +298,14 @@ def test_output_refs_in_prompt_file_are_checked(tmp_path):
 def test_render_outputs():
     assert render_outputs("x {{a.output}} y {{ b.output }}", {"a": "A"}) == ("x A y (b has no output)", ["b"])
     assert render_outputs("{{a.output}}", {"a": "{{a.output}}"}) == ("{{a.output}}", [])
+    assert render_outputs("{{a.output}}", {"a": "long work\n## Handoff\nkeep this"}) == ("keep this", [])
+
+
+def test_handoff():
+    assert handoff("no heading") == "no heading"
+    assert handoff("a\n### handoff:\nb\n## Handoff\nc") == "c"  # the last one wins
+    assert handoff("a\n## Handoff\n  ") == "a\n## Handoff\n  "  # an empty section passes everything on
+    assert handoff("see ## Handoff below") == "see ## Handoff below"  # only a heading line counts
 
 
 def test_rework_range(tmp_path):
@@ -316,3 +324,12 @@ def test_save_keeps_new_fields(tmp_path):
     out = save_pipeline(tmp_path / "proj", load_pipeline(f), "q.yaml")
     a, c = flat_steps(load_pipeline(out))
     assert (a.prompt_file, a.prompt, c.on_fail, c.max_attempts) == ("r.md", None, "a", 5)
+
+
+def test_is_referenced(tmp_path):
+    from workbench.pipeline import is_referenced
+    f = proj_pipe(tmp_path, doc("  - id: a\n    name: A\n    type: agent\n    prompt: go\n"
+                                "  - id: b\n    name: B\n    type: agent\n    prompt_file: r.md\n"))
+    (f.parent / "r.md").write_text("use {{ a.output }}")
+    p = load_pipeline(f)
+    assert is_referenced(p, "a", f) and not is_referenced(p, "b", f)
