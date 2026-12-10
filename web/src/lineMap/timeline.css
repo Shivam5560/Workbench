@@ -1,0 +1,32 @@
+/* The run's train graph (Timeline.tsx): white = work done, amber = an agent working now, blue = waiting for you,
+   red dot = failed, amber dashed climb = sent back. */
+.tl { display: grid; gap: 10px; margin-top: 10px; }
+.tl-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(10em, 1fr)); gap: 8px; }
+.tl-figs div { background: var(--sunk); border: 1px solid var(--rule); border-radius: var(--r-md); padding: 8px 12px; display: grid; }
+.tl-figs b { font: 700 22px/1.15 var(--mono); white-space: nowrap; }
+.tl-figs b.run { color: var(--accent-text); } .tl-figs b.ask { color: var(--human-text); } .tl-figs b.bad { color: var(--danger-text); }
+.tl-figs span { font-size: 12.5px; color: var(--ink-3); }
+.tl-box { overflow-x: auto; border-radius: var(--r-lg); background: var(--enamel); box-shadow: inset 0 0 0 1px var(--rule); }
+.tl-box svg { display: block; font-family: var(--font); }
+.tl-tick line { stroke: var(--rule); }
+.tl-tick text { font: 500 11px var(--mono); fill: var(--ink-3); }
+.tl-row { cursor: pointer; outline: none; }
+.tl-row .hit { fill: transparent; transition: fill .15s; }
+.tl-row:hover .hit { fill: color-mix(in srgb, var(--ink) 4%, transparent); }
+.tl-row.sel .hit, .tl-row:focus-visible .hit { fill: color-mix(in srgb, var(--ink) 7%, transparent); }
+.tl-row .rule { stroke: var(--rule); }
+.tl-row .nm { font: 600 12.5px var(--display); letter-spacing: .05em; text-transform: uppercase; fill: var(--ink-2); }
+.tl-row.you .nm { fill: var(--human-text); }
+.tl-row.sel .nm { fill: var(--ink); }
+.tl-bar { stroke-width: 7; stroke-linecap: round; }
+.tl-bar.done { stroke: var(--paint); }
+.tl-bar.run { stroke: var(--accent); }
+.tl-bar.ask { stroke: var(--human); }
+.tl-bar.failed { stroke: var(--danger); }
+.tl-bar.stopped { stroke: var(--ink-3); }
+.tl-fail { fill: var(--danger); }
+.tl-link { stroke: var(--ink-3); stroke-width: 2; }
+.tl-link.back { stroke: var(--loop); stroke-width: 2.5; stroke-dasharray: 6 4; }
+.tl-idle { stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 2 4; }
+.tl-now line { stroke: var(--accent); stroke-width: 1.5; }
+.tl-now text { font: 600 10.5px var(--mono); fill: var(--accent-text); }

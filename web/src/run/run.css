@@ -175,7 +175,7 @@
 .files li.fd { display: block; padding: 0; overflow: hidden; }
 .fd > button { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; }
 .fd > button:focus-visible { outline: 2px solid var(--line); outline-offset: -2px; border-radius: var(--r-md); }
-.fd > button code { overflow-wrap: anywhere; }
+.fd > button code { overflow-wrap: break-word; word-break: normal; }
 .fd-msg { margin: 0; padding: 20px 22px; font-size: 13.5px; color: var(--ink-3); }
 .files li.fd.on { box-shadow: inset 2px 0 0 var(--line); background: var(--sunk); }
 .files li.fd.on code { color: var(--ink); font-weight: 600; }
@@ -410,3 +410,6 @@ dialog.report pre { margin: 0; white-space: pre-wrap; font-size: 12.5px; line-he
 dialog.report footer { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--rule); background: var(--sunk); }
 dialog.report footer [role="status"] { margin-right: auto; color: var(--ink-3); font-size: 12.5px; }
 @media (max-width: 560px) { dialog.report header { flex-direction: column; } dialog.report footer { flex-wrap: wrap; } }
+
+/* Press feedback: buttons sink 1px while held. */
+:is(.gbtn, .send, .acts button, .toast button):active:not(:disabled) { transform: translateY(1px); }

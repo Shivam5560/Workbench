@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run view mimic panel</title>
+<meta name="claude:search" content="A design showcase for a pipeline run view in a railway departure board style: a signal-box mimic panel where stations are lit plates on track, forks are points, a send-back loop is a siding and trains mark running steps, plus a Marey time-distance chart that shows where a run's time went. A sample run plays live. Black and steel with white, amber, blue, green and red lamps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=Saira:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: the run view of a developer tool, shown as design options
+   IDEA a signal box: the departure board on top, the mimic panel as the map, a Marey train graph as the timeline
+   PICTURE the mimic panel full width, playing a sample run; under it the Marey chart of the same run
+   COLOUR enamel slate panel, white = route set (done), amber = agent working, blue = waiting for you, red = failed, green lamp = done
+   TYPE Saira Condensed caps on plates and flaps, Saira for notes, JetBrains Mono for times and costs
+   LAYOUT title + controls, board row, mimic full width, figures + Marey full width, notes in two columns; phones scroll the drawings sideways */
+:root{color-scheme:dark;--steel:#1b1e21;--steel2:#25292d;--rim:#3a3f44;--flap:#0d0e0f;--enamel:#161c20;--enamel2:#1d252a;--plate:#0f1417;--paint:#f2f1ec;--dim:#7d848b;--dim2:#3a444b;--amber:#ffb21a;--amberg:rgba(255,178,26,.18);--blue:#5aa9ff;--blueg:rgba(90,169,255,.18);--red:#ff4a3d;--green:#5fd27a;--note:#c9ced3}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--steel)}
+body{margin:0;background:linear-gradient(180deg,#202427,#15181a 70%);color:var(--paint);font:16px/1.55 Saira,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+.band{padding:clamp(24px,3.4vw,44px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:700 clamp(32px,4.4vw,50px)/1.02 "Saira Condensed",sans-serif;text-transform:uppercase;margin:0 0 10px}
+h2{font:700 26px/1.05 "Saira Condensed",sans-serif;text-transform:uppercase;margin:0 0 6px}
+p{margin:0}
+.lede{color:var(--note);max-width:68ch}
+.head{display:flex;flex-wrap:wrap;gap:18px 32px;align-items:end;justify-content:space-between}
+.ctl{display:flex;gap:8px;flex-wrap:wrap}
+.b{height:40px;padding:0 16px;border-radius:4px;border:1px solid var(--rim);background:var(--flap);color:var(--paint);font:600 15px "Saira Condensed",sans-serif;text-transform:uppercase;letter-spacing:.06em;cursor:pointer}
+.b:hover{border-color:var(--dim)}
+.b:active{transform:translateY(1px)}
+.b.on{background:var(--amber);border-color:var(--amber);color:#111}
+.b:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.frame{background:var(--steel2);border:1px solid var(--rim);border-radius:6px;padding:14px;margin-top:20px;box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 18px 40px -20px rgba(0,0,0,.8)}
+.scroll{overflow-x:auto}
+/* flaps */
+.fl{display:inline-flex;gap:2px}
+.fl i{font-style:normal;display:inline-grid;place-items:center;width:.8em;height:1.3em;background:linear-gradient(180deg,#24272a 0 49%,#050505 49% 51%,#1b1d20 51%);border-radius:2px;font:600 1em/1 "Saira Condensed",sans-serif;color:var(--paint);text-transform:uppercase}
+.fl i.flip{animation:flip .26s cubic-bezier(.3,.6,.4,1) both}
+@keyframes flip{50%{transform:rotateX(88deg);filter:brightness(.5)}}
+.amber .fl i{color:var(--amber)}.blue .fl i{color:var(--blue)}.green .fl i{color:var(--green)}.red .fl i{color:var(--red)}.dimr .fl i{color:var(--dim)}
+.brd{background:var(--flap);border-radius:4px;padding:10px 12px;font-size:19px}
+.bh,.br{display:grid;grid-template-columns:4.6em minmax(0,1fr) 7.4em 6.2em;gap:14px;align-items:center;min-width:760px}
+.bh{font:600 12px "Saira Condensed",sans-serif;letter-spacing:.14em;color:var(--dim);text-transform:uppercase;padding-bottom:6px;border-bottom:1px solid #222}
+.br{padding-top:8px}
+.br .t{font:700 17px "JetBrains Mono",monospace}
+.br>span{overflow:hidden}
+/* mimic */
+.mimic{margin-top:12px;border-radius:5px;background:var(--enamel);box-shadow:inset 0 0 0 1px #2a343a,inset 0 2px 14px rgba(0,0,0,.6)}
+.mimic svg{display:block;width:100%;min-width:900px;height:auto}
+.sec{fill:var(--enamel2);stroke:#2b363c;stroke-width:1.5}
+.sec.run{stroke:rgba(255,178,26,.45)}.sec.ask{stroke:rgba(90,169,255,.5)}
+.secl{font:700 12px "Saira Condensed",sans-serif;letter-spacing:.18em;fill:#8a979e}
+.secn{font:600 12px "JetBrains Mono",monospace;fill:#8a979e}
+.trk{fill:none;stroke:var(--dim2);stroke-width:10;stroke-linejoin:round;transition:stroke .35s}
+.trk.done{stroke:var(--paint)}
+.trk.run{stroke:var(--amber);stroke-dasharray:14 8;animation:march .7s linear infinite}
+.trk.ask{stroke:var(--blue);stroke-dasharray:14 8;animation:march .7s linear infinite}
+.trk.failed{stroke:var(--red)}
+.joint{stroke:var(--enamel);stroke-width:3}
+.sid{fill:none;stroke:var(--dim2);stroke-width:6;stroke-dasharray:3 7;stroke-linecap:round}
+.sid.on{stroke:var(--amber);stroke-dasharray:12 7;animation:march .7s linear infinite reverse}
+.sidl{font:700 12px "Saira Condensed",sans-serif;letter-spacing:.16em;fill:#6f7b82}
+.sidl.on{fill:var(--amber)}
+@keyframes march{to{stroke-dashoffset:-22}}
+.pl rect.p{fill:var(--plate);stroke:#46525a;stroke-width:1.5;transition:stroke .3s}
+.pl.run rect.p{stroke:var(--amber);stroke-width:2.5}
+.pl.ask rect.p{stroke:var(--blue);stroke-width:2.5}
+.pl.failed rect.p{stroke:var(--red);stroke-width:2.5}
+.pl .nm{font:600 14px "Saira Condensed",sans-serif;fill:#aeb7bd;letter-spacing:.05em;text-transform:uppercase}
+.pl.done .nm,.pl.run .nm,.pl.ask .nm{fill:var(--paint)}
+.pl.failed .nm{fill:#ffb3ad}
+.pl .mt{font:500 11.5px "JetBrains Mono",monospace;fill:#7d888f}
+.pl.run .mt{fill:var(--amber)}.pl.ask .mt{fill:var(--blue)}.pl.failed .mt{fill:var(--red)}
+.lp{fill:#2b3439;transition:fill .3s}
+.pl.done .lp{fill:var(--green)}.pl.run .lp{fill:var(--amber)}.pl.ask .lp{fill:var(--blue);animation:blink 1.1s steps(2) infinite}.pl.failed .lp{fill:var(--red)}
+.you{fill:var(--blue)}
+.sig .post{stroke:#59656c;stroke-width:2}
+.sig .head{fill:#0b0f11;stroke:#46525a}
+.sig .asp{fill:#26302f}
+.sig.held .asp{fill:var(--blue);animation:blink 1.1s steps(2) infinite}
+.sig.clear .asp{fill:var(--green)}
+@keyframes blink{50%{opacity:.25}}
+.train{transition:transform .8s cubic-bezier(.16,1,.3,1),opacity .3s}
+.train rect{fill:var(--amber);filter:drop-shadow(0 0 6px rgba(255,178,26,.8))}
+.train.ask rect{fill:var(--blue);filter:drop-shadow(0 0 6px rgba(90,169,255,.8))}
+.train text{font:700 10px "JetBrains Mono",monospace;fill:#111}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13.5px;color:var(--note);margin-top:12px}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.legend i{width:22px;height:6px;border-radius:2px;display:inline-block}
+/* marey */
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:10px;margin-top:4px}
+.figs div{background:var(--flap);border-radius:4px;padding:10px 12px}
+.figs b{display:block;font:700 clamp(24px,3vw,32px)/1.1 "JetBrains Mono",monospace;white-space:nowrap}
+.figs span{font-size:13.5px;color:var(--note)}
+.mar{margin-top:12px;background:var(--flap);border-radius:5px;padding:8px 6px}
+.fig{position:relative;height:380px;min-width:760px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font-family:Saira,sans-serif}
+.notes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;margin-top:22px}
+.notes div{background:var(--flap);border:1px solid var(--rim);border-radius:6px;padding:16px 18px}
+.notes h3{font:700 19px "Saira Condensed",sans-serif;text-transform:uppercase;margin:0 0 6px;color:var(--amber)}
+.notes p,.notes li{color:var(--note);font-size:15px}
+.notes ul{margin:6px 0 0;padding-left:18px}
+.foot{color:var(--dim);font-size:13px;margin-top:20px}
+@media(max-width:800px){.notes{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.brd{font-size:13px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <div class="head">
+    <div>
+      <h1>The run view as a signal box</h1>
+      <p class="lede">The departure board says what is running. The mimic panel shows where the run is on its route. The train graph shows where the time went. One sample run plays through all three.</p>
+    </div>
+    <div class="ctl">
+      <button class="b on" id="play" type="button">Pause</button>
+      <button class="b" id="restart" type="button">Restart</button>
+    </div>
+  </div>
+
+  <div class="frame">
+    <div class="brd scroll" id="board"></div>
+    <div class="mimic scroll"><svg id="mim" viewBox="0 0 1200 330" role="img" aria-label="Mimic panel of the run"></svg></div>
+    <div class="legend">
+      <span><i style="background:var(--paint)"></i>Route set: step done</span>
+      <span><i style="background:var(--amber)"></i>Train on the block: agent working</span>
+      <span><i style="background:var(--blue)"></i>Held at a signal: your turn</span>
+      <span><i style="background:var(--red)"></i>Failed</span>
+      <span><i style="background:repeating-linear-gradient(90deg,var(--amber) 0 6px,transparent 6px 10px)"></i>Siding: send-back loop</span>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>A better idea for time: the train graph</h2>
+  <p class="lede">Railways plan with Marey charts: stations down the side, time along the bottom, each train a line. For a run, the line steps down through the stations. A send-back climbs up again, parallel steps split into two lines, and a wait for you shows as a long blue dwell.</p>
+  <div class="frame">
+    <div class="figs" id="figs"></div>
+    <div class="mar scroll"><div class="fig"><svg id="mar" aria-label="Train graph of the run: stations by time"></svg></div></div>
+  </div>
+
+  <div class="notes">
+    <div><h3>Proposal for the run view</h3><ul>
+      <li><b>Map tab (default):</b> the mimic panel. Plates are stations, points are forks and joins, the siding is the send-back loop, and trains are the steps that are running now.</li>
+      <li><b>Timeline tab:</b> the train graph. It shows at a glance how long the run waited for you, and every retry.</li>
+      <li><b>All lines and history:</b> departure board rows with a one-line route strip.</li></ul></div>
+    <div><h3>What changes from today</h3><ul>
+      <li>The station circles become plates with the name, time and cost on them, so the picture carries the data the step panel holds today.</li>
+      <li>Forks and loops get real track shapes, not bent lines.</li>
+      <li>Blue means waiting for you, amber means an agent is working, red means failed, and white means done.</li></ul></div>
+  </div>
+  <p class="foot">The run, its times and its costs are sample data. Dark panel only; a light theme would be a white enamel panel with black track.</p>
+</div></section>
+
+<script>
+{
+const $ = id => document.getElementById(id)
+const S = [
+  { id:"read", n:"Read ticket", g:"Plan", x:95, y:165 },
+  { id:"plan", n:"Plan", g:"Plan", x:225, y:165 },
+  { id:"appr", n:"Approve plan", g:"Plan", x:355, y:165, you:true },
+  { id:"impl", n:"Implement", g:"Build", x:540, y:100 },
+  { id:"tests", n:"Write tests", g:"Build", x:540, y:230 },
+  { id:"run", n:"Run tests", g:"Verify", x:720, y:165 },
+  { id:"rev", n:"Review", g:"Verify", x:860, y:165 },
+  { id:"sign", n:"Sign-off", g:"Ship", x:1000, y:165, you:true },
+  { id:"mr", n:"Open MR", g:"Ship", x:1125, y:165 }
+]
+const by = Object.fromEntries(S.map(s => [s.id, s]))
+const IV = [
+  { id:"read", a:0, b:2, k:"run", c:.04 }, { id:"plan", a:2, b:5, k:"run", c:.21 }, { id:"appr", a:5, b:9, k:"ask" },
+  { id:"impl", a:9, b:15, k:"run", c:.61 }, { id:"tests", a:9, b:13, k:"run", c:.37 },
+  { id:"run", a:15, b:16, k:"run", end:"failed", c:.03 }, { id:"impl", a:16, b:19, k:"run", c:.27 }, { id:"run", a:19, b:20, k:"run", c:.03 },
+  { id:"rev", a:20, b:23, k:"run", c:.29 }, { id:"sign", a:23, b:31, k:"ask" }, { id:"mr", a:31, b:32, k:"run", c:.05 }
+]
+const LINKS = [["read","plan",2],["plan","appr",5],["appr","impl",9],["appr","tests",9],["impl","run",15],["tests","run",15],["run","impl",16],["impl","run",19],["run","rev",20],["rev","sign",23],["sign","mr",31]]
+const SECS = [["Plan",20,425],["Build",435,645],["Verify",655,930],["Ship",940,1180]]
+const END = 32
+let t, timer, playing = true
+const clock = m => { const d = new Date(2026, 11, 10, 9, 41 + Math.floor(m)); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") }
+const state = id => { let v = "wait"; for (const iv of IV) if (iv.id === id && iv.a <= t) v = t < iv.b ? iv.k : (iv.end || "done"); return v }
+const cost = id => IV.filter(iv => iv.id === id && iv.b <= t).reduce((a, iv) => a + (iv.c || 0), 0)
+const lastEnd = id => IV.filter(iv => iv.id === id && iv.b <= t).map(iv => iv.b).pop()
+const loopOn = () => t >= 16 && t < 19
+const fl = (txt, n, key) => `<span class="fl" data-k="${key}">${txt.toUpperCase().padEnd(n).slice(0, n).split("").map(c => `<i>${c === " " ? "&nbsp;" : c}</i>`).join("")}</span>`
+const prev = new Map()
+const flipDiff = () => { for (const f of document.querySelectorAll(".fl[data-k]")) { const k = f.dataset.k, cells = [...f.children], old = prev.get(k) || ""; cells.forEach((c, j) => { if ((old[j] || " ") !== c.textContent.replace(/ /g, " ")) { c.style.animationDelay = j * 26 + "ms"; c.classList.add("flip") } }); prev.set(k, cells.map(c => c.textContent.replace(/ /g, " ")).join("")) } }
+const route = (a, b) => { const A = by[a], B = by[b]; if (A.y === B.y) return `M${A.x} ${A.y}H${B.x}`; const m1 = A.x + (B.x - A.x) * .38, d = Math.abs(B.y - A.y); return `M${A.x} ${A.y}H${m1}L${m1 + d} ${B.y}H${B.x}` }
+const TRACK = [["read","plan"],["plan","appr"],["appr","impl"],["appr","tests"],["impl","run"],["tests","run"],["run","rev"],["rev","sign"],["sign","mr"]]
+function render() {
+  const st = Object.fromEntries(S.map(s => [s.id, state(s.id)]))
+  const act = S.filter(s => st[s.id] === "run" || st[s.id] === "ask"), fail = S.find(s => st[s.id] === "failed")
+  const total = S.reduce((a, s) => a + cost(s.id), 0), allDone = S.every(s => st[s.id] === "done")
+  const now = act.find(s => st[s.id] === "ask") || act[0] || fail
+  const stTxt = allDone ? ["arrived", "green"] : now ? (st[now.id] === "ask" ? ["your turn", "blue"] : st[now.id] === "failed" ? ["failed", "red"] : ["working", "amber"]) : ["ready", "dimr"]
+  $("board").innerHTML = `<div class="bh"><span>Time</span><span>Run · now at</span><span>Status</span><span>Cost</span></div><div class="br"><span class="t">09:41</span><span>${fl("JIRA-1482 " + (allDone ? "Open MR" : act.map(s => s.n).join(" + ") || (fail ? fail.n : "Read ticket")), 30, "b-n")}</span><span class="${stTxt[1]}">${fl(stTxt[0], 9, "b-s")}</span><span>${fl("$" + total.toFixed(2), 6, "b-c")}</span></div>`
+  let m = ""
+  for (const [n, x1, x2] of SECS) {
+    const ss = S.filter(s => s.g === n), dn = ss.filter(s => st[s.id] === "done").length, a = ss.some(s => st[s.id] === "ask") ? "ask" : ss.some(s => st[s.id] === "run") ? "run" : ""
+    m += `<rect class="sec ${a}" x="${x1}" y="14" width="${x2 - x1}" height="300" rx="6"/><text class="secl" x="${x1 + 14}" y="300">${n.toUpperCase()}</text><text class="secn" x="${x2 - 14}" y="300" text-anchor="end">${dn}/${ss.length}</text>`
+  }
+  const lo = loopOn()
+  m += `<path class="sid ${lo ? "on" : ""}" d="M720 146V58Q720 40 702 40H560Q542 40 542 58V82"/><text class="sidl ${lo ? "on" : ""}" x="590" y="32" text-anchor="middle">SEND BACK${t >= 16 ? " · 1" : ""}</text>`
+  for (const [a, b] of TRACK) { const v = st[a] !== "done" ? "wait" : st[b] === "wait" ? "done" : st[b]; m += `<path class="trk ${v}" d="${route(a, b)}"/>` }
+  for (const x of [430, 650, 935]) m += `<line class="joint" x1="${x}" y1="60" x2="${x}" y2="270"/>`
+  for (const s of S) {
+    if (!s.you) continue
+    const v = st[s.id], cls = v === "ask" ? "held" : v === "done" ? "clear" : ""
+    const sx = s.x - 45
+    m += `<g class="sig ${cls}"><line class="post" x1="${sx}" y1="${s.y - 18}" x2="${sx}" y2="${s.y - 40}"/><rect class="head" x="${sx - 8}" y="${s.y - 58}" width="16" height="18" rx="8"/><circle class="asp" cx="${sx}" cy="${s.y - 49}" r="5"/></g>`
+  }
+  for (const s of S) {
+    const v = st[s.id], w = 118, e = lastEnd(s.id)
+    const meta = v === "run" ? "working" : v === "ask" ? "waiting for you" : v === "failed" ? "failed · tests" : v === "done" ? clock(e) + (cost(s.id) ? " · $" + cost(s.id).toFixed(2) : "") : "–"
+    m += `<g class="pl ${v}"><rect class="p" x="${s.x - w / 2}" y="${s.y - 17}" width="${w}" height="34" rx="3"/><circle class="lp" cx="${s.x - w / 2 + 14}" cy="${s.y}" r="5"/>${s.you ? `<circle class="you" cx="${s.x - 22}" cy="${s.y - 52}" r="3.6"/><path class="you" d="M${s.x - 29} ${s.y - 40}q7 -9 14 0z"/>` : ""}<text class="nm" x="${s.x - w / 2 + 26}" y="${s.y + 5}">${s.n}</text><text class="mt" x="${s.x}" y="${s.y + 33}" text-anchor="middle">${meta}</text></g>`
+  }
+  ;["t1", "t2"].forEach((k, j) => { const s = act[j]; m += `<g class="train ${s ? st[s.id] : ""}" style="transform:translate(${s ? s.x + 8 : 60}px,${s ? s.y - 34 : 165}px);opacity:${s ? 1 : 0}"><rect width="48" height="12" rx="6"/><text x="24" y="9.5" text-anchor="middle">${s ? (st[s.id] === "ask" ? "YOU" : "AGENT") : ""}</text></g>` })
+  $("mim").innerHTML = m
+  // figures
+  const agent = IV.filter(iv => iv.k === "run" && iv.a < t).reduce((a, iv) => a + Math.min(t, iv.b) - iv.a, 0)
+  const you = IV.filter(iv => iv.k === "ask" && iv.a < t).reduce((a, iv) => a + Math.min(t, iv.b) - iv.a, 0)
+  $("figs").innerHTML = `<div><b>${Math.round(t)} min</b><span>Run time so far</span></div><div><b style="color:var(--amber)">${Math.round(agent)} min</b><span>Agent work (parallel counted twice)</span></div><div><b style="color:var(--blue)">${Math.round(you)} min</b><span>Waiting for you</span></div><div><b style="color:${t >= 16 ? "var(--red)" : "var(--paint)"}">${t >= 16 ? 1 : 0}</b><span>Send-backs</span></div>`
+  drawMar()
+  flipDiff()
+}
+const mar = $("mar")
+function drawMar() {
+  const W = mar.clientWidth, H = mar.clientHeight
+  if (!W) return
+  const L = 120, R = 24, T = 16, B = 34, x = m => L + (m / END) * (W - L - R), row = id => T + S.findIndex(s => s.id === id) * ((H - T - B) / (S.length - 1))
+  let g = ""
+  for (const s of S) g += `<line x1="${L}" x2="${W - R}" y1="${row(s.id)}" y2="${row(s.id)}" stroke="#23282c"/><text x="${L - 12}" y="${row(s.id) + 4}" text-anchor="end" fill="${s.you ? "var(--blue)" : "#aeb7bd"}" font-size="13">${s.n}</text>`
+  for (let m = 0; m <= END; m += 4) g += `<line x1="${x(m)}" x2="${x(m)}" y1="${T}" y2="${H - B}" stroke="#1d2226"/><text x="${x(m)}" y="${H - 12}" text-anchor="middle" fill="#7d848b" font-size="12" font-family="JetBrains Mono">${m}m</text>`
+  for (const [a, b, at] of LINKS) if (t >= at) { const back = row(b) < row(a); g += `<line x1="${x(at)}" x2="${x(at)}" y1="${row(a)}" y2="${row(b)}" stroke="${back ? "var(--amber)" : "#9aa3a9"}" stroke-width="${back ? 3 : 2}" ${back ? 'stroke-dasharray="6 4"' : ""}/>` }
+  for (const iv of IV) {
+    if (iv.a > t) continue
+    const e = Math.min(t, iv.b), live = t < iv.b, col = iv.k === "ask" ? "var(--blue)" : live ? "var(--amber)" : iv.end === "failed" && !live ? "var(--red)" : "var(--paint)"
+    g += `<line x1="${x(iv.a)}" x2="${x(e)}" y1="${row(iv.id)}" y2="${row(iv.id)}" stroke="${col}" stroke-width="7" stroke-linecap="round"/>`
+    if (iv.end === "failed" && !live) g += `<circle cx="${x(iv.b)}" cy="${row(iv.id)}" r="7" fill="var(--red)"/>`
+  }
+  if (t >= 13) g += `<line x1="${x(13)}" x2="${x(Math.min(t, 15))}" y1="${row("tests")}" y2="${row("tests")}" stroke="#7d848b" stroke-width="2" stroke-dasharray="2 4"/>`
+  g += `<line x1="${x(t)}" x2="${x(t)}" y1="${T - 6}" y2="${H - B}" stroke="var(--amber)" stroke-width="1.5"/><text x="${x(t)}" y="${T - 4}" fill="var(--amber)" font-size="11" font-family="JetBrains Mono" text-anchor="${x(t) > W - 60 ? "end" : "middle"}" paint-order="stroke" stroke="#0d0e0f" stroke-width="4">now</text>`
+  if (t >= 31 && W > 620) g += `<text x="${x(27)}" y="${row("sign") - 12}" fill="var(--blue)" font-size="13" text-anchor="middle" paint-order="stroke" stroke="#0d0e0f" stroke-width="4">8 min waiting for your sign-off</text>`
+  if (t >= 16 && W > 620) g += `<text x="${x(16) + 8}" y="${(row("run") + row("impl")) / 2}" fill="var(--amber)" font-size="13" paint-order="stroke" stroke="#0d0e0f" stroke-width="4">sent back</text>`
+  mar.innerHTML = g
+}
+const marObs = new ResizeObserver(drawMar); marObs.observe(mar)
+const tick = () => { t = t >= END + 3 ? 0 : t + .25; render(); timer = setTimeout(tick, 200) }
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; $("play").classList.toggle("on", playing); clearTimeout(timer); if (playing) tick() }
+$("restart").onclick = () => { t = 0; prev.clear(); render() }
+t = 0; render()
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) { t = 24; render(); $("play").click() } else timer = setTimeout(tick, 600)
+}
+</script>
+</body>
+</html>

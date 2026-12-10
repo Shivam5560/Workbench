@@ -8,19 +8,20 @@ afterEach(cleanup)
 const st = (id: string, type: StationIn["type"], state: StationIn["state"], extra: Partial<StationIn> = {}): StationIn =>
   ({ id, no: id, name: id, type, parallelGroup: null, backTo: null, state, sub: "", ...extra })
 
-test("your tasks are person squares, agents are circles with an icon", () => {
+test("every station is a name plate with a lamp; your tasks stand behind a signal with the person mark", () => {
   const { container: c } = render(<RunGraph stations={[st("a", "agent", "done"), st("g", "gate", "ask"), st("i", "input", "wait")]} />)
   const g = (id: string) => c.querySelector(`[data-step="${id}"]`)!
   expect(g("a").classList.contains("agent")).toBe(true)
-  expect(g("a").querySelector("circle.c")).toBeTruthy()
-  expect(g("a").querySelector("path.ic")).toBeTruthy()
+  expect(g("a").querySelector("rect.c")).toBeTruthy()
+  expect(g("a").querySelector("circle.lp")).toBeTruthy()
+  expect(g("a").querySelector(".sig")).toBeNull()
   for (const id of ["g", "i"]) {
     expect(g(id).classList.contains("you")).toBe(true)
-    expect(g(id).querySelector("rect.c")).toBeTruthy()
-    expect(g(id).querySelector(".mark")).toBeTruthy()
+    expect(g(id).querySelector(".sig .mark")).toBeTruthy()
   }
   expect(g("g").getAttribute("aria-label")).toBe("g g, your task")
   expect(g("g").classList.contains("ask")).toBe(true)
+  expect(c.querySelectorAll(".train").length).toBe(1) // one train on the block that waits for you
 })
 
 test("the track into a waiting task flows; tracks ahead are muted", () => {
@@ -105,12 +106,12 @@ test("the time layout draws a lead-in from the run's start; topology does not", 
   expect(c.querySelector(".origin")).toBeNull()
 })
 
-test("a crowded label drops a row instead of overlapping", () => {
-  const s = [st("a", "agent", "done", { secs: 600 }), st("b", "agent", "done", { secs: 1 }), st("c", "agent", "run", { secs: 1 })]
+test("a name too long for its plate is cut short; the label keeps the full name", () => {
+  const s = [st("a", "agent", "done", { secs: 600, name: "Investigate the flaky integration suite" }), st("b", "agent", "done", { secs: 1 }), st("c", "agent", "run", { secs: 1 })]
   const { container: c } = render(<RunGraph stations={s} mode="time" />)
-  const y = (id: string) => +c.querySelector(`[data-step="${id}"] text.n`)!.getAttribute("y")!
-  expect(y("b")).toBe(y("a") + 30)
-  expect(y("c")).toBe(y("a"))
+  const a = c.querySelector('[data-step="a"]')!
+  expect(a.querySelector("text.n")!.textContent!.endsWith("…")).toBe(true)
+  expect(a.getAttribute("aria-label")).toBe("a Investigate the flaky integration suite")
 })
 
 test("the graph takes the card's full width, and a long pipeline widens and scrolls instead of squeezing", () => {
@@ -119,7 +120,7 @@ test("the graph takes the card's full width, and a long pipeline widens and scro
   expect(few.style.width).toBe("100%")
   const ids = Array.from({ length: 20 }, (_, i) => "s" + i)
   const many = render(<RunGraph stations={ids.map(id => st(id, "agent", "done"))} />).container.querySelector("svg.rg") as SVGSVGElement
-  expect(many.getAttribute("viewBox")!.startsWith("0 0 1800 ")).toBe(true)
+  expect(many.getAttribute("viewBox")!.startsWith("0 0 2218 ")).toBe(true) // 90 + 19 gaps of 112: room for name plates
   expect(many.style.width).toBe("100%")
-  expect(parseFloat(many.style.minWidth)).toBeGreaterThan(1600) // wider than most cards: it scrolls instead of squeezing
+  expect(parseFloat(many.style.minWidth)).toBeGreaterThan(1800) // wider than most cards: it scrolls instead of squeezing
 })

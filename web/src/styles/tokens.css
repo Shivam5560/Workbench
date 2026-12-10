@@ -1,42 +1,54 @@
-/* Carbon: neutral black or warm white, lime for agents and progress, blue only for "your task", red only for failure.
-   Exactly two themes, chosen in the app (shell/theme.ts sets [data-theme]); dark is the default. No system mode.
-   Older token names are kept as aliases so every screen follows: --line is the accent, --signal-red* is now your-task blue. */
+/* Departure Board: a signal box. Dark is the board itself (matte flap black on brushed steel, white paint);
+   Light is a white enamel panel with black paint. Exactly two themes, chosen in the app (shell/theme.ts sets [data-theme]).
+   Meanings: amber = an agent is working (and the primary action), blue = waiting for you, red = failed,
+   white paint / green lamp = done. Older token names stay as aliases below so every screen follows. */
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
 @import "@fontsource/jetbrains-mono/600.css";
+@import "@fontsource/saira-semi-condensed/400.css";
+@import "@fontsource/saira-semi-condensed/500.css";
+@import "@fontsource/saira-semi-condensed/600.css";
+@import "@fontsource/saira-semi-condensed/700.css";
+@import "@fontsource/saira-condensed/600.css";
+@import "@fontsource/saira-condensed/700.css";
 
 :root {
-  --ground: #0A0A0A; --chrome: #0D0D0D; --panel: #101010; --sunk: #171717;
-  --ink: #EDEDED; --ink-2: #A8A8A8; --ink-3: #858585;
-  --rule: #222222; --rule-2: #2E2E2E;
-  --accent: #A3E635; --accent-text: #C8F27A; --accent-tint: rgba(163,230,53,.10); --on-accent: #0A0A0A;
-  --human: #60A5FA; --human-text: #A9CCFC; --human-tint: rgba(96,165,250,.12); --human-dim: #2E4F78; --on-human: #04152B;
-  --danger: #F87171; --danger-text: #FCA5A5; --danger-tint: rgba(248,113,113,.10);
-  --loop: #FB923C;
-  --proj-1: #A3E635; --proj-2: #22D3EE; --proj-3: #FB923C; --proj-4: #C084FC;
-  --diff-add: #BEF264; --diff-add-bg: rgba(163,230,53,.08); --diff-del: #FCA5A5; --diff-del-bg: rgba(248,113,113,.09);
+  --ground: #131517; --chrome: #0B0C0D; --panel: #1A1D20; --sunk: #0E0F10;
+  --ink: #F2F1EC; --ink-2: #B9BFC4; --ink-3: #8A9197;
+  --rule: #272B2F; --rule-2: #383E43;
+  --accent: #FFB21A; --accent-text: #FFC95C; --accent-tint: rgba(255,178,26,.12); --on-accent: #121212;
+  --human: #5AA9FF; --human-text: #A8D0FF; --human-tint: rgba(90,169,255,.13); --human-dim: #24496F; --on-human: #05172B;
+  --danger: #FF4A3D; --danger-text: #FF9C94; --danger-tint: rgba(255,74,61,.12);
+  --done: #5FD27A; --paint: #F2F1EC; --track: #39434A; --enamel: #161C20; --enamel-2: #1C2429; --plate: #0E1316;
+  --loop: #FFB21A;
+  --proj-1: #FFB21A; --proj-2: #22D3EE; --proj-3: #FF7A45; --proj-4: #C084FC;
+  --diff-add: #8EE6A0; --diff-add-bg: rgba(95,210,122,.09); --diff-del: #FF9C94; --diff-del-bg: rgba(255,74,61,.09);
   --yaml-key: #C4B5FD; --yaml-value: #5EEAD4; --yaml-type: #FCD34D;
-  --shadow-float: 0 14px 36px -8px rgba(0,0,0,.7), 0 2px 6px rgba(0,0,0,.5);
+  --shadow-float: 0 16px 38px -10px rgba(0,0,0,.75), 0 2px 6px rgba(0,0,0,.5);
+  --bevel: inset 0 1px 0 rgba(255,255,255,.05);
   color-scheme: dark;
 
-  --font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font: "Saira Semi Condensed", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --display: "Saira Condensed", "Saira Semi Condensed", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
   --ease: cubic-bezier(.16,1,.3,1);
-  --r-xs: 5px; --r-sm: 7px; --r-md: 9px; --r-lg: 12px; --r-xl: 12px; --r-pill: 99px;
+  --r-xs: 2px; --r-sm: 3px; --r-md: 4px; --r-lg: 6px; --r-xl: 6px; --r-pill: 3px;
   --s-xxs: 4px; --s-xs: 8px; --s-sm: 10px; --s-md: 14px; --s-lg: 18px; --s-xl: 22px;
 }
 :root[data-theme="light"] {
-  --ground: #F6F6F4; --chrome: #FBFBFA; --panel: #FFFFFF; --sunk: #F1F1EE;
-  --ink: #111111; --ink-2: #4D4D4D; --ink-3: #6B6B6B;
-  --rule: #E4E4E0; --rule-2: #D4D4CF;
-  --accent: #65A30D; --accent-text: #3F6212; --accent-tint: rgba(101,163,13,.10); --on-accent: #FFFFFF;
-  --human: #2563EB; --human-text: #1D4ED8; --human-tint: rgba(37,99,235,.08); --human-dim: #C9D8FA; --on-human: #FFFFFF;
-  --danger: #DC2626; --danger-text: #B91C1C; --danger-tint: rgba(220,38,38,.07);
-  --loop: #C2410C;
-  --proj-1: #65A30D; --proj-2: #0891B2; --proj-3: #EA580C; --proj-4: #9333EA;
+  --ground: #E7E8E4; --chrome: #F6F6F3; --panel: #FFFFFF; --sunk: #F0F0EC;
+  --ink: #111315; --ink-2: #44494E; --ink-3: #5F656A;
+  --rule: #DCDDD8; --rule-2: #C3C5C0;
+  --accent: #F2A200; --accent-text: #8A5300; --accent-tint: rgba(242,162,0,.13); --on-accent: #111111;
+  --human: #1F6FD1; --human-text: #17569F; --human-tint: rgba(31,111,209,.09); --human-dim: #C6DBF6; --on-human: #FFFFFF;
+  --danger: #C8231A; --danger-text: #A61C14; --danger-tint: rgba(200,35,26,.08);
+  --done: #1E8A43; --paint: #111315; --track: #C9CCC7; --enamel: #F7F7F4; --enamel-2: #EFF0EC; --plate: #FFFFFF;
+  --loop: #C77F00;
+  --proj-1: #D98F00; --proj-2: #0891B2; --proj-3: #E4572E; --proj-4: #9333EA;
   --diff-add: #166534; --diff-add-bg: rgba(22,163,74,.09); --diff-del: #B91C1C; --diff-del-bg: rgba(220,38,38,.07);
   --yaml-key: #7A3FB0; --yaml-value: #0B7A6C; --yaml-type: #9A5B00;
-  --shadow-float: 0 12px 32px -8px rgba(17,17,17,.22), 0 2px 6px rgba(17,17,17,.08);
+  --shadow-float: 0 12px 30px -8px rgba(17,17,17,.22), 0 2px 6px rgba(17,17,17,.08);
+  --bevel: inset 0 1px 0 rgba(255,255,255,.8);
   color-scheme: light;
 }
 
@@ -59,7 +71,7 @@
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--ground); color: var(--ink);
-  font: 400 14px/1.45 var(--font); font-feature-settings: "tnum", "cv11";
+  font: 400 14px/1.45 var(--font); font-feature-settings: "tnum";
   -webkit-font-smoothing: antialiased;
 }
 body, .panel, .side, .nav, .gbtn, .status { transition: background-color .25s var(--ease), color .25s var(--ease), border-color .25s var(--ease); }
@@ -67,6 +79,8 @@ body, .panel, .side, .nav, .gbtn, .status { transition: background-color .25s va
 button, textarea, input, select { font: inherit; color: inherit; }
 textarea, input { caret-color: var(--accent); }
 code, pre { font-family: var(--mono); }
+/* Board lettering: headings are painted in condensed caps. */
+h1, h2, h3 { font-family: var(--display); font-weight: 700; text-transform: uppercase; letter-spacing: .02em; }
 button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .num { font-variant-numeric: tabular-nums; }
 [hidden] { display: none !important; }

@@ -60,7 +60,8 @@
 }
 @container (max-width: 760px) {
   .fields { grid-template-columns: 1fr; }
-  .view.home .hact input { width: 100%; }
+  .view.home .hact { height: auto; flex-wrap: nowrap; }
+  .view.home .hact input { width: auto; flex: 1; min-width: 0; }
 }
 @container (max-width: 480px) {
   .lrow { grid-template-columns: 1fr; }

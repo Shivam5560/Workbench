@@ -46,6 +46,18 @@ export type Step = Omit<SnapStep, "status" | "secs"> & {
   output?: string // its result: an agent's last message, a check's command output
   carried?: { usd: number; tokens: number; secs: number; models: UsageRow[] } // what it took in the run it came from
   live?: { usd: number; tokens: number } // the running estimate already in cost and tokens, until its usage comes
+  spans?: Span[] // every stretch of work or waiting, for the run's timeline (rebuilt from step_status on replay)
+}
+// One stretch of a step: an agent working (run) or the run waiting for you (ask), until it ended (b) and how.
+export type Span = { a: number; b: number | null; k: "run" | "ask"; end?: "done" | "failed" | "wait" }
+function spansAt(spans: Span[] | undefined, st: StationState, ts: number): Span[] {
+  const list = spans ?? [], last = list[list.length - 1], open = last && last.b === null
+  if (st === "run" || st === "ask") {
+    if (open && last.k === st) return list
+    const closed = open ? [...list.slice(0, -1), { ...last, b: ts }] : list
+    return [...closed, { a: ts, b: null, k: st }]
+  }
+  return open ? [...list.slice(0, -1), { ...last, b: ts, end: st === "done" || st === "failed" ? st : "wait" }] : list
 }
 export type FeedItem = {
   id: number; kind: "tool" | "think" | "ms" | "me" | "reply"; step: string | null; text?: string
@@ -126,9 +138,9 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
   switch (e.kind) {
     case "step_status": {
       const st = STATION[d.status] ?? "wait"
-      patch(e.step_id, x => st === "wait" ? { status: st, start: null, end: null, subagents: {} }
-        : st === "run" || st === "ask" ? { status: st, start: x.start === null || x.end !== null ? e.ts : x.start, end: null }
-        : { status: st, end: e.ts, subagents: {}, ...(d.carried_from ? { carried_from: d.carried_from, carried: d.carried } : {}),
+      patch(e.step_id, x => st === "wait" ? { status: st, start: null, end: null, subagents: {}, spans: spansAt(x.spans, st, e.ts) }
+        : st === "run" || st === "ask" ? { status: st, start: x.start === null || x.end !== null ? e.ts : x.start, end: null, spans: spansAt(x.spans, st, e.ts) }
+        : { status: st, end: e.ts, subagents: {}, spans: spansAt(x.spans, st, e.ts), ...(d.carried_from ? { carried_from: d.carried_from, carried: d.carried } : {}),
             ...(d.handed_from ? { shared: { kind: "handed", from_name: d.handed_from } } : {}) })
       if (st === "done" || st === "failed")
         n.reworking = s.reworking.filter(g => s.steps.find(x => x.id === g)?.on_send_back !== e.step_id)
@@ -235,7 +247,7 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
       n.run = { ...s.run, status: d.status, ended_at: ended ? e.ts : null }
       if (ended) n.reworking = []
       // interrupted steps go back to waiting with no clock, so a resumed run times them afresh
-      if (ended) n.steps = s.steps.map(x => (x.status === "run" || x.status === "ask" ? { ...x, status: "wait", start: null, end: null, subagents: {} } : x))
+      if (ended) n.steps = s.steps.map(x => (x.status === "run" || x.status === "ask" ? { ...x, status: "wait", start: null, end: null, subagents: {}, spans: spansAt(x.spans, "wait", e.ts) } : x))
       if (d.status !== "queued") n.queuePosition = 0
       break
     }

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react"
+import { Flap } from "../board/Flap"
 import { openProject, pickFolder, type HomeJson, type Project } from "../api"
 import { Mini } from "../history/mini"
 import { hhmm, when } from "../history/when"
@@ -23,6 +24,9 @@ const Folder = () => <svg className="i" viewBox="0 0 16 16" aria-hidden="true"><
 const stem = (file: string) => (file.split("/").pop() ?? file).replace(/\.ya?ml$/, "")
 // Lines that need you first, then running ones, then the rest; Array.sort is stable inside each group.
 const rank = (l: HomeLine) => (l.run?.ask ? 0 : l.run?.status === "running" ? 1 : 2)
+
+// The flap word in a line's status cell, per status class; others show their first word.
+const BOARD: Record<string, string> = { red: "Your turn", blue: "Running", ok: "Arrived" }
 
 export function HomeView({ home, onOpenRun, onOpenProject, onCreatePipeline, onOpened }: Props) {
   const [path, setPath] = useState("")
@@ -76,7 +80,7 @@ export function HomeView({ home, onOpenRun, onOpenProject, onCreatePipeline, onO
       {error && <p className="err" role="alert">{error}</p>}
       <div className="lines">
         {lines.map(l => {
-          const st = homeStatus(l, now), r = l.run, pipe = l.pipelines.find(p => p.default) ?? l.pipelines[0]
+          const st = homeStatus(l, now), flap = BOARD[st.cls] ?? st.words.split(" ")[0], r = l.run, pipe = l.pipelines.find(p => p.default) ?? l.pipelines[0]
           return (
             <div key={l.key} className={"lrow" + (r?.ask ? " need" : "")} data-line={lineName(l.line_index)} role="button" tabIndex={0}
               onClick={() => go(l)} onKeyDown={key(l)}>
@@ -90,7 +94,8 @@ export function HomeView({ home, onOpenRun, onOpenProject, onCreatePipeline, onO
                 </div>
               </div>
               <div className={"stt " + st.cls}>
-                <b>{st.words}</b><small>{st.sub}</small>
+                <Flap size={9} text={flap} tone={st.cls === "red" ? "blue" : st.cls === "blue" ? "amber" : st.cls === "ok" ? "green" : st.words === "Failed" ? "red" : "dim"} />
+                {st.words !== flap && <b>{st.words}</b>}<small>{st.sub}</small>
                 {st.createPipeline && <button className="sbtn" type="button" onClick={e => { e.stopPropagation(); onCreatePipeline(l.key) }}>Create a pipeline</button>}
               </div>
               <span className="go"><Chev /></span>
