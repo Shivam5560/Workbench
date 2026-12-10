@@ -72,7 +72,7 @@ function meta(s: StationIn, overlay: Overlay): string {
 type Band = { x: number; w: number; label: string; done: number; total: number; active: "" | "run" | "ask" }
 
 // Consecutive stage groups with the same `stage` make one band, split halfway between neighbouring stations.
-function bands(st: StationIn[][], xOf: (g: StationIn[]) => number, width = 1000): Band[] {
+function bands(st: StationIn[][], xOf: (g: StationIn[]) => number, width = 1000, half: (g: StationIn[]) => number = () => 0): Band[] {
   const runs: { name: string; groups: StationIn[][] }[] = []
   for (const g of st) {
     const name = g[0].stage ?? ""
@@ -86,8 +86,8 @@ function bands(st: StationIn[][], xOf: (g: StationIn[]) => number, width = 1000)
     if (!r.name) return
     const first = xOf(r.groups[0]), lastX = xOf(r.groups[r.groups.length - 1])
     const prev = runs[i - 1], next = runs[i + 1]
-    const x0 = prev ? (xOf(prev.groups[prev.groups.length - 1]) + first) / 2 + BAND_GAP / 2 : 10
-    const x1 = next ? (lastX + xOf(next.groups[0])) / 2 - BAND_GAP / 2 : width - 10
+    const x0 = prev ? (xOf(prev.groups[prev.groups.length - 1]) + first) / 2 + BAND_GAP / 2 : Math.max(2, Math.min(10, first - half(r.groups[0]) - 8)) // the first plate sits inside
+    const x1 = next ? (lastX + xOf(next.groups[0])) / 2 - BAND_GAP / 2 : Math.min(width - 2, Math.max(width - 10, lastX + half(r.groups[r.groups.length - 1]) + 8))
     const members = r.groups.flat()
     const active = members.some(s => s.state === "ask") ? "ask" : members.some(s => s.state === "run") ? "run" : ""
     out.push({ x: x0, w: x1 - x0, label: r.name, done: members.filter(s => s.state === "done").length, total: members.length, active })
@@ -157,7 +157,7 @@ export function RunGraph({ stations, selected, onSelect, onHover, mode = "topolo
   const { pos, segments, loops } = layout(stations, W, xs)
   const by = Object.fromEntries(stations.map(s => [s.id, s]))
   const st = stages(stations)
-  const bs = bands(st, g => pos[g[0].id].x, W)
+  const bs = bands(st, g => pos[g[0].id].x, W, g => Math.max(...g.map(fullPlate)) / 2)
   const h = H + (bs.length ? BAND_H : 0)
   const baseW = Math.max(cardPx, minW * PX_PER_UNIT) // the drawing's width at 100%
   const boxH = Math.round(baseW * h / W) + 10 // the box keeps this height whatever the zoom (padding included)

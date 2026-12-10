@@ -13,7 +13,9 @@ svg.rg { height: auto; display: block; margin: auto; overflow: visible; font-fam
 
 /* stage sections: enamel panels with an engraved label and a done count */
 .band { pointer-events: none; }
-.band rect:first-child { fill: none; stroke: none; } /* stages are named by their label and progress rule, not boxed */
+.band rect:first-child { fill: var(--sunk); stroke: none; transition: fill .3s var(--ease); } /* a soft shaded area per stage, no outline */
+.band.run rect:first-child { fill: color-mix(in srgb, var(--accent) 9%, transparent); }
+.band.ask rect:first-child { fill: color-mix(in srgb, var(--human) 10%, transparent); }
 .band .bl { font: 700 11px var(--display); letter-spacing: .18em; fill: var(--ink-3); }
 .band .bn { font: 600 11px var(--mono); fill: var(--ink-3); }
 .band.run .bl, .band.run .bn { fill: var(--accent-text); }
