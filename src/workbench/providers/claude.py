@@ -254,7 +254,8 @@ READ_LEAN = ("Everything you read stays in your context and is billed again on e
              "works, send one per area (several in one message). Give each the question, where to look, what to "
              "leave to the others and what to report back. Then read yourself only the lines your decisions "
              "depend on. Look up a single known file or symbol yourself. Create files with the Write tool, not "
-             "shell heredocs.")
+             "shell heredocs. A file you read or wrote stays in your context: don't read it again unless it changed. "
+             "Every call sends your whole context again: put related commands in one call, and don't poll.")
 SCOUT = ("You find and read code and documents for another agent, which sees only your final reply. Search first "
          "and read what answers the question. Reply with the facts asked for, each with file:line, and quote "
          "exact lines where wording or logic matters. Say what you looked for and did not find. Never guess. "
