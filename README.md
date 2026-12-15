@@ -19,7 +19,7 @@ Share it: push a version tag (`git tag v0.3.0 && git push origin v0.3.0`). The R
 
 - App home: `~/.workbench` (override with `WORKBENCH_HOME`): run store, settings, and `worktrees/`.
 - Pipelines, per agent, inside each project: `.claude/pipelines/*.yaml` (Claude Code), `.codex/pipelines/*.yaml` (Codex), `.github/pipelines/*.yaml` (GitHub Copilot).
-- A full software pipeline ships in [`pipelines/`](pipelines/sdlc/README.md): requirement → spec → plan → build → code, UX and QA review → PR. Copy `pipelines/sdlc.yaml` and `pipelines/sdlc/` into a project's `.claude/pipelines/`. Its fix rounds re-check only what the fix changed.
+- **SDLC pipeline, out of the box:** requirement → spec → plan → build → code, UX and QA review → PR ([how it works](src/workbench/starter/sdlc/README.md)). On a project's page, **Add SDLC pipeline** copies it into `.claude/pipelines/`. It becomes the default pipeline unless the project already has one. It also turns on, in the project's `.claude/settings.json`, the plugins its stations use that you have installed (superpowers, ponytail, impeccable, taste-skill, ui-ux-pro-max, playwright, atlassian), and names the ones you don't have. Fix rounds re-check only what the fix changed.
 
 ## Agents and linked folders
 
@@ -92,7 +92,7 @@ Codex reports no dollars for a ChatGPT sign-in, so its figure is what the tokens
 
 While the run waits for you, the lower row is one Your turn panel. For a gate or input step it shows your decision, what you're deciding on (the last message of the station it reviews) and the files it changed; a failed check shows the end of its output instead. For a question or a permission the card takes the middle too. Claude Code's questions are listed on the left (with your answer under each one you've answered; click one to go to it) and the current question's options and your own answer are on the right, with Previous and Next. Keys 1–9 pick, arrows move, and a single-choice pick moves on by itself. **Full transcript** shows the usual panels for that station. Once you answer, they come back.
 
-- `inputs:` in a pipeline adds fields to the Start form (`text`, `longtext`, `choice`, `multichoice`, `links`, `files`, `yesno`). A `type: input` step (with `fields:`) stops the run and asks for them in a Your turn card. Every value is listed at the top of later agent prompts.
+- `inputs:` in a pipeline adds fields to the Start form (`text`, `longtext`, `choice`, `multichoice`, `links`, `files`, `yesno`). A `type: input` step (with `fields:`) stops the run and asks for them in a Your turn card. Every value is listed at the top of later agent prompts. A text value over 1,500 characters (a pasted BRD) is written to `~/.workbench/runs/<id>/inputs/_text/<field>.md` instead, and the prompt gives its path and first 300 characters: a step reads it only if it needs it.
 - Picked files are copied into `~/.workbench/runs/<id>/inputs`. Claude Code steps can only read them; Copilot can write there, and Codex reads them through its sandbox.
 - Claude Code questions (AskUserQuestion) show as Your turn cards and the answer reaches the agent. A message sent to a step while it is asking you something is held, not used to cancel the ask: it reaches the agent once you have answered (or you are told the step finished first). Codex and Copilot can't ask.
 - Claude Code steps can invoke plugin skills (checked live with `ponytail:ponytail-help`).

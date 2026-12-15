@@ -82,7 +82,9 @@ class Steps:
         body, missing = render_outputs(body, run.outputs)
         for ref in missing:
             R._emit(run.id, "text", step.id, {"text": f"{ref} has no output yet, so this step runs without it."})
-        prompt = prompt_head(row.title, all_fields(run.pipeline), values) + "\n\n" + body
+        # long values go to files, so the head stays short enough to repeat; a continuing step still needs the
+        # values that input steps added since its session started
+        prompt = prompt_head(row.title, all_fields(run.pipeline), values, inputs_dir(R.store.home, run.id)) + "\n\n" + body
         if state["note"]:
             prompt += f"\n\nNote from review: {state['note']}"
         if state.get("fix_from"):

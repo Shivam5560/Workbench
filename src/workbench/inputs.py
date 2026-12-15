@@ -105,7 +105,14 @@ def copy_files(fields: list[InputField], values: dict[str, Any], dest: Path) -> 
     return out
 
 
-def prompt_head(title: str, fields: list[InputField], values: dict[str, Any]) -> str:
+# A long text value (a pasted BRD) goes into every step's prompt, and continuing sessions hold it more than once.
+# Run 2's 6,859-character requirement was in 16 prompts. Above this length the prompt names a file instead.
+LONG_INPUT = 1500
+
+
+def prompt_head(title: str, fields: list[InputField], values: dict[str, Any], files: Path | None = None) -> str:
+    """The title and the run's values. With `files` (the run's inputs folder), a long text value is written there
+    and the prompt gives its path and first lines."""
     shared = {k for k, n in Counter(f.label for f in fields).items() if n > 1}
     lines = []
     for f in fields:
@@ -116,5 +123,11 @@ def prompt_head(title: str, fields: list[InputField], values: dict[str, Any]) ->
         if f.kind == "files":
             label += " (read-only copies)"
         text = ("Yes" if v else "No") if f.kind == "yesno" else ", ".join(v) if isinstance(v, list) else v
+        if files is not None and isinstance(text, str) and len(text) > LONG_INPUT:
+            kept = files / "_text" / f"{f.id}.md"  # apart from copied files, which keep their own names
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text(text, encoding="utf-8")
+            text = (f"{len(text):,} characters, in full in `{kept}` (read it when your task needs it). "
+                    f"It starts: {text[:300].strip()} …")
         lines.append(f"- {label}: {text}")
     return f"Run: {title}" + ("\nInputs:\n" + "\n".join(lines) if lines else "")

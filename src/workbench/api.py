@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import alerts, commands, limits, machines, placement, report, shared
+from . import alerts, commands, limits, machines, placement, report, sdlc, shared
 from .handoff import Hub
 from .audit import audit_lines
 from .linked import LinkedFolder, check_folder, linked_folders, saved, set_access
@@ -398,6 +398,18 @@ def create_app(port: int, services: Services | None = None, static_dir: Path | N
                         "inputs": [field_json(f) for f in p.inputs], "steps": steps})
         errors = [{"file": _rel(project, e.path), "line": e.line, "message": e.message} for e in bad]
         return {"pipelines": out, "errors": errors}
+
+    @app.post("/api/projects/{key}/pipelines/sdlc")
+    def pipeline_add_sdlc(key: str):
+        """Add the SDLC pipeline Workbench ships, and enable for the project the plugins it uses that you have."""
+        project = project_path(key)
+        with save_locks.setdefault(str(project.resolve()), threading.Lock()):
+            try:
+                return sdlc.install(project)
+            except sdlc.StarterExists as e:
+                return _err(409, str(e))
+            except sdlc.OutsideProject as e:
+                return _err(400, str(e))
 
     @app.get("/api/projects/{key}/pipelines/file")
     def pipeline_file_get(key: str, path: str):

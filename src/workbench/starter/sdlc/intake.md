@@ -3,7 +3,7 @@ Headless rules: to ask the human anything, use the AskUserQuestion tool (it paus
 
 The run's inputs are listed at the top of this message. Collect every source into one faithful document:
 
-1. The "Requirement" text, verbatim.
+1. The "Requirement" text, verbatim. A long one is given as a file path: put it into the document with a shell command (`cat`), don't retype it.
 2. If a Jira ticket is given: read it with the Atlassian MCP tools (getJiraIssue with view "full", then its comments, linked issues and sub-tasks, and any Confluence pages it links). Keep the summary, description, acceptance criteria, comments that change scope, and the names of attachments. If the Atlassian tools are missing or not signed in, say so in the document and carry on with the other sources.
 3. Reference links: read each (WebFetch, or the Atlassian tools for Confluence). Keep only what bears on the requirement.
 4. Attached files (read-only copies): read each; for images, describe what they show that matters (screens, flows, numbers, copy).

@@ -1634,3 +1634,4 @@ async def test_a_step_sent_a_fix_runs_even_when_it_would_be_skipped(runner, proj
     await until(lambda: status(runner, rid) in ("done", "failed"))
     assert status(runner, rid) == "done"
     assert [r.step_id for r in fake.requests] == ["a"]  # skipped first, then run to fix the check
+
