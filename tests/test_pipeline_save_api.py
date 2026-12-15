@@ -219,3 +219,33 @@ def test_step_json_carries_model(api, project):
     (project / ".claude/pipelines/m.yaml").write_text(
         "name: M\nsteps:\n  - id: a\n    name: A\n    type: agent\n    model: sonnet\n    prompt: p\n")
     assert get(api, key, ".claude/pipelines/m.yaml").json()["pipeline"]["steps"][0]["model"] == "sonnet"
+
+
+def test_add_the_sdlc_pipeline(api, project, tmp_path, monkeypatch):
+    mine = tmp_path / "me"
+    mine.mkdir()
+    (mine / "settings.json").write_text(json.dumps({"enabledPlugins": {
+        "superpowers@claude-plugins-official": True, "ponytail@ponytail": False, "other@x": True}}))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(mine))
+    (project / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"deny": ["Bash(rm:*)"]}}))
+    key = open_(api, project)
+    r = api.post(f"/api/projects/{key}/pipelines/sdlc")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["file"] == ".claude/pipelines/sdlc.yaml" and body["plugins"] == ["superpowers@claude-plugins-official"]
+    assert "ponytail@ponytail" in body["missing"]
+    assert (project / ".claude/pipelines/sdlc/build.md").is_file()
+    settings = json.loads((project / ".claude/settings.json").read_text())
+    assert settings == {"permissions": {"deny": ["Bash(rm:*)"]},
+                        "enabledPlugins": {"superpowers@claude-plugins-official": True}}
+    pipes = api.get(f"/api/projects/{key}/pipelines").json()
+    assert not pipes["errors"] and {p["name"] for p in pipes["pipelines"]} >= {"SDLC: requirement to PR"}
+    assert api.post(f"/api/projects/{key}/pipelines/sdlc").status_code == 409
+
+
+def test_the_sdlc_pipeline_leaves_an_existing_default(api, project, tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "none"))
+    key = open_(api, project)
+    api.post(f"/api/projects/{key}/pipelines/sdlc")
+    default = {p["name"]: p["default"] for p in api.get(f"/api/projects/{key}/pipelines").json()["pipelines"]}
+    assert default["SDLC: requirement to PR"] is False  # the project's jira-to-mr stays the default

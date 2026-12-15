@@ -4,7 +4,7 @@ Headless rules: don't ask the human anything; decide.
 Builder's hand-off:
 {{ build.output }}
 
-Read: `.sdlc/brief.md`, the spec (and plan) it points to, `.sdlc/change.patch` (the whole change, new files included), `.sdlc/verify.sh`. Read surrounding code only where a finding depends on it.
+Read: `.sdlc/brief.md`, the spec (and plan) it points to, `.sdlc/change.patch` (the whole change, new files included), `.sdlc/verify.sh`. `change.patch` holds every new file in full: don't read those files again. Read other code only for the lines a finding depends on.
 Later rounds (`.sdlc/fix.patch` exists): it holds only what changed since the round you last reviewed, and `.sdlc/fix-files.txt` lists those files. Review the fix, not the whole change: check each earlier finding against `.sdlc/reviews/previous/code.md` and `.sdlc/build-notes.md`, then review `fix.patch` for new problems. Read `change.patch` or other code only where a finding needs it. Earlier findings the fix doesn't touch stand as they were; copy them. If your previous verdict was PASS and no file in `fix-files.txt` is in your lane, write the same verdict and findings and stop.
 
 Check, most important first:

@@ -1,10 +1,10 @@
-"""The sdlc pipeline shipped in pipelines/: it loads, and its freeze check scopes later rounds to the fix."""
+"""The sdlc pipeline Workbench ships (src/workbench/starter): it loads, and its freeze check scopes later rounds to the fix."""
 import subprocess
 from pathlib import Path
 
 from workbench.pipeline import flat_steps, load_pipeline
 
-SDLC = Path(__file__).parent.parent / "pipelines" / "sdlc.yaml"
+SDLC = Path(__file__).parent.parent / "src" / "workbench" / "starter" / "sdlc.yaml"
 
 
 def sh(cwd, cmd):

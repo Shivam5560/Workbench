@@ -33,6 +33,9 @@ export const pickFiles = () => api<{ paths: string[] }>("/api/pick-files", { met
 
 export type PipelineInfo = { file: string; name: string; default: boolean; agent: string; steps: unknown[]; inputs: FieldJson[] }
 export type PipelineError = { file: string; line: number | null; message: string }
+// The SDLC pipeline Workbench ships: copied into the project, with the plugins it uses that you have enabled for it
+export type AddedSdlc = { file: string; plugins: string[]; missing: string[]; note?: string }
+export const addSdlc = (key: string) => api<AddedSdlc>(`/api/projects/${encodeURIComponent(key)}/pipelines/sdlc`, { method: "POST" })
 export const getPipelines = (key: string) =>
   api<{ pipelines: PipelineInfo[]; errors: PipelineError[] }>(`/api/projects/${encodeURIComponent(key)}/pipelines`)
 // Uncommitted files when a run takes a new branch in the project folder ("ask": refused while there are any).

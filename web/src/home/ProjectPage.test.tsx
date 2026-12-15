@@ -119,3 +119,18 @@ test("a description fills the form, asks about uncommitted changes, and starts o
   fireEvent.click(start)
   await waitFor(() => expect(calls.find(c => c.url.endsWith("/runs"))?.body).toMatchObject({ branch: "fix/x", switch: "stash" }))
 })
+
+test("Add SDLC pipeline copies it in, lists it, and names plugins to install", async () => {
+  let added = false
+  const sdlc = { ...pipe, file: ".claude/pipelines/sdlc.yaml", name: "SDLC: requirement to PR", default: false }
+  const calls = mockFetch({
+    "POST /pipelines/sdlc": () => { added = true; return { body: { file: sdlc.file, plugins: [], missing: ["ponytail@ponytail"] } } },
+    "GET /pipelines": () => ({ body: { pipelines: added ? [pipe, sdlc] : [pipe], errors: [] } }),
+    "GET /api/agents": { body: [] },
+  })
+  render(<ProjectPage project={project} tick={0} onStarted={() => {}} onEdit={() => {}} />)
+  fireEvent.click(await screen.findByRole("button", { name: "Add SDLC pipeline" }))
+  expect(await screen.findByText(/Install these plugins for every station to have its skills: ponytail@ponytail/)).toBeTruthy()
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Add SDLC pipeline" })).toBeNull())
+  expect(calls.filter(c => c.method === "POST" && c.url.includes("/pipelines/sdlc"))).toHaveLength(1)
+})

@@ -22,7 +22,8 @@ group, so QA runs after the two static reviews; it also runs the app, so it is b
 superpowers, ponytail, impeccable, taste-skill, ui-ux-pro-max, playwright, atlassian), without personal plugins or
 claude.ai connectors. Checked: under `project`, the Atlassian (Jira) and Playwright MCP servers connect once the
 project enables them, so no step needs `full`. `lean` would remove skills and MCP, which every agent step here uses.
-Copying to another project: copy `sdlc.yaml`, this folder, and the `enabledPlugins` block of `.claude/settings.json`.
+Adding it to a project (**Add SDLC pipeline** on the project's page) copies `sdlc.yaml` and this folder, and enables the plugins above that you have installed in the project's `.claude/settings.json`.
+The requirement text reaches stations as a file path once it is over 1,500 characters; intake copies it into `.sdlc/requirement.md`, which later stations read.
 
 ## Loops and gates
 

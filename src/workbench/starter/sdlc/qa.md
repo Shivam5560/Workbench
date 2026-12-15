@@ -13,6 +13,7 @@ For each AC, exercise the real behaviour, not the unit tests:
 - Web UI: run the app and drive it with the Playwright MCP tools (navigate, click, fill, snapshot); take screenshots at desktop and mobile widths (at most 1280 px wide) into `.sdlc/qa/`. Check the states the spec lists.
 - macOS or iOS app: build it, run its UI or integration tests (xcodebuild test or swift test), and launch it if that can be done headless; otherwise test the logic layer through its tests and say what stayed unverified.
 - Anything destructive (deleting or moving user files, data changes): test only in a temporary directory you create under `.sdlc/qa/`, never on real user data.
+Every call sends your whole context again, so batch: one script per group of ACs, run once, printing what each check found. Don't drive the app or poll it one command per call.
 Stop every process you started.
 
 Write `.sdlc/reviews/qa.md`. First line exactly `VERDICT: PASS` or `VERDICT: FAIL`. Then a table: AC | how you tested | result (pass, fail, unverified) | evidence (command and output excerpt, or screenshot path). Then failures as `[Q1] AC-n: steps to reproduce, expected, actual.`

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { ApiError, getAgents, getPipelines, getProjectSettings, pickFiles, startRun, type Changes, type Placed, type PipelineError, type PipelineInfo, type Project } from "../api"
+import { ApiError, addSdlc, getAgents, getPipelines, getProjectSettings, pickFiles, startRun, type Changes, type Placed, type PipelineError, type PipelineInfo, type Project } from "../api"
 import type { AgentInfo } from "../editor/Inspector"
 import { FieldInputs, cleanValues, initialValues, missingRequired, type Values } from "../fields/Fields"
 import { alertsOn, askNotifyPermission } from "../shell/alerts"
@@ -30,6 +30,8 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
   const [values, setValues] = useState<Values>({})
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({})
   const [agents, setAgents] = useState<AgentInfo[]>([])
+  const [added, setAdded] = useState(0) // the SDLC pipeline was just added: list the pipelines again
+  const [sdlcNote, setSdlcNote] = useState("")
   const selected = project.key
   useEffect(() => { getAgents().then(setAgents, () => {}) }, [])
   const chosen = pipes.find(p => p.file === file)
@@ -39,7 +41,7 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
   const used = new Set((chosen?.steps as { agent: string | null }[] | undefined ?? []).map(s => s.agent))
   const missing = agents.filter(a => !a.available && used.has(a.name))
 
-  useEffect(() => { setPipes([]); setBad([]); setFile(""); setQueued(null); setError(""); setBranch(""); setHere(false); setChanges("ask"); setDirty([]) }, [selected])
+  useEffect(() => { setPipes([]); setBad([]); setFile(""); setQueued(null); setError(""); setBranch(""); setHere(false); setChanges("ask"); setDirty([]); setSdlcNote("") }, [selected])
   const placed = (p: Placed) => { setBranch(p.branch ?? ""); setHere(p.mode === "branch"); setChanges("ask"); setDirty(p.dirty) }
   const undecided = here && dirty.length > 0 && changes === "ask"
   useEffect(() => { getProjectSettings(selected).then(s => setBudget(String(s.budget_usd)), () => {}) }, [selected])
@@ -48,7 +50,16 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
       setPipes(r.pipelines); setBad(r.errors)
       setFile(f => (r.pipelines.some(p => p.file === f) ? f : (r.pipelines.find(p => p.default) ?? r.pipelines[0])?.file ?? ""))
     }).catch(e => setError(String(e.message ?? e)))
-  }, [selected, tick])
+  }, [selected, tick, added])
+  const hasSdlc = [...pipes.map(p => p.file), ...bad.map(b => b.file)].some(f => f.endsWith("/sdlc.yaml"))
+  const addSdlcPipeline = async () => {
+    setSdlcNote("")
+    try {
+      const r = await addSdlc(selected)
+      setSdlcNote(r.note ?? (r.missing.length ? `Added. Install these plugins for every station to have its skills: ${r.missing.join(", ")}.` : "Added, with the plugins it uses."))
+      setAdded(n => n + 1)
+    } catch (e) { setSdlcNote(String((e as Error).message ?? e)) }
+  }
 
   const start = async (e: FormEvent) => {
     e.preventDefault()
@@ -144,6 +155,11 @@ export function ProjectPage({ project, tick, onStarted, onEdit }: Props) {
             <div className="prow"><span><small>No pipelines yet.</small></span>
               <button className="gbtn p" type="button" onClick={() => onEdit(project.key, null)}>Create a pipeline</button></div>
           )}
+          {!hasSdlc && (
+            <div className="prow"><span><b>SDLC: requirement to PR</b><small>Spec, plan, build, code, UX and QA review, then a PR. Fix rounds re-check only the fix.</small></span>
+              <button className="gbtn p" type="button" onClick={addSdlcPipeline}>Add SDLC pipeline</button></div>
+          )}
+          {sdlcNote && <p className="small" role="status">{sdlcNote}</p>}
           <button className="newp" type="button" onClick={() => onEdit(project.key, null)}>New pipeline</button>
         </section>
       </div>
