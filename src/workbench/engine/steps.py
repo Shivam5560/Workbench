@@ -82,8 +82,9 @@ class Steps:
         body, missing = render_outputs(body, run.outputs)
         for ref in missing:
             R._emit(run.id, "text", step.id, {"text": f"{ref} has no output yet, so this step runs without it."})
-        head = prompt_head(row.title, all_fields(run.pipeline), values, inputs_dir(R.store.home, run.id)) + "\n\n"
-        prompt = head + body
+        # long values go to files, so the head stays short enough to repeat; a continuing step still needs the
+        # values that input steps added since its session started
+        prompt = prompt_head(row.title, all_fields(run.pipeline), values, inputs_dir(R.store.home, run.id)) + "\n\n" + body
         if state["note"]:
             prompt += f"\n\nNote from review: {state['note']}"
         if state.get("fix_from"):
@@ -118,8 +119,6 @@ class Steps:
             resume = R.session_before(run, step)
             if resume:  # known from the start: a follow-up elsewhere must see the session is busy
                 R._session(run, step.id, resume)
-        if resume:  # a session that goes on already holds the run's title and values
-            prompt = prompt.removeprefix(head)
         if resume is None and step.session == "handoff":  # a new session that gets only the earlier step's summary
             src = next((x for x in handoff_sources(run.pipeline, step)
                         if x.id in run.outputs and run.status.get(x.id) == "done"), None)

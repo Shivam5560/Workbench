@@ -1635,11 +1635,3 @@ async def test_a_step_sent_a_fix_runs_even_when_it_would_be_skipped(runner, proj
     assert status(runner, rid) == "done"
     assert [r.step_id for r in fake.requests] == ["a"]  # skipped first, then run to fix the check
 
-
-async def test_a_continuing_step_is_not_sent_the_inputs_again(runner, project, fake):
-    write_pipeline(project, agent("a"), agent("b", session="continue"))
-    rid = await runner.start(project, PIPE, "Fix login", None)
-    await until(lambda: status(runner, rid) in ("done", "failed"))
-    a, b = fake.requests
-    assert a.prompt.startswith("Run: Fix login") and b.resume_session == "fake-a"
-    assert b.prompt == "do b"

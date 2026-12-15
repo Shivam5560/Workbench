@@ -20,10 +20,17 @@ class StarterExists(Exception):
     pass
 
 
+class OutsideProject(Exception):
+    pass
+
+
 def install(project: Path) -> dict:
     """Copy sdlc.yaml and its prompt folder into .claude/pipelines. It becomes the default pipeline unless one is
     already. Returns the file, the plugins the project now enables, and those you don't have installed."""
-    dest = project / ".claude" / "pipelines"
+    root = project.resolve()
+    dest = (project / ".claude" / "pipelines").resolve()
+    if not dest.is_relative_to(root):  # a symlinked .claude or pipelines folder must not write outside
+        raise OutsideProject(f"{project / '.claude' / 'pipelines'} leads outside the project.")
     if (dest / "sdlc.yaml").exists() or (dest / "sdlc").exists():
         raise StarterExists("This project already has .claude/pipelines/sdlc.yaml or its sdlc folder.")
     text = (STARTER / "sdlc.yaml").read_text(encoding="utf-8")
@@ -40,13 +47,15 @@ def install(project: Path) -> dict:
 def _enable_plugins(project: Path) -> tuple[list[str], str | None]:
     mine = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"
     try:
-        installed = json.loads(mine.read_text(encoding="utf-8")).get("enabledPlugins") or {}
+        installed = json.loads(mine.read_text(encoding="utf-8")).get("enabledPlugins")
     except (OSError, ValueError, AttributeError):
-        installed = {}
-    have = [p for p in PLUGINS if installed.get(p)]
+        installed = None
+    have = [p for p in PLUGINS if isinstance(installed, dict) and installed.get(p)]
     if not have:
         return [], None
-    f = project / ".claude" / "settings.json"
+    f = (project / ".claude" / "settings.json").resolve()
+    if not f.is_relative_to(project.resolve()):
+        return [], f"{project / '.claude' / 'settings.json'} leads outside the project, so no plugins were enabled."
     try:
         data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
     except (OSError, ValueError) as e:
@@ -54,6 +63,8 @@ def _enable_plugins(project: Path) -> tuple[list[str], str | None]:
     if not isinstance(data, dict):
         return [], f"{f} is not a JSON object, so no plugins were enabled for the project."
     on = data.setdefault("enabledPlugins", {})
+    if not isinstance(on, dict):
+        return [], f"enabledPlugins in {f} is not a JSON object, so no plugins were enabled for the project."
     if all(p in on for p in have):
         return have, None
     for p in have:

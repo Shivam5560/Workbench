@@ -249,3 +249,26 @@ def test_the_sdlc_pipeline_leaves_an_existing_default(api, project, tmp_path, mo
     api.post(f"/api/projects/{key}/pipelines/sdlc")
     default = {p["name"]: p["default"] for p in api.get(f"/api/projects/{key}/pipelines").json()["pipelines"]}
     assert default["SDLC: requirement to PR"] is False  # the project's jira-to-mr stays the default
+
+
+def test_add_sdlc_refuses_a_pipelines_folder_outside_the_project(api, project, tmp_path):
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    shutil.rmtree(project / ".claude/pipelines")
+    (project / ".claude/pipelines").symlink_to(outside, target_is_directory=True)
+    key = open_(api, project)
+    assert api.post(f"/api/projects/{key}/pipelines/sdlc").status_code == 400
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize("mine, project_settings", [({"enabledPlugins": ["x"]}, {}),
+                                                    ({"enabledPlugins": {"ponytail@ponytail": True}}, {"enabledPlugins": None})])
+def test_add_sdlc_with_odd_settings_still_adds_it(api, project, tmp_path, monkeypatch, mine, project_settings):
+    (tmp_path / "me").mkdir()
+    (tmp_path / "me" / "settings.json").write_text(json.dumps(mine))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "me"))
+    (project / ".claude/settings.json").write_text(json.dumps(project_settings))
+    key = open_(api, project)
+    r = api.post(f"/api/projects/{key}/pipelines/sdlc")
+    assert r.status_code == 200 and r.json()["plugins"] == []
+    assert json.loads((project / ".claude/settings.json").read_text()) == project_settings  # left as it was

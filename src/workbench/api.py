@@ -408,6 +408,8 @@ def create_app(port: int, services: Services | None = None, static_dir: Path | N
                 return sdlc.install(project)
             except sdlc.StarterExists as e:
                 return _err(409, str(e))
+            except sdlc.OutsideProject as e:
+                return _err(400, str(e))
 
     @app.get("/api/projects/{key}/pipelines/file")
     def pipeline_file_get(key: str, path: str):
