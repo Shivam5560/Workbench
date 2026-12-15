@@ -87,3 +87,15 @@ def test_prompt_head_layout():
 def test_prompt_head_names_ids_for_shared_labels():
     f = [InputField(id="a", label="Notes", kind="text"), InputField(id="b", label="Notes", kind="text")]
     assert prompt_head("T", f, {"a": "x", "b": "y"}) == "Run: T\nInputs:\n- Notes [a]: x\n- Notes [b]: y"
+
+
+def test_a_long_text_input_goes_to_a_file(tmp_path):
+    from workbench.pipeline import InputField
+    f = [InputField(id="req", label="Requirement", kind="text"), InputField(id="key", label="Key", kind="text")]
+    brd = "# BRD\n" + "x" * 5000
+    head = prompt_head("T", f, {"req": brd, "key": "ABC-1"}, tmp_path)
+    kept = tmp_path / "_text" / "req.md"
+    assert kept.read_text() == brd
+    assert f"- Requirement: 5,006 characters, in full in `{kept}`" in head and "x" * 400 not in head
+    assert "- Key: ABC-1" in head  # short values stay in the prompt
+    assert prompt_head("T", f, {"req": brd}) .count("x") == 5000  # without a folder: as before
