@@ -41,7 +41,7 @@ export type ServerEvent = {
 }
 
 export type Step = Omit<SnapStep, "status" | "secs"> & {
-  status: StationState; tokens: number; start: number | null; end: number | null; usage?: UsageRow[]
+  status: StationState; skipped?: boolean; tokens: number; start: number | null; end: number | null; usage?: UsageRow[]
   subagents?: Record<string, string> // background subagents still running: id -> name
   output?: string // its result: an agent's last message, a check's command output
   carried?: { usd: number; tokens: number; secs: number; models: UsageRow[] } // what it took in the run it came from
@@ -101,7 +101,7 @@ export function fromSnapshot(snap: Snapshot): RunUI {
   }
 }
 
-const STATION: Record<string, StationState> = { run: "run", ask: "ask", done: "done", failed: "failed" } // R7: skipped is wait
+const STATION: Record<string, StationState> = { run: "run", ask: "ask", done: "done", failed: "failed", skipped: "done" } // a skipped station is passed; `skipped` says why
 
 // The words the answer bubble says, as in the prototype ("Allowed once: …", "Sent back: …").
 const cmdWord = (p: Record<string, any>) => String(p.input?.command ?? p.tool ?? "").trim().split(/\s+/)[0]
@@ -137,14 +137,14 @@ export function applyEvent(s: RunUI, e: ServerEvent): RunUI {
 
   switch (e.kind) {
     case "step_status": {
-      const st = STATION[d.status] ?? "wait"
-      patch(e.step_id, x => st === "wait" ? { status: st, start: null, end: null, subagents: {}, spans: spansAt(x.spans, st, e.ts) }
+      const st = STATION[d.status] ?? "wait", skipped = d.status === "skipped"
+      patch(e.step_id, x => st === "wait" ? { status: st, skipped: false, start: null, end: null, subagents: {}, spans: spansAt(x.spans, st, e.ts) }
         : st === "run" || st === "ask" ? { status: st, start: x.start === null || x.end !== null ? e.ts : x.start, end: null, spans: spansAt(x.spans, st, e.ts) }
-        : { status: st, end: e.ts, subagents: {}, spans: spansAt(x.spans, st, e.ts), ...(d.carried_from ? { carried_from: d.carried_from, carried: d.carried } : {}),
+        : { status: st, skipped, end: e.ts, subagents: {}, spans: spansAt(x.spans, st, e.ts), ...(d.carried_from ? { carried_from: d.carried_from, carried: d.carried } : {}),
             ...(d.handed_from ? { shared: { kind: "handed", from_name: d.handed_from } } : {}) })
       if (st === "done" || st === "failed")
         n.reworking = s.reworking.filter(g => s.steps.find(x => x.id === g)?.on_send_back !== e.step_id)
-      if (step && step.type !== "gate" && (st === "done" || st === "failed"))
+      if (step && step.type !== "gate" && !skipped && (st === "done" || st === "failed")) // a skip says why in its own line
         feed({ kind: "ms", text: `${step.name} ${st === "done" ? "finished" : "failed"}`, ok: st === "done" })
       break
     }

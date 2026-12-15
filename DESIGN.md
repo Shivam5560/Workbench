@@ -148,7 +148,7 @@ A warm obsidian ground carrying one gold, one blue and one red that mean state, 
 - Light theme swaps every neutral and darkens each signal colour for contrast (see `light-*` tokens); meanings do not change.
 
 ### Named Rules
-**The One Meaning Rule.** Gold = agent working, blue = waiting for you, red = failed, violet = done (lamp, plate edge, cleared track). No green. No colour appears for decoration. Text on a tint uses the `-text` variant, never the raw signal colour.
+**The One Meaning Rule.** Gold = agent working, blue = waiting for you, red = failed, violet = done (lamp, plate edge, cleared track). No green. No colour appears for decoration. Text on a tint uses the `-text` variant, never the raw signal colour. One exception: the pipeline editor map has no run state, so there hue tells stages apart (`--stage-1`..`6`), each also named underneath.
 
 **The Project Bullet Rule.** A project's own colour (proj-1..4) marks only its bullet. Tracks and progress always use the state colours.
 

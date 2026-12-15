@@ -46,10 +46,14 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import hashlib
 import json
 import os
 import re
 import shlex
+import shutil
+import subprocess
+import tempfile
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -189,7 +193,7 @@ class ContextStats:
         sizes = list(self.sizes.values())
         if not sizes:
             return None
-        return {"calls": len(sizes), "first": sizes[0], "peak": max(sizes),
+        return {"calls": len(sizes), "first": sizes[0], "peak": max(sizes), "last": sizes[-1],
                 "largest": sorted(self.results, key=lambda r: -r["chars"])[:5]}
 
 
@@ -413,6 +417,55 @@ async def ask_questions(inp: dict, tool_use_id: str | None, ctx) -> dict:
     return _decide("ask", "a question for the person running this pipeline")         if inp.get("tool_name") == "AskUserQuestion" else {}
 
 
+# A screenshot costs about one token per 750 pixels and stays in the context, re-read on every later call. Run 2's
+# QA screenshots were 2200x1440, about 4.6k tokens each (measured); at 1280 px on the long side they are about 1.4k.
+IMAGE_EDGE = 1280
+_IMAGE = re.compile(r"\.(png|jpe?g)$", re.I)
+
+
+def shrunk(path: Path) -> Path | None:
+    """A copy of an image at most IMAGE_EDGE pixels on its long side, kept in the temp folder; None when it is no
+    larger, is not a PNG or JPEG, or this machine has no `sips` (macOS)."""
+    sips = shutil.which("sips")
+    if not sips or not _IMAGE.search(path.name) or not path.is_file():
+        return None
+    st = path.stat()
+    key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()[:16]
+    out = Path(tempfile.gettempdir()) / "workbench-images" / f"{key}{path.suffix.lower()}"
+    if out.is_file():
+        return out
+    got = subprocess.run([sips, "-g", "pixelWidth", "-g", "pixelHeight", str(path)], capture_output=True, text=True,
+                         timeout=30).stdout
+    if max((int(n) for n in re.findall(r"pixel(?:Width|Height): (\d+)", got)), default=0) <= IMAGE_EDGE:
+        return None
+    out.parent.mkdir(exist_ok=True)
+    subprocess.run([sips, "-Z", str(IMAGE_EDGE), str(path), "--out", str(out)], capture_output=True, timeout=30)
+    return out if out.is_file() else None
+
+
+def shrink_images(cwd: Path):
+    """PreToolUse hook: Read of a large image in the project reads a smaller copy instead. The project's own file is
+    never changed, and a path outside the project is left to the other hooks and the permission check."""
+    root = Path(cwd).resolve()
+
+    async def hook(inp: dict, tool_use_id: str | None, ctx) -> dict:
+        t = inp.get("tool_input") or {}
+        if inp.get("tool_name") != "Read" or not t.get("file_path"):
+            return {}
+        p = (root / t["file_path"]).resolve()
+        if not p.is_relative_to(root):
+            return {}
+        try:
+            out = await asyncio.to_thread(shrunk, p)
+        except (OSError, ValueError, subprocess.SubprocessError):  # a slow or failing sips: read the original
+            out = None
+        if out is None:
+            return {}
+        return {"hookSpecificOutput": {**_decide("allow", f"a copy at most {IMAGE_EDGE} px wide")["hookSpecificOutput"],
+                                       "updatedInput": {**t, "file_path": str(out)}}}
+    return hook
+
+
 class FolderGuard:
     """A step's linked folders. `level` starts at each folder's project setting, and an ask answered in this step
     raises it for the rest of the step (Decision 4). `setting` keeps the project setting: a folder set to read only
@@ -522,7 +575,8 @@ class ClaudeCodeProvider:
     def _options(self, cwd: Path, can_use_tool=None, add_dirs=(), resume=None, budget=None, folder_hook=None,
                  question_hook: bool = False, model: str | None = None, effort: str | None = None,
                  context: str = "full"):
-        hooks = [deny_secrets] + ([ask_questions] if question_hook else []) + ([folder_hook] if folder_hook else [])
+        hooks = [deny_secrets, shrink_images(cwd)] + ([ask_questions] if question_hook else []) + (
+            [folder_hook] if folder_hook else [])
         cap = {"BASH_MAX_OUTPUT_LENGTH": os.environ.get("BASH_MAX_OUTPUT_LENGTH") or BASH_OUTPUT_CAP}
         level: dict = {"setting_sources": ["user", "project", "local"], "env": cap}
         if context != "full":

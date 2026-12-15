@@ -1460,6 +1460,29 @@ async def test_fix_loop_starts_fresh_when_session_cannot_continue(runner, projec
     assert "Couldn't continue its earlier session, so it starts a new one with the check's output." in lines
 
 
+@pytest.mark.parametrize("last, cold, why", [(150_000, False, "150k tokens"), (20_000, True, "past its cache's hour"),
+                                             (20_000, False, None)])
+async def test_fix_loop_resumes_only_a_cheap_session(runner, project, fake, monkeypatch, last, cold, why):
+    from workbench.engine import steps
+    monkeypatch.setattr(steps, "CACHE_COLD_S", -1 if cold else 3600)
+    fake.script["a"] = [StepResult(True, "fake-a", 0.0, 0, "built\n## Handoff\nall of a",
+                                   context={"calls": 2, "first": 30_000, "peak": last, "last": last})]
+    write_pipeline(project, agent("a"), fixcheck())
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) in ("done", "failed"))
+    assert status(runner, rid) == "done"
+    second = fake.requests[1]
+    assert "boom" in second.prompt
+    lines = [t.get("text") for t in runner.store.transcript(rid, "a")]
+    if why:
+        assert second.resume_session is None
+        assert "Your hand-off from the last round:\nall of a" in second.prompt
+        assert f"Its earlier session is {why}, so it starts a new one with the check's output and its own hand-off." in lines
+        assert second.prompt in lines  # the transcript shows what the agent got
+    else:
+        assert second.resume_session == "fake-a" and "hand-off from the last round" not in second.prompt
+
+
 async def test_continue_step_with_no_turn_still_fails(runner, project, fake):
     write_pipeline(project, agent("a"), agent("b", session="continue"))
     real = fake.run_step
@@ -1588,3 +1611,26 @@ async def test_a_steps_context_report_adds_up_across_its_calls(runner, project, 
     await runner.follow_up(rid, "a", "why?")
     got = next(s for s in runner.snapshot(rid)["steps"] if s["id"] == "a")["context_report"]
     assert (got["calls"], got["first"], got["peak"], [x["chars"] for x in got["largest"]]) == (4, 40, 120, [50, 5])
+
+
+def test_session_size_is_measured_where_it_last_grew(tmp_path):
+    """A send-back to spec resumes the Define session that design and plan grew later, maybe in an earlier run."""
+    from types import SimpleNamespace as NS
+    from workbench.engine.steps import Steps
+    s = Store(tmp_path)
+    first = s.create_run(tmp_path, "p.yaml", "t", "k", None, 5.0)
+    ctx = lambda n: {"calls": 1, "first": n, "peak": n, "last": n}
+    s.append_event(first, "agent", "usage", "spec", {"session": "def", "context": ctx(90_000)})
+    s.append_event(first, "agent", "usage", "plan", {"session": "def", "context": ctx(130_000)})
+    again = s.create_run(tmp_path, "p.yaml", "t", "k", None, 5.0, from_run=first)
+    steps = Steps(NS(store=s))
+    assert steps._too_costly(NS(id=again), "spec", "def") == "130k tokens"
+    assert steps._too_costly(NS(id=again), "spec", "other") is None
+
+
+async def test_a_step_sent_a_fix_runs_even_when_it_would_be_skipped(runner, project, fake):
+    write_pipeline(project, agent("a", when="false"), fixcheck())
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) in ("done", "failed"))
+    assert status(runner, rid) == "done"
+    assert [r.step_id for r in fake.requests] == ["a"]  # skipped first, then run to fix the check

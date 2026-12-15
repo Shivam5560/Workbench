@@ -232,7 +232,7 @@ def _step_json(s: Step) -> dict:
             "fields": [field_json(f) for f in s.fields],
             **{k: v for k, v in (("context", s.context), ("session", s.session), ("machine", s.machine),
                                          ("prompt_file", s.prompt_file), ("on_fail", s.on_fail),
-                                         ("max_attempts", s.max_attempts), ("assign", s.assign)) if v}}
+                                         ("max_attempts", s.max_attempts), ("assign", s.assign), ("when", s.when), ("when_ask", s.when_ask)) if v}}
 
 
 def _err(status: int, message: str) -> JSONResponse:

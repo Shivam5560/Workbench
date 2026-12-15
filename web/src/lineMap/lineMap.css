@@ -51,6 +51,12 @@ svg.map { width: 100%; height: auto; display: block; margin-top: 18px; overflow:
 .stn.ask .n, .stn.ask .s { fill: var(--signal-red-text); }
 .stn.run .s { fill: var(--line-text); }
 
+/* Editor stage colours: no run state there, so hue tells the stages apart (each is also named underneath). */
+svg.map { --stage-1: var(--proj-2); --stage-2: var(--done); --stage-3: var(--accent); --stage-4: var(--proj-3); --stage-5: var(--sendback); --stage-6: var(--proj-4); }
+.mapscroll { overflow-x: auto; padding-bottom: 4px; }
+.stage rect { fill: var(--line); }
+.stage text { font: 700 11px var(--display); letter-spacing: .18em; fill: var(--line-text); }
+
 /* The Map Never Squeezes Rule: keep 840px and scroll inside the card. */
 @container (max-width: 1180px) {
   .maphead { flex-wrap: wrap; gap: 10px 22px; }

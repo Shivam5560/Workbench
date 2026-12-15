@@ -71,6 +71,7 @@ class _Run:
     ended: bool = False
     stopping: bool = False  # Stop pressed: a step cut short is stopped, not failed
     held: dict[str, list[str]] = field(default_factory=dict)  # messages waiting until you answer the step's ask
+    decided: dict = field(default_factory=dict)  # (step, round) -> its `when`/`when_ask` answer, asked once a round
     note: str | None = None  # an iteration's findings: every step it runs sees them and continues its own session
     handed: str | None = None  # a teammate handed this run's steps over: their request id (handoff.py)
 
@@ -317,7 +318,7 @@ class Runner:
             return None
         steps = self.snapshot(run_id)["steps"]
         s = (next((s for s in steps if s["status"] == "failed"), None)
-             or next((s for s in steps if s["status"] != "done"), None))
+             or next((s for s in steps if s["status"] not in ("done", "skipped")), None))
         return {"id": s["id"], "no": s["no"], "name": s["name"]} if s else None
 
     async def resume_from(self, run_id: int) -> None:
@@ -383,7 +384,7 @@ class Runner:
         done = self.fold(src).status
         carried = [s for grp in grps[:k] for s in grp]
         for s in carried:
-            if done.get(s.id) != "done":
+            if done.get(s.id) not in ("done", "skipped"):
                 raise ValueError(f"{s.name} did not finish in run {src}, so this run can't start after it.")
         return carried
 
@@ -404,7 +405,8 @@ class Runner:
         for s in carried:
             was = {**spent.get(s.id, {"usd": 0.0, "tokens": 0, "models": []}),
                    "secs": round(f.end[s.id] - f.start[s.id]) if s.id in f.start and s.id in f.end else 0}
-            self._emit(rid, "step_status", s.id, {"status": "done", "carried_from": src, "carried": was})
+            status = "skipped" if f.status.get(s.id) == "skipped" else "done"
+            self._emit(rid, "step_status", s.id, {"status": status, "carried_from": src, "carried": was})
             for kind in ("session", "output", "input"):
                 if (kind, s.id) in last:
                     self._emit(rid, kind, s.id, last[(kind, s.id)])
@@ -479,7 +481,7 @@ class Runner:
                 elif st == "run":
                     f.start.setdefault(s, e.ts)
                     f.end.pop(s, None)
-                elif st in ("done", "failed"):
+                elif st in ("done", "failed", "skipped"):
                     f.end[s] = e.ts
             elif e.kind == "handoff":
                 for x in e.data["steps"]:
@@ -627,7 +629,7 @@ class Runner:
     @staticmethod
     def _first_state(r: _Run) -> dict:
         """A re-run starts with its carried steps done, their sessions and input values; for others these are empty."""
-        return {**initial_state(r.id), "status": {s: "done" for s, st in r.status.items() if st == "done"},
+        return {**initial_state(r.id), "status": {s: st for s, st in r.status.items() if st in ("done", "skipped")},
                 "sessions": dict(r.sessions), "values": dict(r.values), "note": r.note}
 
     async def _recover(self, row) -> None:

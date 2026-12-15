@@ -13,7 +13,7 @@ export type EdNode = {
   model: string | null // agent and action steps only; null = the agent's own setting
   effort?: Effort | null // agent and action steps only; null = the agent's own setting
   context?: Context | null // agent and action steps only; null = the pipeline's
-  session?: "fresh" | "continue" | null // continue: carry on the last same-agent step's session
+  session?: "fresh" | "continue" | "handoff" | null // continue the last same-agent session, or start fresh with its summary
   machine?: string | null // checks only: a machine set up on this computer; null = here
   prompt: string
   promptFile?: string | null // agent and action steps: instructions kept in this file (relative to the pipeline's folder)
@@ -25,6 +25,8 @@ export type EdNode = {
   fields: FieldJson[]
   stage: string | null // groups stations into a labelled band on the run graph
   assign?: string | null // a teammate's git email: a gate they review, or steps they do on their computer
+  when?: string | null // shell command; a non-zero exit skips the station
+  whenAsk?: string | null // a yes/no question a small agent answers; NO skips the station
 }
 export type Context = "full" | "project" | "lean"
 export type Effort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
@@ -32,9 +34,9 @@ export type EdModel = { name: string; isDefault: boolean; agent: AgentName; cont
 
 export type StepJson = {
   id: string; name: string; type: Kind; agent: AgentName | null; model?: string | null; effort?: Effort | null; prompt: string | null
-  context?: Context | null; session?: "fresh" | "continue" | null; machine?: string | null
+  context?: Context | null; session?: "fresh" | "continue" | "handoff" | null; machine?: string | null
   run: string | null; on_send_back: string | null; linked_folders: string[]; fields?: FieldJson[]; stage?: string | null
-  prompt_file?: string | null; on_fail?: string | null; max_attempts?: number | null; assign?: string | null
+  prompt_file?: string | null; on_fail?: string | null; max_attempts?: number | null; assign?: string | null; when?: string | null; when_ask?: string | null
 }
 export type PipelineJson = { name: string; default: boolean; agent: AgentName; context?: Context; inputs?: FieldJson[]; steps: (StepJson | { parallel: StepJson[] })[] }
 
@@ -60,7 +62,7 @@ export function fromPipeline(p: PipelineJson): EdModel {
       key: "n" + (i + 1), id: s.id, name: s.name, kind: s.type, agent: s.agent, model: s.model ?? null, effort: s.effort ?? null, prompt: s.prompt ?? "", run: s.run ?? "",
       back: (s.on_send_back ?? s.on_fail) ? idKey[(s.on_send_back ?? s.on_fail)!] ?? null : null, par,
       promptFile: s.prompt_file ?? null, tries: s.max_attempts ?? null, linkedFolders: s.linked_folders ?? [], fields: s.fields ?? [], stage: s.stage ?? null,
-      context: s.context ?? null, session: s.session ?? null, machine: s.machine ?? null, assign: s.assign ?? null,
+      context: s.context ?? null, session: s.session ?? null, machine: s.machine ?? null, assign: s.assign ?? null, when: s.when ?? null, whenAsk: s.when_ask ?? null,
     })),
   }
 }
@@ -98,8 +100,8 @@ export function toStations(m: EdModel): StationIn[] {
   stages(m).forEach((g, i) => g.length === 2 && g.forEach((n) => group.set(n.key, i)))
   return m.nodes.map((n, i) => ({
     id: ids[n.key], no: String(i + 1).padStart(2, "0"), name: n.name, type: n.kind,
-    parallelGroup: group.get(n.key) ?? null, backTo: n.back ? ids[n.back] ?? null : null, state: "wait",
-    sub: n.assign ? `For ${n.assign.split("@")[0]}` : n.kind === "agent" ? AGENT_LABEL[n.agent ?? m.agent] : KIND_SUB[n.kind],
+    parallelGroup: group.get(n.key) ?? null, backTo: n.back ? ids[n.back] ?? null : null, state: "wait", stage: n.stage,
+    sub: n.assign ? `For ${n.assign.split("@")[0]}` : n.when || n.whenAsk != null ? "If needed" : n.kind === "agent" ? AGENT_LABEL[n.agent ?? m.agent] : KIND_SUB[n.kind],
   }))
 }
 
@@ -188,6 +190,8 @@ export function toPipelineJson(m: EdModel): PipelineJson {
     ...(n.kind === "check" && n.machine ? { machine: n.machine } : {}),
     ...(talks(n) && n.context ? { context: n.context } : {}), ...(talks(n) && n.session ? { session: n.session } : {}),
     ...(n.assign ? { assign: n.assign } : {}),
+    ...(talks(n) && n.when ? { when: n.when } : {}),
+    ...(talks(n) && n.whenAsk ? { when_ask: n.whenAsk } : {}),
   })
   return {
     name: m.name, default: m.isDefault, agent: m.agent, inputs: m.inputs,

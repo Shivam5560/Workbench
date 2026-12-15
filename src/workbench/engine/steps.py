@@ -4,8 +4,10 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import tempfile
 import time
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from langgraph.types import interrupt
@@ -14,7 +16,7 @@ from workbench import limits, machines, report
 from workbench.engine.state import RunState
 from workbench.inputs import inputs_dir, prompt_head
 from workbench.linked import LinkedFolder, fenced, linked_folders, set_access, step_folders
-from workbench.pipeline import DEFAULT_TRIES, Step, all_fields, flat_steps, is_referenced, render_outputs, step_prompt
+from workbench.pipeline import DEFAULT_TRIES, Step, all_fields, flat_steps, handoff, handoff_sources, is_referenced, render_outputs, step_prompt
 from workbench.procs import kill_tree
 from workbench.providers.base import FolderAsk, PermissionAsk, QuestionAsk, StepRequest
 from workbench.settings_local import add_allow
@@ -23,8 +25,19 @@ if TYPE_CHECKING:
     from workbench.engine.runner import Runner
 
 BUDGET_RAISE_USD = 5.0
+DECIDER = "haiku"  # answers a step's `when_ask`
+DECIDE_S = 120
 FRESH_FIX = "Couldn't continue its earlier session, so it starts a new one with the check's output."
 FRESH_NOTE = "Couldn't continue its earlier session, so it starts a new one with the note."
+# A fix round or send-back resumes the step's session only while that is cheap. Every call of a resumed session
+# re-reads all of it, and a cache older than an hour is written again at twice the input price. Run 2 (sdlc,
+# 2026-12-11) resumed a 295k build session after a 7-hour limit pause: $1.14 to re-write its cache, then 27 calls
+# of about 270k each, $3.04 for the round. A new session re-reads only the files the fix needs.
+RESUME_MAX = 100_000  # tokens: above this, re-reading the needed files costs less than carrying the session
+CACHE_COLD_S = 55 * 60  # Claude Code caches for an hour; keep a margin for the call itself
+FRESH_LEAN = "Its earlier session is {why}, so it starts a new one with {what} and its own hand-off."
+FRESH_ASK = ("You are not in your earlier session: your work so far is in the files. Read only what the items "
+             "above need.")
 LIMIT_SLACK_S = 60  # after a plan limit resets: how long to wait before carrying on by itself
 LIMIT_GO_ON = ("Your plan's usage limit stopped you part-way through this step. It is available again: "
                "carry on from where you stopped and finish the step.")
@@ -77,6 +90,7 @@ class Steps:
         if is_referenced(run.pipeline, step.id, run.project / row.pipeline_file):  # a short hand-off, not the whole reply
             prompt += "\n\n" + HANDOFF_ASK
         R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "prompt", "text": prompt})
+        asked = prompt
         every = linked_folders(R.store, run.project)
         folders, missing = step_folders(every, step.linked_folders)  # D16: main folder
         d = inputs_dir(R.store.home, run.id)
@@ -92,10 +106,24 @@ class Steps:
         noted = resume is None and not fixing and bool(state["note"])
         if noted:  # sent back from a gate, or an iteration: a step that ran before continues its own session
             resume = state["sessions"].get(step.id)
-        if resume is None and step.session == "continue":
+        why = (fixing or noted) and resume and self._too_costly(run, step.id, resume)
+        if why:
+            resume = None
+            R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "text", "text": FRESH_LEAN.format(
+                why=why, what="the check's output" if fixing else "the note")})
+            own = run.outputs.get(step.id)
+            prompt += f"\n\n{FRESH_ASK}" + (f"\n\nYour hand-off from the last round:\n{handoff(own)}" if own else "")
+        if resume is None and step.session == "continue" and not why:
             resume = R.session_before(run, step)
             if resume:  # known from the start: a follow-up elsewhere must see the session is busy
                 R._session(run, step.id, resume)
+        if resume is None and step.session == "handoff":  # a new session that gets only the earlier step's summary
+            src = next((x for x in handoff_sources(run.pipeline, step)
+                        if x.id in run.outputs and run.status.get(x.id) == "done"), None)
+            if src:
+                prompt += f"\n\nHand-off from {src.name}:\n{handoff(run.outputs[src.id])}"
+        if prompt != asked:  # the transcript shows what the agent got
+            R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "prompt", "text": prompt})
         req = StepRequest(run.id, step.id, prompt, run.cwd, folders, resume, row.budget_usd - row.cost_usd,
                           fenced(every, folders), step.model, step.effort, step.context or run.pipeline.context)
         run.running.add(step.id)
@@ -211,11 +239,84 @@ class Steps:
         R._step(run, step.id, "done" if code == 0 else "failed")
         return code, output
 
+    async def wanted(self, step: Step, state: RunState) -> bool:
+        """Whether the step is needed: its `when` command, or a small agent answering `when_ask`. A skipped step
+        starts no session of its own."""
+        R = self.runner
+        run = R._runs[state["run_id"]]
+        key = (step.id, state.get("rework"), tuple(sorted((state.get("tries") or {}).items())))
+        if key in run.decided:
+            return run.decided[key]
+        await run.may_run.wait()
+        if step.when:
+            code, _ = await self._here(run, step.model_copy(update={"run": step.when}))
+            yes, why = not code, f"`{step.when}` exited {code}."
+        else:
+            yes, why = await self._decide(run, step, state)
+        R._emit(run.id, "text", step.id, {"text": f"{step.name} {'needed' if yes else 'skipped'}: {why}"})
+        if not yes:
+            R._step(run, step.id, "skipped")
+        run.decided[key] = yes
+        return yes
+
+    async def _decide(self, run, step: Step, state: RunState) -> tuple[bool, str]:
+        """Ask a small agent the step's yes/no question. It works in an empty folder, so it can't touch the project.
+        No clear answer means the step runs: doing unneeded work is safer than leaving needed work out."""
+        R = self.runner
+        row = R.store.get_run(run.id)
+        values = {**row.inputs, **(state.get("values") or {})}
+        question, _ = render_outputs(step.when_ask, run.outputs)
+        prompt = (prompt_head(row.title, all_fields(run.pipeline), values) + "\n\n"
+                  "Decide whether one step of this pipeline is needed. Use no tools: answer from what is above and "
+                  f"below.\n\n{question}\n\nReply with YES or NO as the first word, then one sentence saying why.")
+        claude = (step.agent or run.pipeline.agent) == "claude-code"
+
+        async def ignore(event) -> None:
+            pass
+
+        async def refuse(ask):
+            return None if isinstance(ask, QuestionAsk) else "deny"
+
+        R._step(run, step.id, "run")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty:
+            req = StepRequest(run.id, step.id, prompt, Path(empty), [], None,
+                              max(0.01, min(0.5, row.budget_usd - row.cost_usd)),
+                              model=DECIDER if claude else None, effort="high" if claude else None, context="lean")
+            try:
+                res = await asyncio.wait_for(R._provider(run, step.id).run_step(req, ignore, refuse), DECIDE_S)
+            except asyncio.TimeoutError:
+                await R._provider(run, step.id).cancel(run.id, step.id)
+                return True, "the decider took too long, so the step runs."
+        R._usage(run, step.id, res)
+        first = res.summary.strip().lstrip("*# ").split(None, 1) if res.ok else []
+        word = first[0].strip(".,:;!*").upper() if first else ""
+        if word not in ("YES", "NO"):
+            return True, "the decider gave no clear answer, so the step runs."
+        return word == "YES", first[1].lstrip("*:,.- ").strip() if len(first) > 1 else word
+
     async def handoff(self, block: list[Step], state: RunState) -> dict:
         """A teammate does these steps on their computer (handoff.Hub)."""
         run = self.runner._runs[state["run_id"]]
         await run.may_run.wait()
         return await self.runner.shared.handoff(run, block, state)
+
+    def _too_costly(self, run, step_id: str, session: str) -> str | None:
+        """Why resuming this session would cost more than a new one, from its last recorded usage; None if it
+        wouldn't or nothing was recorded. The session may have grown in a later step that continued it, or in the
+        run an iteration or re-run carried it from."""
+        store, rid = self.runner.store, run.id
+        while rid:
+            for e in reversed(store.events(rid)):
+                c = e.data.get("context") if e.kind == "usage" else None
+                if c and (e.data.get("session") == session or (e.data.get("session") is None and e.step_id == step_id)):
+                    size = c.get("last", c.get("peak", 0))
+                    if size > RESUME_MAX:
+                        return f"{size // 1000}k tokens"
+                    if time.time() - e.ts > CACHE_COLD_S:
+                        return "past its cache's hour"
+                    return None
+            rid = store.get_run(rid).from_run
+        return None
 
     def _fix_note(self, run, state: RunState) -> str:
         c = next(s for s in flat_steps(run.pipeline) if s.id == state["fix_from"])

@@ -24,3 +24,14 @@ test("each kind has its shape and glyph", () => {
 test("the kind is the sub line fallback", () => {
   expect(KIND_SUB).toEqual({ agent: "", gate: "Gate", check: "Check", action: "Action", input: "Input" })
 })
+
+test("the editor map colours and names each stage, and wraps long names", () => {
+  const stations = [{ ...st("a", "01", "agent"), name: "Gather the requirement", stage: "Intake" }, { ...st("b", "02", "gate"), stage: "Define", backTo: "a" }]
+  const { container: c } = render(<LineMap lineColor="sky" stations={stations} edit={{ onInsert: () => {} }} />)
+  const g = (id: string) => c.querySelector<SVGGElement>(`[data-step="${id}"]`)!
+  expect(g("a").style.getPropertyValue("--line")).toBe("var(--stage-1)")
+  expect(g("b").style.getPropertyValue("--line")).toBe("var(--stage-2)")
+  expect([...c.querySelectorAll("[data-stage] text")].map(t => t.textContent)).toEqual(["INTAKE", "DEFINE"])
+  expect([...g("a").querySelectorAll("text.n")].map(t => t.textContent)).toEqual(["Gather the", "requirement"])
+  expect(c.querySelector(".plus circle")!.getAttribute("cy")).toBe("96")
+})

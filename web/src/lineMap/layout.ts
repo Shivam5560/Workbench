@@ -54,8 +54,8 @@ function track(x1: number, y1: number, x2: number, y2: number): string {
 
 // The dotted send-back loop: up from the gate, back along the top, then down into the target.
 // A target whose label sits above is joined diagonally on its outgoing track, clear of the label.
-function loop(g: Pos, t: Pos, k: number): string {
-  const y = LOOP_Y + 10 * k, v = 40 + 10 * k, tx = t.x + 8 * k
+function loop(g: Pos, t: Pos, k: number, top: number): string {
+  const y = top + 10 * k, v = y + 24, tx = t.x + 8 * k
   const head = `M${n(g.x)} ${g.y - 14} V${v} Q${n(g.x)} ${y} ${n(g.x - 24)} ${y}`
   if (t.labelAbove) {
     const ex = tx + 46, ey = t.y + 2, sx = ex + (ey - (v - 14))
@@ -90,8 +90,9 @@ export function timeXs(stations: StationIn[], width = 1000, gap = 92): number[] 
   return out
 }
 
-export function layout(stations: StationIn[], width = 1000, xs?: number[]): { pos: Record<string, Pos>; segments: Path[]; loops: Loop[] } {
-  const st = stages(stations), N = st.length, alt = N > 9, pos: Record<string, Pos> = {}
+// `below` (the editor) keeps every main-line label under the line, and lifts the loops clear of a parallel label.
+export function layout(stations: StationIn[], width = 1000, xs?: number[], below = false): { pos: Record<string, Pos>; segments: Path[]; loops: Loop[] } {
+  const st = stages(stations), N = st.length, alt = !below && N > 9, pos: Record<string, Pos> = {}
   const span = width - 90
   st.forEach((g, i) => {
     const x = xs?.[i] ?? (N > 1 ? 50 + (i * span) / (N - 1) : width / 2)
@@ -109,8 +110,10 @@ export function layout(stations: StationIn[], width = 1000, xs?: number[]): { po
   const byTarget = new Map<string, StationIn[]>()
   for (const s of stations)
     if (s.backTo && pos[s.backTo] && pos[s.backTo].x < pos[s.id].x) byTarget.set(s.backTo, [...(byTarget.get(s.backTo) ?? []), s])
+  const deepest = Math.max(1, ...[...byTarget.values()].map(g => g.length))
+  const top = below && st.some(g => g.length > 1) ? -12 - 10 * (deepest - 1) : LOOP_Y
   const loops: Loop[] = [...byTarget].flatMap(([to, gates]) =>
     gates.sort((a, b) => pos[b.id].x - pos[a.id].x)
-      .map((s, k) => ({ from: s.id, to, d: loop(pos[s.id], pos[to], k), y: LOOP_Y + 10 * k, label: k === 0 })))
+      .map((s, k) => ({ from: s.id, to, d: loop(pos[s.id], pos[to], k, top), y: top + 10 * k, label: k === 0 })))
   return { pos, segments, loops }
 }

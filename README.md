@@ -19,6 +19,7 @@ Share it: push a version tag (`git tag v0.3.0 && git push origin v0.3.0`). The R
 
 - App home: `~/.workbench` (override with `WORKBENCH_HOME`): run store, settings, and `worktrees/`.
 - Pipelines, per agent, inside each project: `.claude/pipelines/*.yaml` (Claude Code), `.codex/pipelines/*.yaml` (Codex), `.github/pipelines/*.yaml` (GitHub Copilot).
+- A full software pipeline ships in [`pipelines/`](pipelines/sdlc/README.md): requirement → spec → plan → build → code, UX and QA review → PR. Copy `pipelines/sdlc.yaml` and `pipelines/sdlc/` into a project's `.claude/pipelines/`. Its fix rounds re-check only what the fix changed.
 
 ## Agents and linked folders
 
@@ -48,6 +49,8 @@ Codex loads the same at every level. For Copilot only `lean` differs: no built-i
 `session: continue` on a step carries on the session of the nearest earlier step run by the same agent, so it keeps what that step read and did, and its context is already cached. Without it a step starts fresh, which suits independent reviews. The history grows as steps share it. Steps in a parallel group can't continue, and a follow-up waits while a later step is using the session. Stations you add in the editor continue by default when an earlier one uses the same agent; existing and hand-written pipelines stay fresh unless they say otherwise.
 
 Claude Code steps run with Claude Code's own system prompt, plus a short rule to read narrowly: search before reading, line ranges instead of whole files, a read-only `Explore` subagent on Haiku for surveys across files, in place of Claude Code's own, which can run on Opus (not on `lean`), and the Write tool for new files. A command may print 15,000 characters into the step (set `BASH_MAX_OUTPUT_LENGTH` to change it).
+
+`session: handoff` starts a new session that gets only the earlier same-agent step's `## Handoff` summary. That step is asked to write one just when a later step needs it. Use it when the next step runs on a different model: a prompt cache belongs to one model, so `continue` would make the new model read the whole history again.
 
 **Subagents.** A Claude Code step that starts background subagents (for example with a subagent-driven skill) waits for them: it ends only when none is still running and the agent's last turn is over. The station shows how many are running (`Working · 2:10 · 2 subagents`), and the feed says when each starts and ends. Background shells, such as a dev server, don't hold a step open. If the fix loop can't continue a step's earlier session, the step starts a new one with the check's output.
 
@@ -79,6 +82,10 @@ Hover (or tab to) a run's or a step's cost or tokens to see them per model, one 
 | GitHub Copilot | the session's event log (`~/.copilot/session-state`) | the AI-credit rate Copilot recorded for each request, at $0.01 a credit |
 | Codex | the session's log (`~/.codex/sessions`) | OpenAI's list rates (long-request rates above 272k input tokens) |
 
+`workbench cost` lists recent runs; `workbench cost <run id>` breaks one down from the run store, read-only: each step's cost, rounds, calls, context size, cache writes and sessions; a session whose cache was written again after a pause; files read again in another session; and the largest tool results.
+
+A Claude Code step that reads a PNG or JPEG in the project larger than 1280 px reads a copy at 1280 px on the long side instead (macOS, with `sips`; the project's file is not changed). A 2200×1440 screenshot drops from about 4,600 tokens to about 1,400, and it stays in the context for every later call.
+
 Codex reports no dollars for a ChatGPT sign-in, so its figure is what the tokens cost at API list prices, not a bill. The rates are built in (`src/workbench/usage.py`, checked 2026-12-01). To change or add one, put `{"model-id": {"short": [input, cached, write, output], "long": [...]}}` in `~/.workbench/prices.json`; a model with no price shows its tokens and a note in the transcript, and costs nothing against the budget. The run budget counts all three agents; only Claude Code can be stopped mid-step, so Codex and Copilot are checked between steps. Figures recorded before this version are not recalculated.
 
 ## Run inputs and questions
@@ -100,11 +107,26 @@ While the run waits for you, the lower row is one Your turn panel. For a gate or
   max_attempts: 3      # runs of the check, the first included; default 3, at most 10
 ```
 
-When the check fails and it has tries left, the `on_fail` step runs again. It continues its own session, and its prompt ends with `The check "<run>" failed (exit N, try k of max). End of its output:` and the last 8,000 characters of the output. Every step from the `on_fail` step to the check runs again, so a gate between them asks again. The feed says `Run tests failed (try 1 of 3). Sent to Implement with its output.` When no tries are left, you get the usual retry or stop card; Retry gives the loop its full count again. A check that runs at the same time as another station can't use `on_fail`. Each try costs money; the run budget still applies.
+When the check fails and it has tries left, the `on_fail` step runs again. It continues its own session while that is cheap: under 100k tokens, and last used less than an hour ago (Claude Code's cache lasts an hour; after that the whole session is written to the cache again at twice the input price). Otherwise it starts a new session with its own last `## Handoff`, and its work is in the files. A gate's send-back follows the same rule. Its prompt ends with `The check "<run>" failed (exit N, try k of max). End of its output:` and the last 8,000 characters of the output. Every step from the `on_fail` step to the check runs again, so a gate between them asks again. The feed says `Run tests failed (try 1 of 3). Sent to Implement with its output.` When no tries are left, you get the usual retry or stop card; Retry gives the loop its full count again. A check that runs at the same time as another station can't use `on_fail`. Each try costs money; the run budget still applies.
 
 ## Re-run from a step
 
 Open an ended run (done, failed or stopped), pick a station and press **Re-run from here**. You get a new run of the same pipeline, with the same start inputs, budget, title and branch. Steps before that station (before its whole group, if it runs at the same time as another) are carried: they count as done at no cost, and their sessions, outputs and input answers are copied. The new run uses the pipeline file as it is now, so to change a prompt, save the pipeline first. Files are not rolled back. A step before the chosen one that is new, or that didn't finish in the old run, refuses the re-run. The new run's header links to the run it came from.
+
+## Skip a station that isn't needed
+
+Two ways, on an agent or action step; in the editor, pick them under **Runs**.
+
+`when_ask:` is a yes/no question that a small agent (Haiku 5.5, high effort, for Claude Code) answers from the run's inputs and any `{{ step-id.output }}` in the question. It runs in an empty folder, so it can't touch the project, and costs a small call. If it gives no clear answer, the step runs.
+
+`when:` is a shell command run in the run's folder just before the step. Exit 0 runs the step; anything else skips it, with no agent session and no cost. A step takes `when` or `when_ask`, not both. The station shows **Skipped**, and `{{ step-id.output }}` of it reads `(step-id has no output)`. A gate that sends back to a skipped step gives its note to the steps after it, so send back to a step that always runs.
+
+```yaml
+- id: ux-design
+  type: agent
+  when: grep -qx 'ui: yes' notes/brief.md
+  prompt: Design the screens.
+```
 
 ## Step outputs in prompts
 

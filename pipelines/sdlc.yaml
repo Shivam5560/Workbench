@@ -1,0 +1,345 @@
+# How this pipeline works (sessions, context, files, loops): sdlc/README.md
+name: "SDLC: requirement to PR"
+default: true
+agent: claude-code
+context: project
+
+inputs:
+  - id: requirement
+    label: Requirement
+    kind: longtext
+    help: What to build or change, in your words. Can be short if a Jira ticket or files carry the detail.
+  - id: jira
+    label: Jira ticket (key or URL)
+    kind: text
+  - id: links
+    label: Reference links (Confluence, Figma, docs)
+    kind: links
+  - id: attachments
+    label: Files (mocks, screenshots, specs)
+    kind: files
+  - id: ui_design
+    label: UI design
+    kind: choice
+    default: Auto
+    options:
+      - label: Auto
+        description: A small agent runs it only for a new or redesigned screen
+      - label: Always
+      - label: Skip
+  - id: depth
+    label: Planning depth
+    kind: choice
+    default: Auto
+    options:
+      - label: Auto
+        description: Discovery sizes the work; short changes get a spec only
+      - label: Quick
+        description: Spec only, no brainstorm of approaches, no plan
+      - label: Full
+        description: Brainstorm approaches, spec, design if UI, and a plan
+  - id: target_branch
+    label: Target branch for the PR/MR
+    kind: text
+    help: Leave blank for the repository's default branch.
+  - id: push
+    label: Push and open a PR/MR at the end
+    kind: yesno
+    default: true
+
+steps:
+  # ---------------------------------------------------------------- Intake
+  - id: workspace
+    name: Workspace
+    stage: Intake
+    type: check
+    run: |
+      # git init a plain folder (greenfield), record the base commit, refuse to mix with uncommitted tracked edits.
+      set -e
+      if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        git init -q
+        echo "Not a git repository: ran git init."
+      fi
+      if ! git rev-parse -q --verify HEAD >/dev/null 2>&1; then
+        git commit -q --allow-empty -m "chore: start repository" || {
+          echo "Could not make the first (empty) commit. Set git user.name and user.email, then press Retry."; exit 1; }
+        echo "No commits yet: made an empty first commit as the base."
+      fi
+      if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+        git status --short --untracked-files=no
+        echo "Tracked files have uncommitted changes. Commit or stash them (or start the run on a branch), then press Retry."
+        exit 1
+      fi
+      rm -rf .sdlc
+      mkdir -p .sdlc/reviews
+      ex="$(git rev-parse --git-path info/exclude)"
+      mkdir -p "$(dirname "$ex")"
+      grep -qx '.sdlc/' "$ex" 2>/dev/null || echo '.sdlc/' >> "$ex"
+      git rev-parse HEAD > .sdlc/base
+      git ls-files -o --exclude-standard > .sdlc/preexisting-untracked.txt
+      echo "branch: $(git branch --show-current || true)"
+      echo "base:   $(cat .sdlc/base)"
+      echo "remote: $(git remote get-url origin 2>/dev/null || echo none)"
+      echo "files already here, untracked (never shipped by this run): $(wc -l < .sdlc/preexisting-untracked.txt | tr -d ' ')"
+
+  - id: intake
+    name: Intake
+    stage: Intake
+    type: agent
+    model: haiku
+    effort: high
+    prompt_file: sdlc/intake.md
+
+  # ---------------------------------------------------------------- Define (one session)
+  - id: discover
+    name: Discovery
+    stage: Define
+    type: agent
+    session: handoff
+    model: opus
+    effort: medium
+    prompt_file: sdlc/discover.md
+
+  - id: spec
+    name: Spec
+    stage: Define
+    type: agent
+    session: continue
+    model: opus
+    effort: medium
+    prompt_file: sdlc/spec.md
+
+  - id: design
+    name: UX design
+    stage: Define
+    type: agent
+    session: continue
+    model: opus
+    effort: low
+    when_ask: >-
+      Does this change need a UI/UX design pass before it is built: a new screen, flow or component, or a visible
+      redesign? Answer NO if there is no user interface, or the change reuses existing patterns (a label, a field,
+      a bug fix). The "UI design" input overrides this: Always means YES, Skip means NO. The spec:
+      {{ spec.output }}
+    prompt_file: sdlc/design.md
+
+  - id: spec-ok
+    name: Spec check
+    stage: Define
+    type: check
+    on_fail: spec
+    max_attempts: 2
+    run: |
+      b=.sdlc/brief.md
+      [ -f "$b" ] || { echo "Missing $b (size, ui, spec, plan lines)."; exit 1; }
+      grep -E '^(size|ui|stack|spec|topic):' "$b"
+      spec=$(sed -n 's/^spec:[[:space:]]*//p' "$b" | head -n 1)
+      [ -n "$spec" ] && [ -f "$spec" ] || { echo "spec: '$spec' is not a file."; exit 1; }
+      grep -qE 'AC-[0-9]+' "$spec" || { echo "$spec has no acceptance criteria numbered AC-1, AC-2, ..."; exit 1; }
+
+  - id: spec-review
+    name: Spec review
+    stage: Define
+    type: gate
+    on_send_back: spec
+
+  - id: plan
+    name: Plan
+    stage: Define
+    type: agent
+    session: continue
+    model: opus
+    effort: low
+    prompt_file: sdlc/plan.md
+
+  - id: plan-ok
+    name: Plan check
+    stage: Define
+    type: check
+    on_fail: plan
+    max_attempts: 2
+    run: |
+      plan=$(sed -n 's/^plan:[[:space:]]*//p' .sdlc/brief.md | head -n 1)
+      echo "plan: $plan"
+      [ "$plan" = none ] || [ -f "$plan" ] || { echo "plan: '$plan' is neither none nor a file."; exit 1; }
+
+  - id: approve-build
+    name: Approve build
+    stage: Define
+    type: gate
+    on_send_back: plan
+
+  # ---------------------------------------------------------------- Build (one session)
+  - id: build
+    name: Build
+    stage: Build
+    type: agent
+    session: handoff
+    model: sonnet
+    effort: medium
+    prompt_file: sdlc/build.md
+
+  - id: verify
+    name: Verify
+    stage: Build
+    type: check
+    on_fail: build
+    max_attempts: 4
+    run: |
+      if [ ! -f .sdlc/verify.sh ]; then
+        echo "Missing .sdlc/verify.sh. The build station must write it: build, lint/typecheck where the stack has them, the full test suite; exit non-zero on any failure."
+        exit 1
+      fi
+      # 20-minute ceiling: a check has no timeout of its own, and a watcher or server would hang the run
+      perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 1200 sh .sdlc/verify.sh
+      code=$?
+      [ $code -eq 142 ] && echo "verify.sh ran past 20 minutes and was stopped (no servers or watch modes in it)."
+      exit $code
+
+  - id: secrets
+    name: Secret scan
+    stage: Build
+    type: check
+    on_fail: build
+    max_attempts: 2
+    run: |
+      # Scans only what this run adds: added lines of tracked files and new untracked files.
+      # A line holding "sdlc:allow-secret" is skipped (test fixtures); reviewers see every use of it.
+      base=$(cat .sdlc/base)
+      bad=0
+      { git diff --name-only --diff-filter=AMR "$base"; git ls-files -o --exclude-standard; } | sort -u \
+        | grep -vxF -f .sdlc/preexisting-untracked.txt > .sdlc/scan-files.txt || true
+      while IFS= read -r f; do
+        [ -f "$f" ] || continue
+        case "$f" in
+          *.example|*.sample|*.template) ;;
+          .env|*/.env|.env.*|*/.env.*|*.pem|*.key|*.p12|*.pfx|*.keystore|id_rsa*|*/id_rsa*|id_ed25519*|*/id_ed25519*)
+            echo "$f: secret-type file would be committed; add it to .gitignore"; bad=1; continue ;;
+        esac
+        if git cat-file -e "$base:$f" 2>/dev/null; then
+          git diff -U0 --no-color "$base" -- "$f" | sed -n 's/^+//p' | grep -v '^++ ' > .sdlc/scan-added.txt
+        else
+          grep -I '' "$f" > .sdlc/scan-added.txt 2>/dev/null || true   # binary files give nothing
+        fi
+        grep -v 'sdlc:allow-secret' .sdlc/scan-added.txt > .sdlc/scan-lines.txt || true
+        while IFS='|' read -r label re; do
+          if grep -qiE -- "$re" .sdlc/scan-lines.txt; then echo "$f: looks like $label"; bad=1; fi
+        done <<'PATTERNS'
+      private key|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----
+      AWS access key|AKIA[0-9A-Z]{16}
+      GitHub token|(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,})
+      GitLab token|glpat-[A-Za-z0-9_-]{20}
+      Slack token|xox[abprs]-[A-Za-z0-9-]{10,}
+      API secret key|sk-[A-Za-z0-9_-]{20,}
+      Google API key|AIza[0-9A-Za-z_-]{35}
+      hard-coded credential|(api[_-]?key|secret|passw(or)?d|token)["']?[[:space:]]*[:=][[:space:]]*["'][^"'[:space:]]{12,}["']
+      PATTERNS
+      done < .sdlc/scan-files.txt
+      rm -f .sdlc/scan-added.txt .sdlc/scan-lines.txt
+      [ $bad -eq 0 ] && echo "No secrets found in $(wc -l < .sdlc/scan-files.txt | tr -d ' ') changed files."
+      exit $bad
+
+  # ---------------------------------------------------------------- Review (fresh sessions: code + UX in parallel, then QA)
+  - id: freeze
+    name: Freeze
+    stage: Review
+    type: check
+    run: |
+      # Archives the last round's verdicts so a stale PASS can never pass again, and writes the one patch
+      # every reviewer reads (secret files are left out of it).
+      set -e
+      base=$(cat .sdlc/base)
+      mkdir -p .sdlc/reviews/previous
+      for f in .sdlc/reviews/*.md; do if [ -f "$f" ]; then mv "$f" .sdlc/reviews/previous/; fi; done
+      if [ -f .sdlc/change.patch ]; then mv .sdlc/change.patch .sdlc/change.prev.patch; fi
+      git diff --no-color "$base" -- . ':(exclude).env*' ':(exclude)*.pem' ':(exclude)*.key' > .sdlc/change.patch
+      git ls-files -o --exclude-standard | grep -vxF -f .sdlc/preexisting-untracked.txt > .sdlc/new-files.txt || true
+      while IFS= read -r f; do
+        git diff --no-color --no-index /dev/null "$f" >> .sdlc/change.patch || true
+      done < .sdlc/new-files.txt
+      git diff --stat "$base" | tail -n 1
+      echo "new files: $(wc -l < .sdlc/new-files.txt | tr -d ' '), patch: $(wc -l < .sdlc/change.patch | tr -d ' ') lines"
+      # Later rounds: fix.patch holds only what changed since the round the reviewers last saw, so they review the
+      # fix, not the whole change again. The snapshot is a tree object (a throwaway index, nothing staged).
+      rm -f .sdlc/fix.patch .sdlc/fix-files.txt .sdlc/snap.idx
+      tree=$(GIT_INDEX_FILE=.sdlc/snap.idx git add -A -- . ':(exclude).env*' ':(exclude)*.pem' ':(exclude)*.key' \
+        && GIT_INDEX_FILE=.sdlc/snap.idx git write-tree)
+      rm -f .sdlc/snap.idx
+      if [ -f .sdlc/round-tree ]; then
+        prev=$(cat .sdlc/round-tree)
+        git diff --no-color "$prev" "$tree" > .sdlc/fix.patch
+        git diff --name-only "$prev" "$tree" > .sdlc/fix-files.txt
+        echo "fix round: $(wc -l < .sdlc/fix-files.txt | tr -d ' ') files changed since the last review, fix.patch: $(wc -l < .sdlc/fix.patch | tr -d ' ') lines"
+      fi
+      echo "$tree" > .sdlc/round-tree
+
+  - parallel:
+      - id: review-code
+        name: Code review
+        stage: Review
+        type: agent
+        model: opus
+        effort: medium
+        prompt_file: sdlc/review-code.md
+      - id: review-ux
+        name: UX review
+        stage: Review
+        type: agent
+        model: sonnet
+        effort: medium
+        when: "! grep -qx 'ui: none' .sdlc/brief.md"
+        prompt_file: sdlc/review-ux.md
+
+  - id: qa
+    name: QA
+    stage: Review
+    type: agent
+    session: fresh
+    model: sonnet
+    effort: medium
+    prompt_file: sdlc/qa.md
+
+  - id: verdict
+    name: Verdict
+    stage: Review
+    type: check
+    on_fail: build
+    max_attempts: 3
+    run: |
+      # Failing reviews are printed in full first; the summary comes last because the builder gets the output's end.
+      st=0
+      need='code qa'
+      grep -qx 'ui: none' .sdlc/brief.md || need='code qa ux'
+      for r in $need; do
+        f=.sdlc/reviews/$r.md
+        [ -f "$f" ] || continue
+        if [ "$(head -n 1 "$f" | tr -d '\r')" != "VERDICT: PASS" ]; then echo "===== $r review ($f) ====="; cat "$f"; echo; fi
+      done
+      echo "===== summary ====="
+      for r in $need; do
+        f=.sdlc/reviews/$r.md
+        if [ ! -f "$f" ]; then echo "$r: MISSING, the reviewer wrote no $f (nothing for the builder to fix)"; st=1; continue; fi
+        v=$(head -n 1 "$f" | tr -d '\r')
+        case "$v" in
+          "VERDICT: PASS") echo "$r: PASS" ;;
+          "VERDICT: FAIL") echo "$r: FAIL"; st=1 ;;
+          *) echo "$r: first line is not a verdict: $v"; st=1 ;;
+        esac
+      done
+      exit $st
+
+  # ---------------------------------------------------------------- Ship
+  - id: approve-ship
+    name: Approve push
+    stage: Ship
+    type: gate
+    on_send_back: build
+
+  - id: ship
+    name: Ship PR
+    stage: Ship
+    type: action
+    session: fresh
+    model: haiku
+    effort: high
+    prompt_file: sdlc/ship.md
