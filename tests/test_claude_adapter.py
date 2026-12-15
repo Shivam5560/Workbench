@@ -1,3 +1,5 @@
+import shutil
+
 import pytest
 from types import SimpleNamespace as NS
 
@@ -207,8 +209,9 @@ async def test_secret_hook_is_on_every_client(monkeypatch):
     for o in seen:
         [m] = o.hooks["PreToolUse"]
         assert m.on_failure == "block"
-    assert [m.hooks for [m] in (o.hooks["PreToolUse"] for o in seen)] == [
-        [claude.deny_secrets, claude.ask_questions], [claude.deny_secrets]]  # only a step can ask a question
+    assert [[h.__qualname__ for h in m.hooks] for [m] in (o.hooks["PreToolUse"] for o in seen)] == [
+        ["deny_secrets", "shrink_images.<locals>.hook", "ask_questions"],
+        ["deny_secrets", "shrink_images.<locals>.hook"]]  # only a step can ask a question
     assert seen[0].can_use_tool is not None
 
 
@@ -330,7 +333,7 @@ async def test_run_step_adds_allowed_folders_and_the_folder_hook(monkeypatch, tm
     [o] = seen
     assert o.add_dirs == [fe]
     [m] = o.hooks["PreToolUse"]
-    assert m.hooks[0] is claude.deny_secrets and len(m.hooks) == 3 and m.on_failure == "block"
+    assert m.hooks[0] is claude.deny_secrets and len(m.hooks) == 4 and m.on_failure == "block"
 
 
 async def test_strictest_folder_wins_for_one_command(tmp_path):
@@ -688,6 +691,37 @@ def test_a_steps_context_report_follows_the_main_agent():
     s.add(said("sub", 9000, [ToolUseBlock(id="t9", name="Read", input={"file_path": "f"})], parent="agent-1"))
     s.add(UserMessage(content=[ToolResultBlock(tool_use_id="t9", content="y" * 900)], parent_tool_use_id="agent-1"))
     s.add(said("m2", 700))
-    assert s.report() == {"calls": 2, "first": 100, "peak": 700,
+    assert s.report() == {"calls": 2, "first": 100, "peak": 700, "last": 700,
                           "largest": [{"name": "Bash", "target": "cat big", "chars": 500}]}
     assert ContextStats().report() is None
+
+
+def _png(path, w, h):
+    import struct, zlib
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\0" + b"\x80" * (w * 3) for _ in range(h))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+@pytest.mark.skipif(not shutil.which("sips"), reason="sips is macOS only")
+async def test_large_screenshot_is_read_as_a_smaller_copy(tmp_path):
+    import subprocess
+    from workbench.providers import claude
+    proj = tmp_path / "p"
+    (proj / "shots").mkdir(parents=True)
+    big, small, outside = proj / "shots" / "big.png", proj / "small.png", tmp_path / "out.png"
+    _png(big, 2200, 1440), _png(small, 800, 600), _png(outside, 2200, 1440)
+    before = big.read_bytes()
+    hook = claude.shrink_images(proj)
+    got = await hook({"tool_name": "Read", "tool_input": {"file_path": "shots/big.png"}}, None, None)
+    out = got["hookSpecificOutput"]
+    assert out["permissionDecision"] == "allow"
+    size = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", out["updatedInput"]["file_path"]],
+                          capture_output=True, text=True).stdout
+    assert "pixelWidth: 1280" in size and "pixelHeight: 838" in size
+    assert big.read_bytes() == before  # the project's file is never changed
+    for inp in ({"tool_name": "Read", "tool_input": {"file_path": str(small)}},
+                {"tool_name": "Read", "tool_input": {"file_path": str(outside)}},
+                {"tool_name": "Edit", "tool_input": {"file_path": str(big)}}):
+        assert await hook(inp, None, None) == {}

@@ -29,6 +29,15 @@ DECIDER = "haiku"  # answers a step's `when_ask`
 DECIDE_S = 120
 FRESH_FIX = "Couldn't continue its earlier session, so it starts a new one with the check's output."
 FRESH_NOTE = "Couldn't continue its earlier session, so it starts a new one with the note."
+# A fix round or send-back resumes the step's session only while that is cheap. Every call of a resumed session
+# re-reads all of it, and a cache older than an hour is written again at twice the input price. Run 2 (sdlc,
+# 2026-12-11) resumed a 295k build session after a 7-hour limit pause: $1.14 to re-write its cache, then 27 calls
+# of about 270k each, $3.04 for the round. A new session re-reads only the files the fix needs.
+RESUME_MAX = 100_000  # tokens: above this, re-reading the needed files costs less than carrying the session
+CACHE_COLD_S = 55 * 60  # Claude Code caches for an hour; keep a margin for the call itself
+FRESH_LEAN = "Its earlier session is {why}, so it starts a new one with {what} and its own hand-off."
+FRESH_ASK = ("You are not in your earlier session: your work so far is in the files. Read only what the items "
+             "above need.")
 LIMIT_SLACK_S = 60  # after a plan limit resets: how long to wait before carrying on by itself
 LIMIT_GO_ON = ("Your plan's usage limit stopped you part-way through this step. It is available again: "
                "carry on from where you stopped and finish the step.")
@@ -81,6 +90,7 @@ class Steps:
         if is_referenced(run.pipeline, step.id, run.project / row.pipeline_file):  # a short hand-off, not the whole reply
             prompt += "\n\n" + HANDOFF_ASK
         R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "prompt", "text": prompt})
+        asked = prompt
         every = linked_folders(R.store, run.project)
         folders, missing = step_folders(every, step.linked_folders)  # D16: main folder
         d = inputs_dir(R.store.home, run.id)
@@ -96,7 +106,14 @@ class Steps:
         noted = resume is None and not fixing and bool(state["note"])
         if noted:  # sent back from a gate, or an iteration: a step that ran before continues its own session
             resume = state["sessions"].get(step.id)
-        if resume is None and step.session == "continue":
+        why = (fixing or noted) and resume and self._too_costly(run, step.id, resume)
+        if why:
+            resume = None
+            R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "text", "text": FRESH_LEAN.format(
+                why=why, what="the check's output" if fixing else "the note")})
+            own = run.outputs.get(step.id)
+            prompt += f"\n\n{FRESH_ASK}" + (f"\n\nYour hand-off from the last round:\n{handoff(own)}" if own else "")
+        if resume is None and step.session == "continue" and not why:
             resume = R.session_before(run, step)
             if resume:  # known from the start: a follow-up elsewhere must see the session is busy
                 R._session(run, step.id, resume)
@@ -104,7 +121,8 @@ class Steps:
             src = next((x for x in handoff_sources(run.pipeline, step) if x.id in run.outputs), None)
             if src:
                 prompt += f"\n\nHand-off from {src.name}:\n{handoff(run.outputs[src.id])}"
-                R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "prompt", "text": prompt})
+        if prompt != asked:  # the transcript shows what the agent got
+            R.store.append_transcript(run.id, step.id, {"ts": time.time(), "kind": "prompt", "text": prompt})
         req = StepRequest(run.id, step.id, prompt, run.cwd, folders, resume, row.budget_usd - row.cost_usd,
                           fenced(every, folders), step.model, step.effort, step.context or run.pipeline.context)
         run.running.add(step.id)
@@ -276,6 +294,20 @@ class Steps:
         run = self.runner._runs[state["run_id"]]
         await run.may_run.wait()
         return await self.runner.shared.handoff(run, block, state)
+
+    def _too_costly(self, run, step_id: str, session: str) -> str | None:
+        """Why resuming this session would cost more than a new one, from its last recorded usage; None if it
+        wouldn't or nothing was recorded."""
+        for e in reversed(self.runner.store.events(run.id)):
+            c = e.data.get("context") if e.kind == "usage" and e.step_id == step_id else None
+            if c and e.data.get("session") in (None, session):
+                size = c.get("last", c.get("peak", 0))
+                if size > RESUME_MAX:
+                    return f"{size // 1000}k tokens"
+                if time.time() - e.ts > CACHE_COLD_S:
+                    return "past its cache's hour"
+                return None
+        return None
 
     def _fix_note(self, run, state: RunState) -> str:
         c = next(s for s in flat_steps(run.pipeline) if s.id == state["fix_from"])
