@@ -9,7 +9,7 @@ from pathlib import Path
 
 import uvicorn
 
-from . import cli_run
+from . import cli_run, cost
 from .api import Services, create_app
 from .bus import EventBus
 from .engine.runner import Runner
@@ -76,7 +76,10 @@ def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["run"]:
         sys.exit(cli_run.main(argv[1:]))
-    p = argparse.ArgumentParser(prog="workbench", epilog="Start a run from the terminal: workbench run --help")
+    if argv[:1] == ["cost"]:
+        sys.exit(cost.main(argv[1:]))
+    p = argparse.ArgumentParser(prog="workbench", epilog="Start a run from the terminal: workbench run --help. "
+                                "Where a run's tokens went: workbench cost [run id]")
     p.add_argument("path", nargs="?", help="project folder to open (leave out to start on home)")
     p.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"default {DEFAULT_PORT}")
     p.add_argument("--no-browser", action="store_true")

@@ -19,6 +19,7 @@ Share it: push a version tag (`git tag v0.3.0 && git push origin v0.3.0`). The R
 
 - App home: `~/.workbench` (override with `WORKBENCH_HOME`): run store, settings, and `worktrees/`.
 - Pipelines, per agent, inside each project: `.claude/pipelines/*.yaml` (Claude Code), `.codex/pipelines/*.yaml` (Codex), `.github/pipelines/*.yaml` (GitHub Copilot).
+- A full software pipeline ships in [`pipelines/`](pipelines/sdlc/README.md): requirement → spec → plan → build → code, UX and QA review → PR. Copy `pipelines/sdlc.yaml` and `pipelines/sdlc/` into a project's `.claude/pipelines/`. Its fix rounds re-check only what the fix changed.
 
 ## Agents and linked folders
 
@@ -81,6 +82,10 @@ Hover (or tab to) a run's or a step's cost or tokens to see them per model, one 
 | GitHub Copilot | the session's event log (`~/.copilot/session-state`) | the AI-credit rate Copilot recorded for each request, at $0.01 a credit |
 | Codex | the session's log (`~/.codex/sessions`) | OpenAI's list rates (long-request rates above 272k input tokens) |
 
+`workbench cost` lists recent runs; `workbench cost <run id>` breaks one down from the run store, read-only: each step's cost, rounds, calls, context size, cache writes and sessions; a session whose cache was written again after a pause; files read again in another session; and the largest tool results.
+
+A Claude Code step that reads a PNG or JPEG in the project larger than 1280 px reads a copy at 1280 px on the long side instead (macOS, with `sips`; the project's file is not changed). A 2200×1440 screenshot drops from about 4,600 tokens to about 1,400, and it stays in the context for every later call.
+
 Codex reports no dollars for a ChatGPT sign-in, so its figure is what the tokens cost at API list prices, not a bill. The rates are built in (`src/workbench/usage.py`, checked 2026-12-01). To change or add one, put `{"model-id": {"short": [input, cached, write, output], "long": [...]}}` in `~/.workbench/prices.json`; a model with no price shows its tokens and a note in the transcript, and costs nothing against the budget. The run budget counts all three agents; only Claude Code can be stopped mid-step, so Codex and Copilot are checked between steps. Figures recorded before this version are not recalculated.
 
 ## Run inputs and questions
@@ -102,7 +107,7 @@ While the run waits for you, the lower row is one Your turn panel. For a gate or
   max_attempts: 3      # runs of the check, the first included; default 3, at most 10
 ```
 
-When the check fails and it has tries left, the `on_fail` step runs again. It continues its own session, and its prompt ends with `The check "<run>" failed (exit N, try k of max). End of its output:` and the last 8,000 characters of the output. Every step from the `on_fail` step to the check runs again, so a gate between them asks again. The feed says `Run tests failed (try 1 of 3). Sent to Implement with its output.` When no tries are left, you get the usual retry or stop card; Retry gives the loop its full count again. A check that runs at the same time as another station can't use `on_fail`. Each try costs money; the run budget still applies.
+When the check fails and it has tries left, the `on_fail` step runs again. It continues its own session while that is cheap: under 100k tokens, and last used less than an hour ago (Claude Code's cache lasts an hour; after that the whole session is written to the cache again at twice the input price). Otherwise it starts a new session with its own last `## Handoff`, and its work is in the files. A gate's send-back follows the same rule. Its prompt ends with `The check "<run>" failed (exit N, try k of max). End of its output:` and the last 8,000 characters of the output. Every step from the `on_fail` step to the check runs again, so a gate between them asks again. The feed says `Run tests failed (try 1 of 3). Sent to Implement with its output.` When no tries are left, you get the usual retry or stop card; Retry gives the loop its full count again. A check that runs at the same time as another station can't use `on_fail`. Each try costs money; the run budget still applies.
 
 ## Re-run from a step
 
