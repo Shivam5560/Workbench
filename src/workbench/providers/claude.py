@@ -455,7 +455,10 @@ def shrink_images(cwd: Path):
         p = (root / t["file_path"]).resolve()
         if not p.is_relative_to(root):
             return {}
-        out = await asyncio.to_thread(shrunk, p)
+        try:
+            out = await asyncio.to_thread(shrunk, p)
+        except (OSError, ValueError, subprocess.SubprocessError):  # a slow or failing sips: read the original
+            out = None
         if out is None:
             return {}
         return {"hookSpecificOutput": {**_decide("allow", f"a copy at most {IMAGE_EDGE} px wide")["hookSpecificOutput"],

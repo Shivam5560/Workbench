@@ -1611,3 +1611,26 @@ async def test_a_steps_context_report_adds_up_across_its_calls(runner, project, 
     await runner.follow_up(rid, "a", "why?")
     got = next(s for s in runner.snapshot(rid)["steps"] if s["id"] == "a")["context_report"]
     assert (got["calls"], got["first"], got["peak"], [x["chars"] for x in got["largest"]]) == (4, 40, 120, [50, 5])
+
+
+def test_session_size_is_measured_where_it_last_grew(tmp_path):
+    """A send-back to spec resumes the Define session that design and plan grew later, maybe in an earlier run."""
+    from types import SimpleNamespace as NS
+    from workbench.engine.steps import Steps
+    s = Store(tmp_path)
+    first = s.create_run(tmp_path, "p.yaml", "t", "k", None, 5.0)
+    ctx = lambda n: {"calls": 1, "first": n, "peak": n, "last": n}
+    s.append_event(first, "agent", "usage", "spec", {"session": "def", "context": ctx(90_000)})
+    s.append_event(first, "agent", "usage", "plan", {"session": "def", "context": ctx(130_000)})
+    again = s.create_run(tmp_path, "p.yaml", "t", "k", None, 5.0, from_run=first)
+    steps = Steps(NS(store=s))
+    assert steps._too_costly(NS(id=again), "spec", "def") == "130k tokens"
+    assert steps._too_costly(NS(id=again), "spec", "other") is None
+
+
+async def test_a_step_sent_a_fix_runs_even_when_it_would_be_skipped(runner, project, fake):
+    write_pipeline(project, agent("a", when="false"), fixcheck())
+    rid = await runner.start(project, PIPE, "t", None)
+    await until(lambda: status(runner, rid) in ("done", "failed"))
+    assert status(runner, rid) == "done"
+    assert [r.step_id for r in fake.requests] == ["a"]  # skipped first, then run to fix the check

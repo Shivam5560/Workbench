@@ -71,6 +71,7 @@ class _Run:
     ended: bool = False
     stopping: bool = False  # Stop pressed: a step cut short is stopped, not failed
     held: dict[str, list[str]] = field(default_factory=dict)  # messages waiting until you answer the step's ask
+    decided: dict = field(default_factory=dict)  # (step, round) -> its `when`/`when_ask` answer, asked once a round
     note: str | None = None  # an iteration's findings: every step it runs sees them and continues its own session
     handed: str | None = None  # a teammate handed this run's steps over: their request id (handoff.py)
 
@@ -317,7 +318,7 @@ class Runner:
             return None
         steps = self.snapshot(run_id)["steps"]
         s = (next((s for s in steps if s["status"] == "failed"), None)
-             or next((s for s in steps if s["status"] != "done"), None))
+             or next((s for s in steps if s["status"] not in ("done", "skipped")), None))
         return {"id": s["id"], "no": s["no"], "name": s["name"]} if s else None
 
     async def resume_from(self, run_id: int) -> None:
@@ -480,7 +481,7 @@ class Runner:
                 elif st == "run":
                     f.start.setdefault(s, e.ts)
                     f.end.pop(s, None)
-                elif st in ("done", "failed"):
+                elif st in ("done", "failed", "skipped"):
                     f.end[s] = e.ts
             elif e.kind == "handoff":
                 for x in e.data["steps"]:

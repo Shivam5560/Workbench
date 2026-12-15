@@ -89,7 +89,7 @@ def report(db: sqlite3.Connection, run: int) -> str:
            f"{'write':>8}{'cached':>8}{'output':>8}  sessions  models"]
     for name, s in steps.items():
         ids = sessions.get(name) or ["-"]
-        out.append(f"{name[:19]:<20}{s['usd']:>8.2f}{s['usd'] / total:>7.0%}{s['rounds']:>7}{s['calls']:>6}"
+        out.append(f"{name[:19]:<20}{s['usd']:>8.2f}{s['usd'] / total if total else 0:>7.0%}{s['rounds']:>7}{s['calls']:>6}"
                    f"{k(s['first']):>7}{k(s['peak']):>7}{k(s['input'] + s['write']):>8}{k(s['write']):>8}"
                    f"{k(s['cached']):>8}{k(s['output']):>8}  {', '.join(i[:8] for i in ids):<9} "
                    f"{', '.join(sorted(m.removeprefix('claude-') for m in s['models']))}")

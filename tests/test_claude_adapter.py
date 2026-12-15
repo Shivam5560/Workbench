@@ -725,3 +725,14 @@ async def test_large_screenshot_is_read_as_a_smaller_copy(tmp_path):
                 {"tool_name": "Read", "tool_input": {"file_path": str(outside)}},
                 {"tool_name": "Edit", "tool_input": {"file_path": str(big)}}):
         assert await hook(inp, None, None) == {}
+
+
+async def test_a_failing_shrink_reads_the_original(tmp_path, monkeypatch):
+    import subprocess
+    from workbench.providers import claude
+
+    def slow(p):
+        raise subprocess.TimeoutExpired("sips", 30)
+    monkeypatch.setattr(claude, "shrunk", slow)
+    _png(tmp_path / "a.png", 10, 10)
+    assert await claude.shrink_images(tmp_path)({"tool_name": "Read", "tool_input": {"file_path": "a.png"}}, None, None) == {}

@@ -95,7 +95,7 @@ def _follow(srv: dict, rid: int, link: str) -> int:
     while True:
         snap = _call(srv, "GET", f"/api/runs/{rid}")
         for s in snap["steps"]:
-            if s["status"] in ("done", "failed") and shown.get(s["id"]) != s["status"]:
+            if s["status"] in ("done", "failed", "skipped") and shown.get(s["id"]) != s["status"]:
                 print(f"{s['no']} {s['name']}: {s['status']}", flush=True)
             shown[s["id"]] = s["status"]
         for a in snap["pending"]:

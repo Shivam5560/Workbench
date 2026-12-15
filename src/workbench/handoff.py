@@ -343,7 +343,7 @@ class Hub:
             if not run.handed or run.ended:
                 continue
             ids = self._block_ids(run)
-            done = sum(run.status.get(s) == "done" for s in ids)
+            done = sum(run.status.get(s) in ("done", "skipped") for s in ids)
             mark = (done, len(ids))
             if self._progress.get(run.handed) != mark:
                 try:

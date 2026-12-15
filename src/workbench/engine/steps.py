@@ -118,7 +118,8 @@ class Steps:
             if resume:  # known from the start: a follow-up elsewhere must see the session is busy
                 R._session(run, step.id, resume)
         if resume is None and step.session == "handoff":  # a new session that gets only the earlier step's summary
-            src = next((x for x in handoff_sources(run.pipeline, step) if x.id in run.outputs), None)
+            src = next((x for x in handoff_sources(run.pipeline, step)
+                        if x.id in run.outputs and run.status.get(x.id) == "done"), None)
             if src:
                 prompt += f"\n\nHand-off from {src.name}:\n{handoff(run.outputs[src.id])}"
         if prompt != asked:  # the transcript shows what the agent got
@@ -243,6 +244,9 @@ class Steps:
         starts no session of its own."""
         R = self.runner
         run = R._runs[state["run_id"]]
+        key = (step.id, state.get("rework"), tuple(sorted((state.get("tries") or {}).items())))
+        if key in run.decided:
+            return run.decided[key]
         await run.may_run.wait()
         if step.when:
             code, _ = await self._here(run, step.model_copy(update={"run": step.when}))
@@ -252,6 +256,7 @@ class Steps:
         R._emit(run.id, "text", step.id, {"text": f"{step.name} {'needed' if yes else 'skipped'}: {why}"})
         if not yes:
             R._step(run, step.id, "skipped")
+        run.decided[key] = yes
         return yes
 
     async def _decide(self, run, step: Step, state: RunState) -> tuple[bool, str]:
@@ -297,16 +302,20 @@ class Steps:
 
     def _too_costly(self, run, step_id: str, session: str) -> str | None:
         """Why resuming this session would cost more than a new one, from its last recorded usage; None if it
-        wouldn't or nothing was recorded."""
-        for e in reversed(self.runner.store.events(run.id)):
-            c = e.data.get("context") if e.kind == "usage" and e.step_id == step_id else None
-            if c and e.data.get("session") in (None, session):
-                size = c.get("last", c.get("peak", 0))
-                if size > RESUME_MAX:
-                    return f"{size // 1000}k tokens"
-                if time.time() - e.ts > CACHE_COLD_S:
-                    return "past its cache's hour"
-                return None
+        wouldn't or nothing was recorded. The session may have grown in a later step that continued it, or in the
+        run an iteration or re-run carried it from."""
+        store, rid = self.runner.store, run.id
+        while rid:
+            for e in reversed(store.events(rid)):
+                c = e.data.get("context") if e.kind == "usage" else None
+                if c and (e.data.get("session") == session or (e.data.get("session") is None and e.step_id == step_id)):
+                    size = c.get("last", c.get("peak", 0))
+                    if size > RESUME_MAX:
+                        return f"{size // 1000}k tokens"
+                    if time.time() - e.ts > CACHE_COLD_S:
+                        return "past its cache's hour"
+                    return None
+            rid = store.get_run(rid).from_run
         return None
 
     def _fix_note(self, run, state: RunState) -> str:
