@@ -4,12 +4,13 @@ Headless rules: don't ask the human anything; decide.
 Builder's hand-off:
 {{ build.output }}
 
-Read `.sdlc/brief.md` and the spec's acceptance criteria. If `.sdlc/reviews/previous/qa.md` exists, re-test what failed there first.
+Read `.sdlc/brief.md` and the spec's acceptance criteria.
+Later rounds (`.sdlc/fix.patch` exists): re-test every AC that failed or stayed unverified in `.sdlc/reviews/previous/qa.md`, and every AC whose code or tests are in `.sdlc/fix-files.txt` (the builder's hand-off maps ACs to tests). Copy the other rows from the previous report as they were, with result `pass (round N-1)`. `verify.sh` already ran the whole test suite this round.
 
 For each AC, exercise the real behaviour, not the unit tests:
 - CLI or library: run it with realistic and edge-case inputs, including the errors the spec names.
 - Service or API: start it in the background, call it, stop it.
-- Web UI: run the app and drive it with the Playwright MCP tools (navigate, click, fill, snapshot); take screenshots at desktop and mobile widths into `.sdlc/qa/`. Check the states the spec lists.
+- Web UI: run the app and drive it with the Playwright MCP tools (navigate, click, fill, snapshot); take screenshots at desktop and mobile widths (at most 1280 px wide) into `.sdlc/qa/`. Check the states the spec lists.
 - macOS or iOS app: build it, run its UI or integration tests (xcodebuild test or swift test), and launch it if that can be done headless; otherwise test the logic layer through its tests and say what stayed unverified.
 - Anything destructive (deleting or moving user files, data changes): test only in a temporary directory you create under `.sdlc/qa/`, never on real user data.
 Stop every process you started.

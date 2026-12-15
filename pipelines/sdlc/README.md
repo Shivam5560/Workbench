@@ -7,7 +7,7 @@ Kept here, not as YAML comments, because saving the pipeline in Workbench's edit
 | Session | Stations | Model |
 |---|---|---|
 | Intake, then Define | discover → spec → design → plan (`session: continue`); intake runs before it in its own session, and discover gets its hand-off (`session: handoff`) | intake haiku/high; discover and spec opus/medium; design and plan opus/low |
-| Build | build, and every fix round or send-back (they continue its session) | sonnet/medium |
+| Build | build, and every fix round or send-back: they continue its session while it is under 100k tokens and its cache is warm (under an hour), else a new session with its last hand-off | sonnet/medium |
 | Review | code review and UX review in parallel, then QA (all fresh) | opus/medium, sonnet/medium, sonnet/medium |
 | Ship | commit, push, PR/MR, Jira comment | haiku/high |
 
@@ -33,7 +33,10 @@ Copying to another project: copy `sdlc.yaml`, this folder, and the `enabledPlugi
 - `verify` (`.sdlc/verify.sh`, written by Build, 20-minute ceiling) fails → `build`, 4 runs.
 - `secrets` fails → `build`, 2 runs.
 - `verdict` (all three review files say `VERDICT: PASS`) fails → `build`, 3 runs; failing findings reach the builder.
-  Every round re-runs verify, secrets, freeze and all reviews.
+  Every round re-runs verify, secrets, freeze and all reviews, scoped to the fix: `freeze` writes `fix.patch`
+  (what changed since the last review), reviewers check their earlier findings and the fix, and QA re-tests
+  failed ACs and ACs the fix touched. The builder fixes blockers, majors and QA failures; other minors wait in
+  `build-notes.md` `## Deferred` and reach the PR as follow-ups.
 - Gate **Approve push** sends back to `build` with your note; everything after it runs again.
 
 ## Files
@@ -41,7 +44,7 @@ Copying to another project: copy `sdlc.yaml`, this folder, and the `enabledPlugi
 `.sdlc/` is the pipeline's scratch folder: git-excluded through `.git/info/exclude` and wiped by `workspace` at the
 start of each run. `requirement.md`, `discovery.md`, `brief.md` (key: value facts every later station and check
 reads), `verify.sh`, `base` (the base commit), `preexisting-untracked.txt` (never shipped), `change.patch`
-(+ `change.prev.patch`), `reviews/{code,ux,qa}.md` and `reviews/previous/`, `build-notes.md`, `pr.md`.
+(+ `change.prev.patch`), `round-tree`, `fix.patch` and `fix-files.txt` (later rounds), `reviews/{code,ux,qa}.md` and `reviews/previous/`, `build-notes.md`, `pr.md`.
 `freeze` moves the last round's verdicts into `reviews/previous/` before reviewers run, so a stale PASS can't pass.
 Spec and plan go to `docs/superpowers/{specs,plans}/` (or the repo's own docs convention) and ship with the change.
 Check commands are inline in the YAML, not script files, because a run on a branch works in a worktree that holds

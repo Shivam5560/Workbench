@@ -259,6 +259,19 @@ steps:
       done < .sdlc/new-files.txt
       git diff --stat "$base" | tail -n 1
       echo "new files: $(wc -l < .sdlc/new-files.txt | tr -d ' '), patch: $(wc -l < .sdlc/change.patch | tr -d ' ') lines"
+      # Later rounds: fix.patch holds only what changed since the round the reviewers last saw, so they review the
+      # fix, not the whole change again. The snapshot is a tree object (a throwaway index, nothing staged).
+      rm -f .sdlc/fix.patch .sdlc/fix-files.txt .sdlc/snap.idx
+      tree=$(GIT_INDEX_FILE=.sdlc/snap.idx git add -A -- . ':(exclude).env*' ':(exclude)*.pem' ':(exclude)*.key' \
+        && GIT_INDEX_FILE=.sdlc/snap.idx git write-tree)
+      rm -f .sdlc/snap.idx
+      if [ -f .sdlc/round-tree ]; then
+        prev=$(cat .sdlc/round-tree)
+        git diff --no-color "$prev" "$tree" > .sdlc/fix.patch
+        git diff --name-only "$prev" "$tree" > .sdlc/fix-files.txt
+        echo "fix round: $(wc -l < .sdlc/fix-files.txt | tr -d ' ') files changed since the last review, fix.patch: $(wc -l < .sdlc/fix.patch | tr -d ' ') lines"
+      fi
+      echo "$tree" > .sdlc/round-tree
 
   - parallel:
       - id: review-code

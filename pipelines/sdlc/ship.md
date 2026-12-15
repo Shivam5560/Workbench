@@ -9,7 +9,7 @@ Read `.sdlc/brief.md` (topic, spec, plan) and `.sdlc/reviews/qa.md`.
 4. If the "Push and open a PR/MR" input is No, stop here and report.
 5. Remote. If there is no `origin`, ask with AskUserQuestion: give a remote URL, create a GitHub repository with gh (private), or keep the commit local. Do only what is chosen.
 6. Push with `git push -u origin <branch>`. Never force-push. If the push is rejected, stop and report why.
-7. Write `.sdlc/pr.md` as the description: summary (3-5 lines), acceptance criteria with QA results (from qa.md, including anything a human must still check), how to test, risks, links to the spec and plan files, the Jira ticket. Then append:
+7. Write `.sdlc/pr.md` as the description: summary (3-5 lines), acceptance criteria with QA results (from qa.md, including anything a human must still check), how to test, risks, follow-ups (the `## Deferred` list in `.sdlc/build-notes.md`, if any), links to the spec and plan files, the Jira ticket. Then append:
 
 <details><summary>Workbench run report</summary>
 

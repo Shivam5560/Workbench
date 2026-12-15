@@ -1,4 +1,4 @@
-Station: Implement and test. You are the builder; implementation, tests and docs happen in this one session, and you will be sent back here (this same session) if a check, a review or the human finds a problem.
+Station: Implement and test. You are the builder; implementation, tests and docs happen in this one session, and you will be sent back here if a check, a review or the human finds a problem. Workbench continues this session while it is small; otherwise you start a new one with your last hand-off, and your work is in the files.
 Headless rules: ask the human only with the AskUserQuestion tool, and only when the spec truly can't settle it. Never end your reply with a question. Do not commit or push: a later station ships.
 
 Start by reading `.sdlc/brief.md`, then the spec and plan it points to (plan may be `none`), `.sdlc/discovery.md`, and `DESIGN.md` if the spec links one. The human approved these; build what they say, no more.
@@ -17,7 +17,8 @@ Write `.sdlc/verify.sh` (POSIX sh, run from the repo root). It builds, runs lint
 
 When sent back:
 - A failed check's output is appended below: fix the cause, run `sh .sdlc/verify.sh` again.
-- Review findings (from `.sdlc/reviews/`, shown in the check output): use superpowers:receiving-code-review. Verify each finding against the code; fix the real ones at the root cause; for one you disagree with, give your evidence. Record each finding id and what you did in `.sdlc/build-notes.md` (reviewers read it next round). If the output only says a review file is MISSING, change nothing and say so.
+- Review findings (from `.sdlc/reviews/`, shown in the check output): use superpowers:receiving-code-review. Verify each finding against the code; fix the real ones at the root cause; for one you disagree with, give your evidence. Fix every blocker and major and every QA failure. Fix a minor or nit only in a file you already change for one of those; list the rest under `## Deferred` in `.sdlc/build-notes.md`. A small fix keeps the next review round small: reviewers and QA re-check only what you change. Record each finding id and what you did in `.sdlc/build-notes.md` (reviewers read it next round). If the output only says a review file is MISSING, change nothing and say so.
+- Read only the files the findings name, and the lines around them.
 - A "Note from review" is the human's: do what it asks, or ask with AskUserQuestion if it is unclear.
 
 End every reply, including after a fix round, with a `## Handoff` (under 300 words) that describes the whole change so far, not just this round: what was built, files changed, AC → test mapping, how to run it, what `.sdlc/verify.sh` runs, and anything not done.
